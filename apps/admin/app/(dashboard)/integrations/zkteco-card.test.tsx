@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { en, ka } from '@fit/i18n';
 import {
   DEFAULT_ZKTECO_SETTINGS,
+  DEFAULT_ZKTECO_C3_SETTINGS,
   DEFAULT_ZKTECO_DEVICE_SETTINGS,
   ZKTECO_CAPABILITIES,
   type ZktecoIntegration,
@@ -57,6 +58,33 @@ const device: ZktecoIntegration = {
   secretHint: null,
   settings: DEFAULT_ZKTECO_DEVICE_SETTINGS,
   capabilities: ZKTECO_CAPABILITIES.device,
+};
+const controller: ZktecoIntegration = {
+  ...connected,
+  connection: {
+    connectionType: 'c3',
+    baseUrl: null,
+    host: 'panel.example.ge',
+    port: 4370,
+    deviceNumber: null,
+    recordSize: null,
+  },
+  secretHint: null,
+  settings: DEFAULT_ZKTECO_C3_SETTINGS,
+  capabilities: ZKTECO_CAPABILITIES.c3,
+};
+const c3Resources: ZktecoResources = {
+  devices: [{ sn: 'C3SN', name: 'C3-200', module: 'controller', online: true }],
+  doors: [
+    { id: '1', name: '1', deviceId: 'C3SN' },
+    { id: '2', name: '2', deviceId: 'C3SN' },
+  ],
+  gates: [],
+  readers: [],
+  accessLevels: [],
+  entranceLevels: [],
+  areas: [],
+  unavailable: [],
 };
 const resources: ZktecoResources = {
   devices: [{ sn: 'SN1', name: 'Front device', module: 'access', online: true }],
@@ -146,6 +174,43 @@ describe('ZKTeco card', () => {
         },
       }),
     );
+  });
+  it('connects a C3 controller with its note, port and password', async () => {
+    show();
+    fireEvent.change(await screen.findByLabelText(z.connectionType), {
+      target: { value: 'c3' },
+    });
+    expect(screen.getByText(z.c3Note)).toBeInTheDocument();
+    expect(screen.queryByText(z.deviceWarning)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(z.deviceNumber)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(z.host), { target: { value: 'panel.example.ge' } });
+    fireEvent.change(screen.getByLabelText(z.commPassword), { target: { value: 'pw42' } });
+    fireEvent.click(screen.getByRole('button', { name: t.connect }));
+    await waitFor(() =>
+      expect(changeZkteco).toHaveBeenCalledWith({
+        kind: 'connect',
+        input: {
+          connectionType: 'c3',
+          host: 'panel.example.ge',
+          port: 4370,
+          commPassword: 'pw42',
+        },
+      }),
+    );
+  });
+  it('offers a C3 controller its doors and no biometric warning', async () => {
+    mock(controller, c3Resources);
+    show();
+    await screen.findByLabelText(z.authorizeDoors);
+    expect(screen.getByText(z.c3Note)).toBeInTheDocument();
+    expect(screen.getByText(z.cardRequiredHint)).toBeInTheDocument();
+    expect(screen.queryByText(z.deviceWarning)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(z.syncCard)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(z.syncPhoto)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: z.inside })).not.toBeInTheDocument();
+    const doors = () => within(screen.getByLabelText(z.authorizeDoors)).getAllByRole('option');
+    await waitFor(() => expect(doors()).toHaveLength(2));
+    expect(within(screen.getByLabelText(z.checkInDoor)).getAllByRole('option')).toHaveLength(3);
   });
   it('offers only supported standalone settings and operations', async () => {
     mock(device);

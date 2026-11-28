@@ -320,7 +320,7 @@ export class ZktecoIntegrationService {
     if (target.type !== 'zkbio') {
       throw new ConflictException({
         code: 'ZKTECO_UNSUPPORTED',
-        message: 'A standalone device cannot tell who is inside',
+        message: 'Only a ZKBio server can tell who is inside',
       });
     }
     const zoneCode = zone ?? target.options.insideZoneCode;
@@ -464,6 +464,21 @@ function normalizeConnect(input: ConnectZktecoInput): {
       secret: input.apiToken,
       // For very short tokens omit the hint rather than disclose the whole secret.
       hint: input.apiToken.length > 2 ? input.apiToken.slice(-2) : null,
+    };
+  }
+  if (input.connectionType === 'c3') {
+    return {
+      connection: {
+        connectionType: 'c3',
+        baseUrl: null,
+        host: input.host,
+        port: input.port,
+        deviceNumber: null,
+        recordSize: null,
+      },
+      secret: input.commPassword,
+      // A comm password is short; any hint would give most of it away.
+      hint: null,
     };
   }
   return {

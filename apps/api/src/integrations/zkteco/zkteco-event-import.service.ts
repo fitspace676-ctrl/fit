@@ -9,6 +9,7 @@ import { ZktecoGateway, ZktecoUnavailableError, type ZktecoTarget } from './zkte
 export const MIN_POLL_MS: Record<ZktecoTarget['type'], number> = {
   zkbio: 10_000,
   device: 30_000,
+  c3: 30_000,
 };
 /**
  * One visit often crosses two readers (the street gate, then the hall door).

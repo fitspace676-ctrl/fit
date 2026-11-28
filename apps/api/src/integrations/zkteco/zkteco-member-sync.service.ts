@@ -35,6 +35,8 @@ export interface DesiredState {
 
 interface MemberFacts {
   status: GymMemberStatus;
+  /** c3: a member without a card cannot pass the controller and is not pushed. */
+  accessCardNumber?: string | null;
   deletedAt: Date | null;
   subscriptions: {
     status: SubscriptionStatus;
@@ -72,7 +74,8 @@ type MemberRow = Prisma.GymMemberGetPayload<{ select: typeof MEMBER_SELECT }>;
  * subscriptions alone. Mirrors the reception eligibility rules: a live
  * (trial/active/past-due) period that has not ended opens the gate; a frozen
  * one does so only when `blockOnFreeze` is off; anything else is the end
- * action. The end action of a standalone device is always deletion.
+ * action. The end action of a standalone device or a C3 controller is always
+ * deletion; on a C3 controller a member also needs an access card to be pushed.
  */
 export function desiredState(
   member: MemberFacts | null,
@@ -80,10 +83,11 @@ export function desiredState(
   type: ZktecoTarget['type'],
   now: Date,
 ): DesiredState {
-  const end: MemberAction = type === 'device' ? 'delete' : options.onExpiry;
+  const end: MemberAction = type === 'device' || type === 'c3' ? 'delete' : options.onExpiry;
   const ended: DesiredState = { action: end, validFrom: null, validUntil: null };
   if (!member) return { action: 'delete', validFrom: null, validUntil: null };
   if (member.deletedAt || member.status !== GymMemberStatus.ACTIVE) return ended;
+  if (type === 'c3' && !member.accessCardNumber) return ended;
   const live = member.subscriptions
     .filter((s) => LIVE.has(s.status) && s.currentPeriodEnd > now)
     .sort((a, b) => b.currentPeriodEnd.getTime() - a.currentPeriodEnd.getTime())[0];
@@ -101,8 +105,9 @@ export function desiredState(
       return { action: 'activate', validFrom: frozen.currentPeriodStart, validUntil: null };
     }
     // Freezing is temporary: keep the person (and their fingerprints) where the
-    // connection allows it, even when the end action is deletion.
-    if (type === 'device') return ended;
+    // connection allows it, even when the end action is deletion. A C3 row holds
+    // no biometrics, so deleting it on freeze loses nothing.
+    if (type === 'device' || type === 'c3') return ended;
     return {
       action: options.onExpiry === 'delete' ? 'disable' : options.onExpiry,
       validFrom: null,
@@ -144,7 +149,7 @@ export class ZktecoMemberSync {
       (state?.lastChangeScanAt?.getTime() ?? now.getTime() - FIRST_SCAN_LOOKBACK_MS) -
         CHANGE_OVERLAP_MS,
     );
-    const [subs, trashed] = await Promise.all([
+    const [subs, trashed, carded] = await Promise.all([
       db.subscription.findMany({
         where: {
           gymId,
@@ -157,8 +162,33 @@ export class ZktecoMemberSync {
         where: { gymId, deletedAt: { gt: since } },
         select: { id: true },
       }),
+      // c3: a card given to a live member (no subscription write) must reach the
+      // controller now, not at the nightly run. Members with an identity are
+      // marked by the card endpoint itself.
+      target.type === 'c3'
+        ? db.gymMember.findMany({
+            where: {
+              gymId,
+              role: Role.MEMBER,
+              deletedAt: null,
+              accessCardNumber: { not: null },
+              zktecoIdentity: { is: null },
+              subscriptions: {
+                some: { status: { in: [...LIVE] }, currentPeriodEnd: { gt: now } },
+              },
+            },
+            select: { id: true },
+            take: PUSH_LIMIT,
+          })
+        : Promise.resolve([]),
     ]);
-    const memberIds = [...new Set([...subs.map((s) => s.memberId), ...trashed.map((m) => m.id)])];
+    const memberIds = [
+      ...new Set([
+        ...subs.map((s) => s.memberId),
+        ...trashed.map((m) => m.id),
+        ...carded.map((m) => m.id),
+      ]),
+    ];
     const marked = await this.markMembers(gymId, memberIds, target, now);
     await db.zktecoSyncState.upsert({
       where: { gymId },
@@ -260,7 +290,7 @@ export class ZktecoMemberSync {
     }
 
     const batches =
-      target.type === 'device' ? chunk(pushes, DEVICE_BATCH_SIZE) : chunk(pushes, PUSH_LIMIT);
+      target.type === 'zkbio' ? chunk(pushes, PUSH_LIMIT) : chunk(pushes, DEVICE_BATCH_SIZE);
     for (const batch of batches) {
       let outcomes;
       try {
