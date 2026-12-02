@@ -105,18 +105,6 @@ describe('RootLayout', () => {
     expect(hide).not.toHaveBeenCalled();
   });
 
-  it('declares `/qr` as a modal — the one screen this stack names', () => {
-    // The scanner is pushed from the capsule's centre action and has to come up
-    // OVER the tab it was opened from, so the tab stays mounted and stays
-    // selected underneath. Without `presentation: 'modal'` it replaces the
-    // shell full screen and the only way back is the close button.
-    mockHydrateAuth.mockReturnValue(new Promise(() => undefined));
-    renderApp(<RootLayout />);
-
-    const qr = screen.getByTestId('root-screen-qr');
-    expect(qr.props.options).toEqual({ presentation: 'modal' });
-  });
-
   it('hides the splash once hydration and the fonts have both landed', async () => {
     renderApp(<RootLayout />);
 

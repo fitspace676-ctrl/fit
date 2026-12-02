@@ -156,13 +156,6 @@ export const ROUTE_POLICY: Readonly<Record<string, RoutePolicy>> = {
 
   // ── Account (session required) ───────────────────────────────────────────
   home: 'auth',
-  // The scanner, opened from the capsule's centre action. It is a REAL root
-  // route (`app/qr.tsx`), so this row governs something today rather than
-  // reserving a name — and it is `auth` for the same reason every account
-  // screen is: the capsule that opens it only exists inside the signed-in
-  // shell, so a signed-out arrival here is a deep link, and a deep link into a
-  // check-in surface should land on sign-in and come back through `next=`.
-  qr: 'auth',
   bookings: 'auth',
   membership: 'auth',
   billing: 'auth',
