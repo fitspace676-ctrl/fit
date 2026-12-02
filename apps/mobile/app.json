@@ -62,6 +62,7 @@
         "expo-image-picker",
         {
           "microphonePermission": false,
+          "cameraPermission": false,
           "photosPermission": "Lets you choose a profile photo from your library."
         }
       ]
