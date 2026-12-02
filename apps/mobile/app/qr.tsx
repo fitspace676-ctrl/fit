@@ -25,7 +25,7 @@
 //
 // The derivation is a pure function rather than a chain of ternaries in the
 // body because `denied` and `prompt` differ by ONE field (`canAskAgain`) and
-// get the wrong copy silently when they are confused: "Allow camera" on a
+// get the wrong copy silently when they are confused: "Continue" on a
 // button that can no longer ask anything is a button that does nothing when
 // pressed, which is the one failure a permissions screen must not have.
 //

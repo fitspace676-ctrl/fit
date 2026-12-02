@@ -52,6 +52,10 @@ module.exports = ({ config }) => {
             backgroundColor: variant.background,
             // The wordmark with its line, wider than the FormaCore mark.
             imageWidth: 240,
+            // Android 12+ shows the splash icon through a circle 192dp across, on a
+            // 288dp canvas. The wordmark's farthest pixel sits 0.47 of the image
+            // width from the centre, so 184 keeps it inside (86dp) with room to spare.
+            android: { ...(options.android ?? {}), imageWidth: 184 },
           },
         ];
       }
