@@ -83,7 +83,7 @@ describe('scannerStateFor', () => {
 
   it('separates "can still ask" from "only Settings will help"', () => {
     // The single field that distinguishes them, and the one that makes the
-    // difference between an "Allow camera" button that works and one that does
+    // difference between a "Continue" button that works and one that does
     // nothing at all when pressed.
     expect(
       scannerStateFor({

@@ -6359,7 +6359,7 @@
       "close": "Close the scanner",
       "permissionTitle": "Camera access",
       "permissionBody": "The scanner needs your camera. The code stays on this screen. Nothing is uploaded.",
-      "permissionAction": "Allow camera",
+      "permissionAction": "Continue",
       "deniedTitle": "Camera is off",
       "deniedBody": "Camera access is turned off for this app. Turn it on in Settings to scan.",
       "deniedAction": "Open settings",
