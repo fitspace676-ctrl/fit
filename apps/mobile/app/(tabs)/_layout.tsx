@@ -10,38 +10,13 @@ import { usePushRegistration } from '../../components/notifications/use-push-reg
 // top-level stacks reached from Home sections and Profile rows, not tabs.
 //
 // ---------------------------------------------------------------------------
-// THE CENTRE ACTION IS BACK (2026-09-09), AND IT IS A SCANNER NOW.
-//
-// D8 seated a QR slot in the middle of the capsule — `intercept: true`, handed
-// back through `onSelect`, pushing the `/qr` modal. It was removed on
-// 2026-08-31 with the screen it opened: that screen showed the member's own
-// code, and Q1 closed the other way (no scanner side, and the only check-in
-// surface on the API is `@Controller('admin/check-ins')` behind `MemberRead` /
-// `MemberWrite`).
-//
-// WHAT CAME BACK IS NOT WHAT LEFT. `/qr` is now a CAMERA that reads a code and
-// shows it — a test surface, marked as one on screen. Nothing about the API
-// changed: there is still no member-scoped check-in endpoint, and the screen
-// still sends nothing. So the slot returns on the strength of the artboards
-// (`mobile-home-v2.tsx:484` lists it third of five) rather than on a backend
-// that does not exist.
-//
-// FLUSH, NOT RAISED. `design-system.tsx:600` draws a raised-FAB bar; all five
-// mobile artboards draw an equal 56pt round item in the capsule, and
-// `floating-tab-bar.tsx` implements the artboards. The centre item is the same
-// size as its neighbours and carries no highlight of its own.
-//
-// FIVE ITEMS FIT, and the arithmetic is already written down:
-// `capsuleMetricsFor(width, items.length)` sizes the row from the count, and it
-// SHRINKS below 340pt precisely for this case — 5 × 56 + 16 = 296 overflows the
-// 280 a 320pt device leaves, 5 × 52 + 8 = 268 does not. The compact branch has
-// been there since WP-6 and is now load-bearing again.
-//
-// `intercept` on `TabItem` in `@fit/ui-mobile` has a consumer again; it is the
-// one item here whose press does not go through the navigator.
+// NO CENTRE ACTION. The capsule carried a QR slot twice: first the member's own
+// code (removed 2026-08-31, no scanner side to read it), then a camera scanner
+// that was a test surface (removed 2026-12-02 together with `expo-camera`, so
+// the app asks for no camera permission at all). There is still no
+// member-scoped check-in endpoint; when one exists the slot can return.
 // ===========================================================================
 
-import { useRouter } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { StackActions } from 'expo-router/react-navigation';
@@ -57,21 +32,6 @@ export const unstable_settings = { initialRouteName: 'home' };
 export const TAB_KEYS = ['home', 'classes', 'shop', 'profile'] as const;
 
 export type TabKey = (typeof TAB_KEYS)[number];
-
-/**
- * The centre action's key — deliberately NOT in {@link TAB_KEYS}.
- *
- * Nothing under `app/(tabs)/` answers to it: `/qr` is a root modal, so it has
- * no navigator route here, can never be the active key, and must never light a
- * tab up ({@link tabKeyForRouteName} returns `null` for it).
- */
-export const QR_KEY = 'qr';
-
-/** Where the centre action goes. A root `Stack` screen, `presentation: 'modal'`. */
-export const QR_ROUTE = '/qr';
-
-/** Everything the capsule draws: the four tabs plus the one action. */
-export type CapsuleKey = TabKey | typeof QR_KEY;
 
 /** The slot each tab draws. All four exist in the 60-glyph dictionary. */
 const TAB_ICONS: Readonly<Record<TabKey, IconName>> = {
@@ -120,31 +80,15 @@ function nestedStackToReset(route: { state?: { key?: string; index?: number } })
 export function AppTabBar({ state, navigation }: BottomTabBarProps) {
   const { t } = useI18n();
   const features = useAppFeatures();
-  // The bar's ONE piece of navigation authority outside the navigator, and it
-  // is the centre action's alone — `/qr` lives at the app root, so the tab
-  // navigator cannot reach it.
-  const router = useRouter();
-
   const current = state.routes[state.index]?.name ?? '';
   // Falls back to `home`: an unrecognised route (a stray screen a later stage
   // adds under `(tabs)`) should leave the capsule showing a real tab rather
   // than none at all.
   const activeKey: TabKey = tabKeyForRouteName(current) ?? 'home';
 
-  // Third of five, which is the artboards' own order (`mobile-home-v2.tsx:481`)
-  // and the only position that reads as an action rather than a destination.
-  const items: readonly TabItem<CapsuleKey>[] = [
+  const items: readonly TabItem<TabKey>[] = [
     { key: 'home', icon: TAB_ICONS.home, accessibilityLabel: t('common.nav.home') },
     { key: 'classes', icon: TAB_ICONS.classes, accessibilityLabel: t('common.nav.classes') },
-    {
-      key: QR_KEY,
-      icon: 'qr',
-      accessibilityLabel: t('qr.scanner.title'),
-      // The whole point: the bar hands this straight back and does not touch
-      // the navigator. Without it the press would look for a `qr` route under
-      // `(tabs)`, find none, and do nothing at all.
-      intercept: true,
-    },
     { key: 'shop', icon: TAB_ICONS.shop, accessibilityLabel: t('common.nav.shop') },
     { key: 'profile', icon: TAB_ICONS.profile, accessibilityLabel: t('common.nav.profile') },
   ];
@@ -182,19 +126,7 @@ export function AppTabBar({ state, navigation }: BottomTabBarProps) {
       // scroll position, so every return to a tab would re-fetch and jump.
       // Popping the stack is the smaller hammer, and the one iOS uses.
       // ====================================================================
-      onSelect={(key, item) => {
-        // THE INTERCEPTING ITEM SHORT-CIRCUITS EVERYTHING BELOW, and it is read
-        // off the item rather than compared against `QR_KEY`: the flag is what
-        // says "this one does not navigate", and a key comparison here would be
-        // a second place to keep in sync with the array above.
-        if (item.intercept) {
-          // No `tabPress`, no `popToTop`, no `navigate` — the open tab stays
-          // open and stays selected underneath the modal, which is what makes
-          // this an action and not a fifth destination.
-          router.push(QR_ROUTE);
-          return;
-        }
-
+      onSelect={(key) => {
         const target = state.routes.find((route) => tabKeyForRouteName(route.name) === key);
         if (!target) return;
 

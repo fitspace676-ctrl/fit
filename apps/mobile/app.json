@@ -49,14 +49,6 @@
         }
       ],
       [
-        "expo-camera",
-        {
-          "cameraPermission": "FormaCore uses the camera to scan QR codes at the gym. The code stays on your phone.",
-          "microphonePermission": false,
-          "recordAudioAndroid": false
-        }
-      ],
-      [
         "@sentry/react-native/expo",
         {
           "organization": "forma-0r",
