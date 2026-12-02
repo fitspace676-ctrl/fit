@@ -59,15 +59,6 @@ module.exports = ({ config }) => {
           },
         ];
       }
-      if (name === 'expo-camera') {
-        return [
-          name,
-          {
-            ...options,
-            cameraPermission: String(options.cameraPermission).replace('FormaCore', variant.name),
-          },
-        ];
-      }
       return plugin;
     }),
   };
