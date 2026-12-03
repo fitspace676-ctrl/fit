@@ -19,9 +19,12 @@ import { setSubscriptionPlanActiveAction } from '../actions';
 export function PlanActions({
   planId,
   status,
+  showEdit = true,
 }: {
   planId: string;
   status: SubscriptionPlanStatus;
+  /** Off on the editor itself, where an "Edit" link would point at the same page. */
+  showEdit?: boolean;
 }) {
   const t = useTranslations('admin.billingPlans.planActions');
   const router = useRouter();
@@ -45,12 +48,14 @@ export function PlanActions({
   return (
     <div className="flex flex-col items-end gap-2">
       <div className="flex items-center gap-2">
-        <ButtonLink
-          href={`/payments/${planId}/edit`}
-          variant="secondary"
-          size="inline"
-          label={t('edit')}
-        />
+        {showEdit ? (
+          <ButtonLink
+            href={`/payments/${planId}/edit`}
+            variant="secondary"
+            size="inline"
+            label={t('edit')}
+          />
+        ) : null}
         <Button
           variant={isInactive ? 'primary' : 'secondary'}
           size="inline"

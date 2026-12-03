@@ -72,7 +72,8 @@ export async function fetchSignupCatalogue({
   locationId?: string;
   signal?: AbortSignal;
 }): Promise<SignupCatalogueResponse> {
-  const params = new URLSearchParams({ gymId });
+  // `member`: the portal lists only the plans the gym shows on the web.
+  const params = new URLSearchParams({ gymId, channel: 'member' });
   if (locationId) params.set('locationId', locationId);
 
   const response = await fetch(`${API_URL}/catalogue?${params.toString()}`, {
