@@ -8,6 +8,8 @@ import { createNumberFormat } from '@fit/i18n';
 import {
   MAX_INTERVAL_COUNT,
   MAX_SUBSCRIPTION_ALLOWANCE,
+  PLAN_CHANNELS,
+  type PlanChannel,
   type SubscriptionInterval,
   type SubscriptionPlanStatus,
 } from '@fit/types';
@@ -104,6 +106,10 @@ type Initial = {
   oneTime: boolean;
   features: string[];
   popular: boolean;
+  /** Where the plan is listed; omitted (an older caller) means everywhere. */
+  visibleMobile?: boolean;
+  visibleMember?: boolean;
+  visiblePos?: boolean;
   freezeDaysPerPeriod: number;
   includedCredits: number;
   trialDays: number;
@@ -217,6 +223,12 @@ export function SubscriptionPlanForm(props: Props) {
   const intervalCount = Math.min(maxCount, Math.max(1, Number.parseInt(periodCount, 10) || 1));
   const oneTime = periodKind === 'ONE_TIME';
   const [popular, setPopular] = useState(initial.popular);
+  // A new plan is listed everywhere until someone switches a channel off.
+  const [channels, setChannels] = useState<Record<PlanChannel, boolean>>({
+    mobile: initial.visibleMobile ?? true,
+    member: initial.visibleMember ?? true,
+    pos: initial.visiblePos ?? true,
+  });
   const [freezeDays, setFreezeDays] = useState(String(initial.freezeDaysPerPeriod));
   const [status, setStatus] = useState<SubscriptionPlanStatus>('ACTIVE');
   const [classTypeIds, setClassTypeIds] = useState<string[]>(() =>
@@ -256,6 +268,9 @@ export function SubscriptionPlanForm(props: Props) {
       // rather than blanking it; a new plan takes the schema defaults.
       features: initial.features,
       popular,
+      visibleMobile: channels.mobile,
+      visibleMember: channels.member,
+      visiblePos: channels.pos,
       freezeDaysPerPeriod: parseAllowance(freezeDays),
       includedCredits: initial.includedCredits,
       trialDays: initial.trialDays,
@@ -294,7 +309,8 @@ export function SubscriptionPlanForm(props: Props) {
       if (props.onSuccess) {
         props.onSuccess();
       } else {
-        router.push(`/payments/${planId}`);
+        // Back to the plans board: the editor is reached from a card there.
+        router.push('/payments');
       }
       // Either way the catalogue behind the form is now stale.
       router.refresh();
@@ -583,6 +599,31 @@ export function SubscriptionPlanForm(props: Props) {
               </span>
             </span>
           </label>
+
+          {/* Where members can find the plan. The billing board here always shows it. */}
+          <fieldset className="mt-5 flex flex-col gap-2">
+            <legend className={LABEL_CLASS}>{t('form.channelsLabel')}</legend>
+            <div className="mt-1 flex flex-wrap gap-x-6 gap-y-2">
+              {PLAN_CHANNELS.map((channel) => (
+                <label
+                  key={channel}
+                  className="flex items-center gap-2.5 text-sm font-medium text-ink-700 dark:text-ink-200"
+                >
+                  <input
+                    type="checkbox"
+                    name={`channel-${channel}`}
+                    checked={channels[channel]}
+                    onChange={(event) =>
+                      setChannels((prev) => ({ ...prev, [channel]: event.target.checked }))
+                    }
+                    className="h-4 w-4 rounded border-ink-300 text-brand-600 focus:ring-brand-400 dark:border-white/20 dark:bg-white/10"
+                  />
+                  {t(`form.channel.${channel}`)}
+                </label>
+              ))}
+            </div>
+            <p className="text-xs text-ink-400">{t('form.channelsHint')}</p>
+          </fieldset>
 
           {branch.visible ? (
             <div className="mt-4 flex flex-col gap-1">

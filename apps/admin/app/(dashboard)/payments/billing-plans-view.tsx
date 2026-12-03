@@ -20,7 +20,7 @@
 import { useMemo, useState, useTransition } from 'react';
 import { ButtonLink } from '@/components/ui/button-link';
 import * as stylex from '@stylexjs/stylex';
-import { DEFAULT_CURRENCY, planMonthlyEquivalent } from '@fit/types';
+import { DEFAULT_CURRENCY, PLAN_CHANNELS, planMonthlyEquivalent } from '@fit/types';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import type { AdminSubscriptionPlanRow } from '@fit/types';
@@ -37,6 +37,9 @@ type Segment = 'active' | 'archived';
 /** An archived plan reads as receded — the one rule this file needs in StyleX. */
 const cardStyles = stylex.create({
   archived: { opacity: 0.75 },
+  // The plan the gym marked popular carries a brand hairline, so the one it is
+  // steering members toward stands out in the grid without a louder fill.
+  popular: { boxShadow: 'inset 0 0 0 1.5px var(--chart-series-1)' },
 });
 
 const TONE_DOT: Record<BadgeTone, string> = {
@@ -56,7 +59,8 @@ const TONE_DOT: Record<BadgeTone, string> = {
  * differ by glyph. The direction gives every icon the same ink and spends the
  * accent on state.
  */
-const KPI_ICON_CLASS = 'text-ink-400 dark:text-ink-500';
+/** The dashboard's glyph tile: brand ink on its own tint (see `--brand-*` in globals.css). */
+const KPI_ICON_CLASS = 'bg-[var(--brand-tint)] text-[var(--brand-ink)]';
 
 /** The monthly-normalised price of a plan in the currency's minor units. */
 function monthlyMinor(plan: AdminSubscriptionPlanRow): number {
@@ -166,7 +170,9 @@ export function BillingPlansView({
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {kpis.map((kpi) => (
           <Card key={kpi.key}>
-            <Icon name={kpi.icon} className={`h-5 w-5 ${KPI_ICON_CLASS}`} />
+            <span className={`grid h-8 w-8 place-items-center rounded-[10px] ${KPI_ICON_CLASS}`}>
+              <Icon name={kpi.icon} className="h-4 w-4" />
+            </span>
             <div className="mt-3 font-display text-2xl font-extrabold tabular-nums tracking-tight text-ink-900 dark:text-white">
               {kpi.value}
             </div>
@@ -264,40 +270,59 @@ function PlanCard({
   const features = plan.features;
   const nf = createNumberFormat(locale);
   const tPeriod = asPeriodT(useTranslations('common.planPeriod'));
+  const hiddenChannels = PLAN_CHANNELS.filter(
+    (channel) =>
+      !(channel === 'mobile'
+        ? plan.visibleMobile
+        : channel === 'member'
+          ? plan.visibleMember
+          : plan.visiblePos),
+  );
 
   return (
-    <Card padding="lg" xstyle={isActive ? undefined : cardStyles.archived}>
+    <Card
+      padding="lg"
+      xstyle={[!isActive && cardStyles.archived, plan.popular && isActive && cardStyles.popular]}
+    >
       {/* header */}
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={`h-2.5 w-2.5 rounded-sm ${TONE_DOT[tone]}`} />
-          <h3 className="font-display text-lg font-bold tracking-tight text-ink-900 dark:text-white">
-            {plan.name}
-          </h3>
+      <div className="flex items-start justify-between gap-3">
+        {/* The name owns the row's free width; the dot stays on its first line. */}
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <div className="flex min-w-0 items-start gap-2">
+            <span className={`mt-[0.55rem] h-2.5 w-2.5 shrink-0 rounded-sm ${TONE_DOT[tone]}`} />
+            <h3 className="min-w-0 break-words font-display text-lg font-bold leading-snug tracking-tight text-ink-900 dark:text-white">
+              {plan.name}
+            </h3>
+          </div>
           {plan.popular ? (
-            <Badge
-              tone="neutral"
-              icon={<Icon name="star" className="h-3 w-3" />}
-              label={t('popular')}
-            />
+            <div className="pl-[1.125rem]">
+              <Badge
+                tone="neutral"
+                icon={<Icon name="star" className="h-3 w-3" />}
+                label={t('popular')}
+              />
+            </div>
           ) : null}
         </div>
+        {/* Straight to the editor: the read-only detail page in between was an
+            extra click that only offered this same button again. */}
         {canWrite ? (
           <ButtonLink
-            href={`/payments/${plan.id}`}
-            variant="ghost"
+            href={`/payments/${plan.id}/edit`}
+            variant="secondary"
             size="inline"
+            icon={<Icon name="pencil" className="h-3.5 w-3.5" />}
             label={t('edit')}
           />
         ) : null}
       </div>
 
       {/* price */}
-      <div className="mt-3 flex items-end gap-1">
-        <span className="font-display text-3xl font-black tabular-nums tracking-tight text-ink-900 dark:text-white">
+      <div className="mt-4 flex items-end gap-1.5">
+        <span className="font-display text-[2rem] font-black leading-none tabular-nums tracking-tight text-ink-900 dark:text-white">
           {formatPrice(plan.priceAmount, plan.currency, locale)}
         </span>
-        <span className="mb-1 text-sm font-semibold text-ink-500 dark:text-ink-400">
+        <span className="mb-0.5 text-sm font-semibold text-ink-500 dark:text-ink-400">
           {periodSuffix(plan, tPeriod)}
         </span>
       </div>
@@ -326,6 +351,16 @@ function PlanCard({
         </div>
       ) : null}
 
+      {/* Channels the plan is hidden from; nothing to say when it is listed everywhere. */}
+      {hiddenChannels.length > 0 ? (
+        <p className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-ink-500 dark:text-ink-400">
+          <Icon name="eyeOff" className="h-3.5 w-3.5" />
+          {t('hiddenIn', {
+            channels: hiddenChannels.map((c) => t(`form.channel.${c}`)).join(', '),
+          })}
+        </p>
+      ) : null}
+
       {/* perks */}
       <div className="mt-3.5 flex-1 space-y-1.5">
         {features.length === 0 ? (
@@ -348,7 +383,7 @@ function PlanCard({
       </div>
 
       {/* footer — subscribers, monthly contribution, live toggle */}
-      <div className="mt-4 flex items-center gap-3 border-t border-ink-200 pt-4 dark:border-white/10">
+      <div className="mt-5 flex items-center gap-2.5 rounded-[12px] bg-ink-50 py-3 pl-3.5 pr-3 ring-1 ring-inset ring-ink-200/70 dark:bg-white/[0.04] dark:ring-white/[0.06]">
         <div>
           <div className="font-display text-base font-extrabold tabular-nums text-ink-900 dark:text-white">
             {nf.format(plan.subscriberCount)}
@@ -357,7 +392,7 @@ function PlanCard({
             {t('subscribersLabel')}
           </div>
         </div>
-        <div className="border-l border-ink-200 pl-3 dark:border-white/10">
+        <div className="border-l border-ink-200 pl-2.5 dark:border-white/[0.08]">
           <div className="font-display text-base font-extrabold tabular-nums text-ink-900 dark:text-white">
             {formatPrice(Math.round(planMonthlyRevenue(plan)), plan.currency, locale)}
           </div>
@@ -365,7 +400,7 @@ function PlanCard({
             {t('monthlyLabel')}
           </div>
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <span
             className={`text-xs font-semibold ${
               isActive ? 'text-success-700 dark:text-success-300' : 'text-ink-400 dark:text-ink-500'

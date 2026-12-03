@@ -110,7 +110,12 @@ export class CatalogueService {
         orderBy: [{ popular: 'desc' }, { priceAmount: 'asc' }, { name: 'asc' }],
       }),
       this.prisma.client.subscriptionPlan.findMany({
-        where: { gymId: query.gymId, status: SubscriptionPlanStatus.ACTIVE },
+        where: {
+          gymId: query.gymId,
+          status: SubscriptionPlanStatus.ACTIVE,
+          // Only the plans the gym lists in the product that is asking.
+          ...(query.channel === 'member' ? { visibleMember: true } : { visibleMobile: true }),
+        },
         select: SUBSCRIPTION_SELECT,
         orderBy: [{ popular: 'desc' }, { priceAmount: 'asc' }, { name: 'asc' }],
       }),

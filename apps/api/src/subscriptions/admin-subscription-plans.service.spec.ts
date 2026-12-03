@@ -151,6 +151,9 @@ const createInput = (over?: Partial<CreateSubscriptionPlanData>): CreateSubscrip
   status: 'ACTIVE',
   // NULL is the Stage 7 default: sold at every branch, not "unattributed".
   locationId: null,
+  visibleMobile: true,
+  visibleMember: true,
+  visiblePos: true,
   ...over,
 });
 
@@ -167,6 +170,9 @@ const updateInput = (over?: Partial<UpdateSubscriptionPlanData>): UpdateSubscrip
   includedCredits: 5,
   trialDays: 0,
   locationId: null,
+  visibleMobile: true,
+  visibleMember: true,
+  visiblePos: true,
   ...over,
 });
 
@@ -410,6 +416,36 @@ describe('AdminSubscriptionPlansService', () => {
       expect(data).not.toHaveProperty('status');
       // An existing plan keeps the currency its members were signed up in.
       expect(data).not.toHaveProperty('currency');
+    });
+
+    it('leaves the channel visibility alone when an edit omits it', async () => {
+      const { service, update } = setup({ findFirst: row() });
+
+      // An MCP edit that only changes the price must not un-hide a hidden plan.
+      await service.updateSubscriptionPlan(
+        'sp-1',
+        updateInput({ visibleMobile: undefined, visibleMember: undefined, visiblePos: undefined }),
+      );
+
+      const data = update.mock.calls[0]?.[0]?.data ?? {};
+      expect(data.visibleMobile).toBeUndefined();
+      expect(data.visibleMember).toBeUndefined();
+      expect(data.visiblePos).toBeUndefined();
+    });
+
+    it('writes the channel visibility an edit sends', async () => {
+      const { service, update } = setup({ findFirst: row() });
+
+      await service.updateSubscriptionPlan(
+        'sp-1',
+        updateInput({ visibleMobile: true, visibleMember: false, visiblePos: false }),
+      );
+
+      expect(update.mock.calls[0]?.[0]?.data).toMatchObject({
+        visibleMobile: true,
+        visibleMember: false,
+        visiblePos: false,
+      });
     });
 
     it('throws 404 for an unknown / cross-tenant id', async () => {

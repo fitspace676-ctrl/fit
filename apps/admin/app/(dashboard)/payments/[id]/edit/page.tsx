@@ -6,7 +6,9 @@ import { Permission, roleHasPermission } from '@fit/types';
 import { getServerSession } from '@/lib/session';
 import { ApiError, fetchSubscriptionPlan } from '@/lib/api';
 import { Icon } from '@/components/ui';
+import { Badge } from '@fit/ui-kit';
 import { SubscriptionPlanForm } from '../../subscription-plan-form';
+import { PlanActions } from '../plan-actions';
 import { fetchPlanClassTypeOptions } from '../../class-type-options';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -74,19 +76,30 @@ export default async function EditSubscriptionPlanPage({
   return (
     <div className="flex flex-col gap-6">
       <Link
-        href={`/payments/${id}`}
+        href="/payments"
         className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-300 dark:hover:text-brand-200"
       >
-        <Icon name="arrowLeft" className="h-4 w-4" /> {t('editPage.backToPlan')}
+        <Icon name="arrowLeft" className="h-4 w-4" /> {t('detail.back')}
       </Link>
 
-      <header className="flex flex-col gap-1">
-        <h1 className="font-display text-2xl font-extrabold tracking-tight text-ink-900 dark:text-white sm:text-3xl">
-          {t('editPage.title')}
-        </h1>
-        <p className="text-sm text-ink-500 dark:text-ink-400">
-          {t('editPage.subtitle', { name: plan.name })}
-        </p>
+      {/* The plan card's "Edit" lands here directly, so this page also carries what
+          the old detail page offered: the status, and deactivate / reactivate. */}
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="font-display text-2xl font-extrabold tracking-tight text-ink-900 dark:text-white sm:text-3xl">
+              {t('editPage.title')}
+            </h1>
+            <Badge
+              tone={plan.status === 'ACTIVE' ? 'positive' : 'neutral'}
+              label={t(`status.${plan.status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE'}`)}
+            />
+          </div>
+          <p className="text-sm text-ink-500 dark:text-ink-400">
+            {t('editPage.subtitle', { name: plan.name })}
+          </p>
+        </div>
+        <PlanActions planId={id} status={plan.status} showEdit={false} />
       </header>
 
       <SubscriptionPlanForm
@@ -103,6 +116,9 @@ export default async function EditSubscriptionPlanPage({
           oneTime: plan.oneTime,
           features: plan.features,
           popular: plan.popular,
+          visibleMobile: plan.visibleMobile,
+          visibleMember: plan.visibleMember,
+          visiblePos: plan.visiblePos,
           freezeDaysPerPeriod: plan.freezeDaysPerPeriod,
           includedCredits: plan.includedCredits,
           trialDays: plan.trialDays,

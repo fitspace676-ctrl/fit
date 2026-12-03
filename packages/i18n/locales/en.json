@@ -1049,6 +1049,7 @@
       "trial": "{days}-day free trial",
       "edit": "Edit",
       "popular": "Popular",
+      "hiddenIn": "Hidden from: {channels}",
       "perksNone": "No perks listed",
       "emptyActiveTitle": "No active plans",
       "emptyActiveBody": "Create your first plan to start selling memberships.",
@@ -1077,6 +1078,13 @@
         "visibilityHeading": "Visibility",
         "popularLabel": "Mark as “Most popular”",
         "popularHint": "Highlights the plan with a badge on the pricing page.",
+        "channelsLabel": "Where it is listed",
+        "channelsHint": "An unticked product stops listing the plan. Anyone already on it keeps managing it as before. This page always shows it.",
+        "channel": {
+          "mobile": "Mobile app",
+          "member": "Member portal",
+          "pos": "POS"
+        },
         "statusLabel": "Status",
         "statusHint": "Members can only subscribe to an active plan.",
         "saving": "Saving…",
@@ -1111,7 +1119,6 @@
         "deactivate": "Deactivate"
       },
       "editPage": {
-        "backToPlan": "Back to plan",
         "title": "Edit subscription plan",
         "subtitle": "Update {name}’s details, price, renewal cadence, and features."
       },

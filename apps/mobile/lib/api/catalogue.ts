@@ -30,12 +30,13 @@ import { ENDPOINTS, endpointPath, type FetchOptions } from './endpoints';
  * way to be told which fields the gym asks for.
  */
 export async function getCatalogue(
-  params: SignupCatalogueQuery,
+  params: Omit<SignupCatalogueQuery, 'channel'>,
   options: FetchOptions = {},
 ): Promise<SignupCatalogueResponse> {
   return apiJson<SignupCatalogueResponse>(endpointPath(ENDPOINTS.getCatalogue), {
     method: ENDPOINTS.getCatalogue.method,
-    query: { gymId: params.gymId, locationId: params.locationId },
+    // The app's own channel, so the gym's "hide from mobile" plans stay hidden.
+    query: { gymId: params.gymId, locationId: params.locationId, channel: 'mobile' },
     signal: options.signal,
   });
 }

@@ -68,6 +68,12 @@ export type SubscriptionPlanSummary = z.infer<typeof subscriptionPlanSummarySche
 export const signupCatalogueQuerySchema = z.object({
   gymId: z.string().min(1),
   locationId: z.string().min(1).optional(),
+  /**
+   * Which product is asking, so it lists only the plans marked for it. Absent
+   * means the mobile app: builds already in the stores predate this parameter,
+   * and the web portal always sends `member`.
+   */
+  channel: z.enum(['mobile', 'member']).default('mobile'),
 });
 
 /** Validated `GET /catalogue` query — {@link signupCatalogueQuerySchema}. */

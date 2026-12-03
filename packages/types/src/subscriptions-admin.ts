@@ -145,6 +145,13 @@ export type ListAdminSubscriptionPlansQuery = z.infer<typeof listAdminSubscripti
  * totals into subscriber counts and monthly-recurring-revenue. `popular` flags the
  * emphasised plan. `createdAt` is an ISO-8601 instant the UI formats locally.
  */
+/**
+ * The products a membership plan can be listed in. The admin billing board is
+ * not one of them: staff always see every plan there, hidden or not.
+ */
+export const PLAN_CHANNELS = ['mobile', 'member', 'pos'] as const;
+export type PlanChannel = (typeof PLAN_CHANNELS)[number];
+
 export interface AdminSubscriptionPlanRow {
   id: string;
   name: string;
@@ -162,6 +169,12 @@ export interface AdminSubscriptionPlanRow {
   trialDays: number;
   subscriberCount: number;
   popular: boolean;
+  /** Listed in the mobile app ({@link PLAN_CHANNELS}). */
+  visibleMobile: boolean;
+  /** Listed in the member portal on the web. */
+  visibleMember: boolean;
+  /** Offered at the POS till. */
+  visiblePos: boolean;
   status: SubscriptionPlanStatus;
   /**
    * The branch this plan is exclusive to, or **`null` for "sold at every
@@ -251,6 +264,15 @@ const subscriptionPlanProfileFields = {
     .max(MAX_SUBSCRIPTION_FEATURES, `A plan can have at most ${MAX_SUBSCRIPTION_FEATURES} features`)
     .default([]),
   popular: z.coerce.boolean().default(false),
+  /**
+   * Where the plan is listed ({@link PLAN_CHANNELS}). Real booleans (the form
+   * posts JSON). OPTIONAL here, unlike the rest of the profile: an edit that
+   * omits them (an MCP tool changing only the price) must leave a hidden plan
+   * hidden, so `undefined` means "unchanged". Create defaults them to `true`.
+   */
+  visibleMobile: z.boolean().optional(),
+  visibleMember: z.boolean().optional(),
+  visiblePos: z.boolean().optional(),
   freezeDaysPerPeriod: z.coerce
     .number()
     .int('Freeze days must be a whole number')
@@ -286,6 +308,10 @@ const subscriptionPlanProfileFields = {
  */
 export const createSubscriptionPlanSchema = z.object({
   ...subscriptionPlanProfileFields,
+  // A new plan is listed everywhere unless a channel is switched off.
+  visibleMobile: z.boolean().default(true),
+  visibleMember: z.boolean().default(true),
+  visiblePos: z.boolean().default(true),
   status: subscriptionPlanStatusSchema.default('ACTIVE'),
 });
 
