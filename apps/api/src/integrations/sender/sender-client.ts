@@ -16,9 +16,12 @@ export class SenderClient {
   async getBalance(apiKey: string): Promise<BalanceResult> {
     const reply = await this.request('getBalance.php', { apikey: apiKey });
     if (reply === 'unreachable') return { ok: false, reason: 'unreachable' };
-    // Documented as a string ("123.45"); a bare number is accepted too so a
-    // working key is never reported as a wrong one over the value's type.
-    const raw = record(record(reply.body)?.data)?.balance;
+    // The live API answers `{"data":[{"balance":"0.27",…}]}`, a one-row list like
+    // send.php's; a bare object is read too. The balance is a string ("123.45");
+    // a bare number is accepted as well, so a working key is never reported as a
+    // wrong one over the reply's shape.
+    const data = record(reply.body)?.data;
+    const raw = record(Array.isArray(data) ? data[0] : data)?.balance;
     const balance = typeof raw === 'number' && Number.isFinite(raw) ? String(raw) : raw;
     if (typeof balance === 'string' && balance.length > 0) return { ok: true, balance };
     this.refused('getBalance', reply);
