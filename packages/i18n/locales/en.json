@@ -93,6 +93,7 @@
       "forbidden": "You do not have permission to manage app settings.",
       "invalid": "Check the app settings and try again.",
       "features": {
+        "doorOpening": "Open door",
         "classes": "Classes",
         "shop": "Shop",
         "qr": "QR scanner",
@@ -105,6 +106,7 @@
         "notifications": "Notifications"
       },
       "hints": {
+        "doorOpening": "Open the gym door from the app after checking your location.",
         "classes": "Class schedule and details.",
         "shop": "Products, cart and orders.",
         "qr": "The camera screen for scanning QR codes.",
@@ -117,6 +119,7 @@
         "notifications": "Inbox and notification preferences."
       },
       "illustrations": {
+        "doorOpening": "Opening the gym door from a phone",
         "classes": "Three people stretching in a group class beside a calendar",
         "shop": "A shopping basket with a water bottle, a yoga mat and a dumbbell",
         "qr": "A phone showing a QR code next to an entry turnstile",
@@ -361,6 +364,7 @@
           "members": "Members",
           "empty": "Nobody has checked in yet today.",
           "method": {
+            "APP_DOOR": "Mobile app",
             "QR": "QR code",
             "MANUAL": "At the desk"
           }
@@ -1915,6 +1919,7 @@
         "personalId": "National ID",
         "periodProgress": "Billing period progress",
         "checkInMethods": {
+          "APP_DOOR": "Mobile app",
           "QR": "QR",
           "MANUAL": "Manual",
           "TURNSTILE": "Turnstile"
@@ -2469,6 +2474,14 @@
       }
     },
     "locations": {
+      "appDoor": {
+        "title": "Open the door from the app",
+        "latitude": "Latitude (optional)",
+        "longitude": "Longitude (optional)",
+        "coordinateHint": "Enter the gym entrance coordinates from your map. Both coordinates are needed to open the door from the app. Clear either coordinate to disable app opening for this location.",
+        "radius": "Allowed distance (meters)",
+        "radiusHint": "10 to 500 meters. The default is 100 meters."
+      },
       "breadcrumb": {
         "label": "Breadcrumb",
         "locations": "Locations"
@@ -6677,6 +6690,37 @@
         "waitingBody": "The bank has not answered yet. You can leave this screen. Your purchase appears as soon as the payment is confirmed.",
         "errorTitle": "Could not check the payment",
         "total": "Total"
+      }
+    },
+    "mobile": {
+      "door": {
+        "open": "Open door",
+        "opened": "Door opened",
+        "locating": "Checking location…",
+        "opening": "Opening door…",
+        "hint": "Your location is checked only when you open the door.",
+        "recorded": "Your visit has been recorded.",
+        "settings": "Open settings",
+        "permissionDenied": "Location access is required to open the door. You can enable it in settings.",
+        "servicesDisabled": "Location services are off. Enable them in your phone settings.",
+        "locationFailed": "Could not find your location. Move near the entrance and try again.",
+        "disabled": "Door opening is disabled. Please contact reception.",
+        "unconfigured": "Door location is not set up yet. Please contact reception.",
+        "inactive": "An active membership is required. Please contact reception.",
+        "tooFar": "You are too far from the gym. Move near the entrance and try again.",
+        "inaccurate": "Your location is not accurate enough. Enable precise location and try again near the entrance.",
+        "rateLimited": "Please wait before opening the door again.",
+        "unreachable": "The door controller is not responding. Please contact reception.",
+        "unavailable": "Door opening is temporarily unavailable. Please try again later.",
+        "checkInFailed": "The door opened, but your visit could not be recorded. Please contact reception. Do not open it again for this visit.",
+        "unknownOutcome": "We could not confirm the result. Check the door or ask reception before trying again.",
+        "wait": "Please wait {seconds} seconds.",
+        "title": "Step inside",
+        "sheetHint": "Move close to the gym entrance.",
+        "swipe": "Swipe to open",
+        "close": "Close door controls",
+        "activateHint": "Double tap to open the door.",
+        "notReady": "Door opening is not available at this gym yet."
       }
     }
   },

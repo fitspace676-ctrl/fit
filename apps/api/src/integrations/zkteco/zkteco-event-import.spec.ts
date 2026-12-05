@@ -126,8 +126,11 @@ describe('ZktecoEventImport', () => {
     ctx.db.checkIn.findFirst.mockResolvedValue({ id: 'ci0' });
     expect(await ctx.importer.importGym('gym', target, now)).toMatchObject({ duplicates: 1 });
     expect(
-      (ctx.db.checkIn.findFirst.mock.calls[0]![0] as { where: { method: string } }).where.method,
-    ).toBe(CheckInMethod.TURNSTILE);
+      (ctx.db.checkIn.findFirst.mock.calls[0]![0] as { where: { OR: unknown[] } }).where.OR,
+    ).toEqual([
+      { method: CheckInMethod.TURNSTILE },
+      { method: CheckInMethod.APP_DOOR, location: { id: 'loc-vake' } },
+    ]);
     expect(ctx.checkIns.recordCheckIn).not.toHaveBeenCalled();
   });
   it('releases the claim when the check-in cannot be written, so the next poll retries', async () => {

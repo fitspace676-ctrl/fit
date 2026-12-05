@@ -1,47 +1,10 @@
 import { usePushRegistration } from '../../components/notifications/use-push-registration';
-// The app shell: four tabs.
-//
-// ===========================================================================
-// HOME · CLASSES · SHOP · PROFILE.
-//
-// D8 settled the tab set from copy that already existed: `common.nav` carries
-// the labels, and `member.profile.mobile.menu` lists `trainers` and `training`
-// as PROFILE MENU ROWS with their own hints. So Services and Trainers are
-// top-level stacks reached from Home sections and Profile rows, not tabs.
-//
-// ---------------------------------------------------------------------------
-// THE CENTRE ACTION IS BACK (2026-09-09), AND IT IS A SCANNER NOW.
-//
-// D8 seated a QR slot in the middle of the capsule — `intercept: true`, handed
-// back through `onSelect`, pushing the `/qr` modal. It was removed on
-// 2026-08-31 with the screen it opened: that screen showed the member's own
-// code, and Q1 closed the other way (no scanner side, and the only check-in
-// surface on the API is `@Controller('admin/check-ins')` behind `MemberRead` /
-// `MemberWrite`).
-//
-// WHAT CAME BACK IS NOT WHAT LEFT. `/qr` is now a CAMERA that reads a code and
-// shows it — a test surface, marked as one on screen. Nothing about the API
-// changed: there is still no member-scoped check-in endpoint, and the screen
-// still sends nothing. So the slot returns on the strength of the artboards
-// (`mobile-home-v2.tsx:484` lists it third of five) rather than on a backend
-// that does not exist.
-//
-// FLUSH, NOT RAISED. `design-system.tsx:600` draws a raised-FAB bar; all five
-// mobile artboards draw an equal 56pt round item in the capsule, and
-// `floating-tab-bar.tsx` implements the artboards. The centre item is the same
-// size as its neighbours and carries no highlight of its own.
-//
-// FIVE ITEMS FIT, and the arithmetic is already written down:
-// `capsuleMetricsFor(width, items.length)` sizes the row from the count, and it
-// SHRINKS below 340pt precisely for this case — 5 × 56 + 16 = 296 overflows the
-// 280 a 320pt device leaves, 5 × 52 + 8 = 268 does not. The compact branch has
-// been there since WP-6 and is now load-bearing again.
-//
-// `intercept` on `TabItem` in `@fit/ui-mobile` has a consumer again; it is the
-// one item here whose press does not go through the navigator.
-// ===========================================================================
-
-import { useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useGymId } from '../../hooks/useActiveGym';
+import { doorQueryKey, getMyDoor } from '../../lib/api/door';
+import { DoorSheet } from '../../components/door/door-sheet';
 import { Tabs } from 'expo-router/js-tabs';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { StackActions } from 'expo-router/react-navigation';
@@ -58,20 +21,9 @@ export const TAB_KEYS = ['home', 'classes', 'shop', 'profile'] as const;
 
 export type TabKey = (typeof TAB_KEYS)[number];
 
-/**
- * The centre action's key — deliberately NOT in {@link TAB_KEYS}.
- *
- * Nothing under `app/(tabs)/` answers to it: `/qr` is a root modal, so it has
- * no navigator route here, can never be the active key, and must never light a
- * tab up ({@link tabKeyForRouteName} returns `null` for it).
- */
-export const QR_KEY = 'qr';
-
-/** Where the centre action goes. A root `Stack` screen, `presentation: 'modal'`. */
-export const QR_ROUTE = '/qr';
-
-/** Everything the capsule draws: the four tabs plus the one action. */
-export type CapsuleKey = TabKey | typeof QR_KEY;
+/** An action, never a navigator route. */
+export const DOOR_KEY = 'door';
+export type CapsuleKey = TabKey | typeof DOOR_KEY;
 
 /** The slot each tab draws. All four exist in the 60-glyph dictionary. */
 const TAB_ICONS: Readonly<Record<TabKey, IconName>> = {
@@ -120,10 +72,33 @@ function nestedStackToReset(route: { state?: { key?: string; index?: number } })
 export function AppTabBar({ state, navigation }: BottomTabBarProps) {
   const { t } = useI18n();
   const features = useAppFeatures();
-  // The bar's ONE piece of navigation authority outside the navigator, and it
-  // is the centre action's alone — `/qr` lives at the app root, so the tab
-  // navigator cannot reach it.
-  const router = useRouter();
+  const gymId = useGymId();
+  const client = useQueryClient();
+  const [doorOpen, setDoorOpen] = useState(false);
+  // A server from before this feature omits the flag altogether; only an
+  // explicit `false` (the gym switched it off, or settings have not arrived)
+  // hides the action.
+  const doorEnabled = (features as { doorOpening?: boolean }).doorOpening !== false;
+  const visibility = useQuery({
+    queryKey: doorQueryKey(gymId ?? ''),
+    queryFn: ({ signal }) => getMyDoor(signal),
+    enabled: Boolean(gymId) && doorEnabled,
+    retry: false,
+    staleTime: 0,
+  });
+  // The item shows whenever the gym's app has the feature on, so a member can
+  // find it before the turnstile is connected; the sheet says when the door is
+  // not available and keeps its control locked. Cached data remains present
+  // during focus refetches (and offline failures); `undefined` is "not known yet".
+  const doorVisible = Boolean(gymId && doorEnabled);
+  const doorAvailable = visibility.isError ? false : visibility.data?.visible;
+  useFocusEffect(
+    useCallback(() => {
+      if (gymId && doorEnabled) {
+        void client.invalidateQueries({ queryKey: doorQueryKey(gymId) });
+      }
+    }, [client, gymId, doorEnabled]),
+  );
 
   const current = state.routes[state.index]?.name ?? '';
   // Falls back to `home`: an unrecognised route (a stray screen a later stage
@@ -137,11 +112,11 @@ export function AppTabBar({ state, navigation }: BottomTabBarProps) {
     { key: 'home', icon: TAB_ICONS.home, accessibilityLabel: t('common.nav.home') },
     { key: 'classes', icon: TAB_ICONS.classes, accessibilityLabel: t('common.nav.classes') },
     {
-      key: QR_KEY,
-      icon: 'qr',
-      accessibilityLabel: t('qr.scanner.title'),
+      key: DOOR_KEY,
+      icon: 'lock',
+      accessibilityLabel: t('member.mobile.door.open'),
       // The whole point: the bar hands this straight back and does not touch
-      // the navigator. Without it the press would look for a `qr` route under
+      // the navigator. Without it the press would look for a `door` route under
       // `(tabs)`, find none, and do nothing at all.
       intercept: true,
     },
@@ -150,68 +125,81 @@ export function AppTabBar({ state, navigation }: BottomTabBarProps) {
   ];
 
   return (
-    <FloatingTabBar
-      testID="tab"
-      items={items.filter(({ key }) => key === 'home' || key === 'profile' || features[key])}
-      activeKey={activeKey}
-      accessibilityLabel={t('member.shell.primaryNav')}
-      // ====================================================================
-      // A TAB PRESS ALWAYS LANDS ON THE TAB'S ROOT.
-      //
-      // `navigation.navigate(name)` alone restores whatever the tab was left
-      // showing. Open Profile → My bookings, go to Home, come back to
-      // Profile, and you are on My bookings with no way back to the profile
-      // root — the capsule is the only affordance and it has just been used.
-      // Same shape on Classes (`classes/[id]`) and Shop (`shop/product/[id]`).
-      //
-      // Two parts, and both are needed:
-      //
-      // 1. EMIT `tabPress`. The custom bar replaced react-navigation's own,
-      //    and this event went with it — which is why even RE-TAPPING the
-      //    open tab did nothing. `createNativeStackNavigator` listens for it
-      //    and pops a FOCUSED stack to its root; so does `useScrollToTop` for
-      //    a list. Emitting restores both, and `canPreventDefault` keeps the
-      //    door open for a screen that must veto (an unsaved form).
-      //
-      // 2. POP THE TARGET STACK OURSELVES. The built-in listener only fires
-      //    for the stack that is already focused, so it does not cover the
-      //    switch-away-and-return case above. A targeted `popToTop` does, and
-      //    is a no-op when the stack is already at its root.
-      //
-      // NOT `unmountOnBlur`: it would also reset the tab's query cache and
-      // scroll position, so every return to a tab would re-fetch and jump.
-      // Popping the stack is the smaller hammer, and the one iOS uses.
-      // ====================================================================
-      onSelect={(key, item) => {
-        // THE INTERCEPTING ITEM SHORT-CIRCUITS EVERYTHING BELOW, and it is read
-        // off the item rather than compared against `QR_KEY`: the flag is what
-        // says "this one does not navigate", and a key comparison here would be
-        // a second place to keep in sync with the array above.
-        if (item.intercept) {
-          // No `tabPress`, no `popToTop`, no `navigate` — the open tab stays
-          // open and stays selected underneath the modal, which is what makes
-          // this an action and not a fifth destination.
-          router.push(QR_ROUTE);
-          return;
-        }
+    <>
+      <FloatingTabBar
+        testID="tab"
+        items={items.filter(({ key }) =>
+          key === DOOR_KEY ? doorVisible : key === 'home' || key === 'profile' || features[key],
+        )}
+        activeKey={activeKey}
+        accessibilityLabel={t('member.shell.primaryNav')}
+        // ====================================================================
+        // A TAB PRESS ALWAYS LANDS ON THE TAB'S ROOT.
+        //
+        // `navigation.navigate(name)` alone restores whatever the tab was left
+        // showing. Open Profile → My bookings, go to Home, come back to
+        // Profile, and you are on My bookings with no way back to the profile
+        // root — the capsule is the only affordance and it has just been used.
+        // Same shape on Classes (`classes/[id]`) and Shop (`shop/product/[id]`).
+        //
+        // Two parts, and both are needed:
+        //
+        // 1. EMIT `tabPress`. The custom bar replaced react-navigation's own,
+        //    and this event went with it — which is why even RE-TAPPING the
+        //    open tab did nothing. `createNativeStackNavigator` listens for it
+        //    and pops a FOCUSED stack to its root; so does `useScrollToTop` for
+        //    a list. Emitting restores both, and `canPreventDefault` keeps the
+        //    door open for a screen that must veto (an unsaved form).
+        //
+        // 2. POP THE TARGET STACK OURSELVES. The built-in listener only fires
+        //    for the stack that is already focused, so it does not cover the
+        //    switch-away-and-return case above. A targeted `popToTop` does, and
+        //    is a no-op when the stack is already at its root.
+        //
+        // NOT `unmountOnBlur`: it would also reset the tab's query cache and
+        // scroll position, so every return to a tab would re-fetch and jump.
+        // Popping the stack is the smaller hammer, and the one iOS uses.
+        // ====================================================================
+        onSelect={(key, item) => {
+          // THE INTERCEPTING ITEM SHORT-CIRCUITS EVERYTHING BELOW, and it is read
+          // off the item rather than compared against `DOOR_KEY`: the flag is what
+          // says "this one does not navigate", and a key comparison here would be
+          // a second place to keep in sync with the array above.
+          if (item.intercept) {
+            // No `tabPress`, no `popToTop`, no `navigate` — the open tab stays
+            // open and stays selected underneath the modal, which is what makes
+            // this an action and not a fifth destination.
+            if (doorVisible) setDoorOpen(true);
+            return;
+          }
 
-        const target = state.routes.find((route) => tabKeyForRouteName(route.name) === key);
-        if (!target) return;
+          const target = state.routes.find((route) => tabKeyForRouteName(route.name) === key);
+          if (!target) return;
 
-        const event = navigation.emit({
-          type: 'tabPress',
-          target: target.key,
-          canPreventDefault: true,
-        });
-        if (event.defaultPrevented) return;
+          const event = navigation.emit({
+            type: 'tabPress',
+            target: target.key,
+            canPreventDefault: true,
+          });
+          if (event.defaultPrevented) return;
 
-        const stackKey = nestedStackToReset(target);
-        if (stackKey) {
-          navigation.dispatch({ ...StackActions.popToTop(), target: stackKey });
-        }
-        navigation.navigate(target.name);
-      }}
-    />
+          const stackKey = nestedStackToReset(target);
+          if (stackKey) {
+            navigation.dispatch({ ...StackActions.popToTop(), target: stackKey });
+          }
+          navigation.navigate(target.name);
+        }}
+      />
+      {gymId ? (
+        <DoorSheet
+          key={gymId}
+          gymId={gymId}
+          available={doorAvailable}
+          open={doorOpen && doorVisible}
+          onClose={() => setDoorOpen(false)}
+        />
+      ) : null}
+    </>
   );
 }
 

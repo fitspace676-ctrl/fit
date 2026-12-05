@@ -219,7 +219,12 @@ const EN: ReportStrings = {
       reactivated: 'Reactivated',
       noVisit: 'No visit for {days} days',
     },
-    checkInMethods: { QR: 'QR code', MANUAL: 'Manual', TURNSTILE: 'Turnstile' },
+    checkInMethods: {
+      QR: 'QR code',
+      MANUAL: 'Manual',
+      TURNSTILE: 'Turnstile',
+      APP_DOOR: 'Mobile app',
+    },
     cardPos: 'Card / POS',
     invoiceStatuses: {
       paid: 'Paid',
@@ -1114,7 +1119,12 @@ const KA: ReportStrings = {
       reactivated: 'დაბრუნდა',
       noVisit: 'ვიზიტი არ ყოფილა {days} დღე',
     },
-    checkInMethods: { QR: 'QR კოდი', MANUAL: 'ხელით', TURNSTILE: 'ტურნიკეტი' },
+    checkInMethods: {
+      QR: 'QR კოდი',
+      MANUAL: 'ხელით',
+      TURNSTILE: 'ტურნიკეტი',
+      APP_DOOR: 'მობილური აპი',
+    },
     cardPos: 'ბარათი / სალარო',
     invoiceStatuses: {
       paid: 'გადახდილი',

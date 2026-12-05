@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -55,6 +56,7 @@ const RESYNC_KEYS: (keyof ZktecoSettings)[] = [
  */
 @Injectable()
 export class ZktecoIntegrationService {
+  private readonly logger = new Logger(ZktecoIntegrationService.name);
   constructor(
     private readonly prisma: TenantPrismaService,
     private readonly tenant: TenantContext,
@@ -295,20 +297,26 @@ export class ZktecoIntegrationService {
     if (!target) throw notConnected();
     const door = override ?? target.options.checkInDoor;
     const result = await this.gateway.openDoor(target, door, target.options.openSeconds);
-    await this.prisma.client.auditLog.create({
-      data: {
-        gymId,
-        actorId: this.tenant.userId!,
-        action: 'zkteco.door_opened',
-        targetId: gymId,
-        metadata: {
-          provider: ZKTECO_PROVIDER,
-          door: door ? `${door.kind}:${door.id}` : null,
-          ok: result.ok,
-          ...(result.reason ? { reason: result.reason } : {}),
+    await this.prisma.client.auditLog
+      .create({
+        data: {
+          gymId,
+          actorId: this.tenant.userId!,
+          action: 'zkteco.door_opened',
+          targetId: gymId,
+          metadata: {
+            provider: ZKTECO_PROVIDER,
+            door: door ? `${door.kind}:${door.id}` : null,
+            ok: result.ok,
+            ...(result.reason ? { reason: result.reason } : {}),
+          },
         },
-      },
-    });
+      })
+      .catch(() => {
+        // Do not lose a confirmed device outcome: the member path must still
+        // record its visit, and a caller must never retry solely for audit failure.
+        this.logger.error('ZKTeco door outcome audit failed');
+      });
     return result;
   }
 

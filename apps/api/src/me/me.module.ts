@@ -1,3 +1,7 @@
+import { CheckInModule } from '../check-in/check-in.module';
+import { ZktecoModule } from '../integrations/zkteco/zkteco.module';
+import { MeDoorController } from './me-door.controller';
+import { MeDoorService } from './me-door.service';
 import { MeAccountController } from './me-account.controller';
 import { MeAccountService } from './me-account.service';
 import { Module } from '@nestjs/common';
@@ -38,8 +42,9 @@ import { MeOrdersService } from './me-orders.service';
  */
 @Module({
   // `PaymentsModule` for `POST /me/subscription/pay` (Flitt hosted checkout).
-  imports: [BillingModule, PaymentsModule],
+  imports: [BillingModule, PaymentsModule, CheckInModule, ZktecoModule],
   controllers: [
+    MeDoorController,
     MeAccountController,
     MePhotoController,
     MeSubscriptionController,
@@ -50,6 +55,7 @@ import { MeOrdersService } from './me-orders.service';
     MePermissionsController,
   ],
   providers: [
+    MeDoorService,
     MeAccountService,
     MePhotoService,
     MeSubscriptionService,
