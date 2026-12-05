@@ -132,6 +132,9 @@ export default async function EditLocationPage({ params }: { params: Promise<{ i
         mode="edit"
         locationId={id}
         initial={{
+          latitude: location.latitude,
+          longitude: location.longitude,
+          appDoorRadiusMeters: location.appDoorRadiusMeters,
           name: location.name,
           address: location.address,
           phone: location.phone,

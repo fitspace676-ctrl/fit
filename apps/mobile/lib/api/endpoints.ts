@@ -125,6 +125,8 @@ export const ENDPOINTS = {
   listMyBookings: { method: 'GET', path: '/me/bookings', permission: [Permission.ClassBook] },
 
   // ── me/*.controller.ts ───────────────────────────────────────────────────
+  getMyDoor: { method: 'GET', path: '/me/door', permission: [Permission.ProfileManage] },
+  openMyDoor: { method: 'POST', path: '/me/door/open', permission: [Permission.ProfileManage] },
   /** `GET /me/profile`. */
   getMyProfile: { method: 'GET', path: '/me/profile', permission: [Permission.ProfileManage] },
   /** `PATCH /me/profile` — partial; `phone: null` clears. */

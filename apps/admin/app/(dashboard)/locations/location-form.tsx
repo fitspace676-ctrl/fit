@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import * as stylex from '@stylexjs/stylex';
 import {
@@ -302,6 +303,9 @@ const styles = stylex.create({
 });
 
 type Initial = {
+  latitude?: number | null;
+  longitude?: number | null;
+  appDoorRadiusMeters?: number;
   name: string;
   address: string;
   phone: string | null;
@@ -331,6 +335,7 @@ type Props =
  */
 export function LocationForm(props: Props) {
   const router = useRouter();
+  const tDoor = useTranslations('admin.locations.appDoor');
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -339,6 +344,9 @@ export function LocationForm(props: Props) {
     ? props.initial
     : { name: '', address: '', phone: null, photoUrl: null, amenities: [], hours: defaultHours() };
 
+  const [latitude, setLatitude] = useState(initial.latitude?.toString() ?? '');
+  const [longitude, setLongitude] = useState(initial.longitude?.toString() ?? '');
+  const [radius, setRadius] = useState(String(initial.appDoorRadiusMeters ?? 100));
   const [name, setName] = useState(initial.name);
   const [address, setAddress] = useState(initial.address);
   const [phone, setPhone] = useState(initial.phone ?? '');
@@ -446,6 +454,9 @@ export function LocationForm(props: Props) {
     // is not worth the round-trip.
     if (hasHourErrors) return;
     const profile = {
+      latitude: latitude.trim() === '' ? null : Number(latitude),
+      longitude: longitude.trim() === '' ? null : Number(longitude),
+      appDoorRadiusMeters: Number(radius),
       name,
       address,
       phone: phone.trim() ? phone.trim() : null,
@@ -572,6 +583,68 @@ export function LocationForm(props: Props) {
           {...stylex.props(styles.input)}
         />
       </div>
+
+      <fieldset {...stylex.props(styles.fieldset)}>
+        <legend {...stylex.props(styles.legend)}>{tDoor('title')}</legend>
+        <p id="location-coordinate-hint" {...stylex.props(styles.optional)}>
+          {tDoor('coordinateHint')}
+        </p>
+        <div {...stylex.props(styles.fieldGroup)}>
+          <label htmlFor="location-latitude" {...stylex.props(styles.label)}>
+            {tDoor('latitude')}
+          </label>
+          <input
+            id="location-latitude"
+            name="latitude"
+            type="number"
+            step="any"
+            min={-90}
+            max={90}
+            value={latitude}
+            onChange={(event) => setLatitude(event.target.value)}
+            aria-describedby="location-coordinate-hint"
+            {...stylex.props(styles.input)}
+          />
+        </div>
+        <div {...stylex.props(styles.fieldGroup)}>
+          <label htmlFor="location-longitude" {...stylex.props(styles.label)}>
+            {tDoor('longitude')}
+          </label>
+          <input
+            id="location-longitude"
+            name="longitude"
+            type="number"
+            step="any"
+            min={-180}
+            max={180}
+            value={longitude}
+            onChange={(event) => setLongitude(event.target.value)}
+            aria-describedby="location-coordinate-hint"
+            {...stylex.props(styles.input)}
+          />
+        </div>
+        <div {...stylex.props(styles.fieldGroup)}>
+          <label htmlFor="location-radius" {...stylex.props(styles.label)}>
+            {tDoor('radius')}
+          </label>
+          <input
+            id="location-radius"
+            name="appDoorRadiusMeters"
+            type="number"
+            step={1}
+            min={10}
+            max={500}
+            required
+            value={radius}
+            onChange={(event) => setRadius(event.target.value)}
+            aria-describedby="location-radius-hint"
+            {...stylex.props(styles.input)}
+          />
+          <span id="location-radius-hint" {...stylex.props(styles.optional)}>
+            {tDoor('radiusHint')}
+          </span>
+        </div>
+      </fieldset>
 
       {/* Weekly opening hours. */}
       <fieldset {...stylex.props(styles.fieldset)}>

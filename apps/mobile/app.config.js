@@ -59,6 +59,18 @@ module.exports = ({ config }) => {
           },
         ];
       }
+      if (name === 'expo-location') {
+        return [
+          name,
+          {
+            ...options,
+            locationWhenInUsePermission: String(options.locationWhenInUsePermission).replace(
+              'FormaCore',
+              variant.name,
+            ),
+          },
+        ];
+      }
       return plugin;
     }),
   };

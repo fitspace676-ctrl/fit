@@ -53,6 +53,8 @@ import type {
 import HomeScreen from './home';
 import { renderApp } from '../../test-support/render';
 
+jest.mock('../../components/door/door-button', () => ({ DoorButton: () => null }));
+
 jest.setTimeout(30_000);
 
 /** A generous wait that is still well inside the timeout above. */
@@ -186,6 +188,7 @@ function subscription(overrides: Partial<MeSubscription> = {}): MeSubscription {
     priceAmount: 5000,
     currency: 'GEL',
     interval: 'MONTH',
+    intervalCount: 1,
     // A ten-day period, four days in ⇒ six left, 40%.
     currentPeriodStart: new Date(now - 4 * DAY).toISOString(),
     currentPeriodEnd: new Date(now + 6 * DAY).toISOString(),

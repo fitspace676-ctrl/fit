@@ -93,6 +93,7 @@
       "forbidden": "You do not have permission to manage app settings.",
       "invalid": "Check the app settings and try again.",
       "features": {
+        "doorOpening": "Open door",
         "classes": "Classes",
         "shop": "Shop",
         "qr": "QR scanner",
@@ -105,6 +106,7 @@
         "notifications": "Notifications"
       },
       "hints": {
+        "doorOpening": "Open the gym door from the app after checking your location.",
         "classes": "Class schedule and details.",
         "shop": "Products, cart and orders.",
         "qr": "The camera screen for scanning QR codes.",
@@ -117,6 +119,7 @@
         "notifications": "Inbox and notification preferences."
       },
       "illustrations": {
+        "doorOpening": "Opening the gym door from a phone",
         "classes": "Three people stretching in a group class beside a calendar",
         "shop": "A shopping basket with a water bottle, a yoga mat and a dumbbell",
         "qr": "A phone showing a QR code next to an entry turnstile",
@@ -196,9 +199,12 @@
       "password": "Choose a password",
       "confirm": "Confirm password",
       "mismatch": "The passwords do not match.",
-      "confirmExisting": "Confirm your invitation to enter the console. Your existing password stays the same.",
+      "confirmExisting": "You already have an account at {gym}. Enter your current password to accept this invitation.",
       "submit": "Accept invitation",
-      "submitting": "Accepting…"
+      "submitting": "Accepting…",
+      "currentPassword": "Current password",
+      "forgotPassword": "Forgot password?",
+      "wrongPassword": "The current password is incorrect. Try again or reset your password."
     },
     "activate": {
       "title": "Set your password",
@@ -251,13 +257,27 @@
     },
     "profile": {
       "title": "Profile",
-      "subtitle": "Your account and the gym you're managing.",
       "accountSection": "Account",
       "role": "Role",
       "userId": "User ID",
       "gym": "Gym",
-      "noGym": "-",
-      "signOut": "Sign out"
+      "noGym": "No gym is linked to this account.",
+      "signOut": "Sign out",
+      "password": {
+        "title": "Change password",
+        "description": "Your other devices will need to sign in again when their session expires. This browser stays signed in.",
+        "current": "Current password",
+        "new": "New password",
+        "confirm": "Confirm new password",
+        "submit": "Change password",
+        "saving": "Saving…",
+        "success": "Your password has been changed.",
+        "wrongPassword": "The current password is incorrect.",
+        "weakPassword": "Use at least 8 characters for the new password.",
+        "mismatch": "The passwords do not match.",
+        "rateLimited": "Too many attempts. Please try again later.",
+        "error": "Could not change the password. Please try again."
+      }
     },
     "nav": {
       "dashboard": "Dashboard",
@@ -304,6 +324,97 @@
     "dashboard": {
       "title": "Dashboard",
       "welcomeBody": "Welcome to the FormaCore admin console. Use the navigation to manage members, schedule, billing, and staff. You only see the areas your role can access.",
+      "reception": {
+        "subtitle": "{date} · today's check-ins, classes and PT.",
+        "subtitleBranch": "{date} · {branch}: today's check-ins, classes and PT.",
+        "notAuthorized": "You don't have permission to do this.",
+        "searchFailed": "Search failed. Try again.",
+        "checkInFailed": "Check-in failed. Try again.",
+        "checkInFailedCode": "Check-in failed ({code}).",
+        "metrics": {
+          "checkedIn": "Checked in today",
+          "peak": "Peak: {count} at once",
+          "inGym": "In the gym now",
+          "inGymFoot": "Arrivals in the last hours",
+          "classes": "Classes today",
+          "noClasses": "No classes today",
+          "pt": "PT today",
+          "ptFoot": "{count} booked"
+        },
+        "checkIn": {
+          "title": "Check-in",
+          "placeholder": "Member name, phone or email",
+          "hint": "Find the member and press Check in.",
+          "noMatch": "No member matches “{query}”.",
+          "action": "Check in",
+          "saving": "Saving…",
+          "noPlan": "No membership",
+          "done": "{name} checked in · {plan}",
+          "warn": {
+            "EXPIRED": "{name} checked in, but their membership has expired. Offer a renewal.",
+            "FROZEN": "{name} checked in, but their membership is frozen."
+          }
+        },
+        "agenda": {
+          "title": "Branch schedule today",
+          "empty": "Nothing scheduled at this branch today."
+        },
+        "arrivals": {
+          "title": "Today's arrivals",
+          "members": "Members",
+          "empty": "Nobody has checked in yet today.",
+          "method": {
+            "APP_DOOR": "Mobile app",
+            "QR": "QR code",
+            "MANUAL": "At the desk"
+          }
+        }
+      },
+      "trainer": {
+        "slotOpen": "Open slot",
+        "subtitle": "{date} · your classes, PT sessions and clients.",
+        "notLinked": "Your account isn't linked to a trainer profile yet. Ask your gym manager to link it.",
+        "loadError": "Couldn't load this. Refresh the page.",
+        "metrics": {
+          "todayClasses": "Classes today",
+          "seats": "{booked}/{capacity} spots booked",
+          "noClasses": "No classes today",
+          "todayPt": "PT today",
+          "ptFoot": "1:1 sessions",
+          "week": "Next 7 days",
+          "hours": "{hours} h of training",
+          "clients": "PT clients",
+          "clientsFoot": "{count} with a session booked"
+        },
+        "agenda": {
+          "title": "Today's agenda",
+          "seeAll": "Full schedule",
+          "empty": "Nothing on your schedule today."
+        },
+        "upcoming": {
+          "title": "Coming up",
+          "empty": "Nothing else in the next 7 days.",
+          "more": "+{count} more"
+        },
+        "clients": {
+          "title": "My clients",
+          "seeAll": "All",
+          "empty": "No PT clients yet.",
+          "next": "Next: {date}",
+          "noNext": "No session booked",
+          "sessions": "{count, plural, one {# session} other {# sessions}}"
+        },
+        "kind": {
+          "class": "Class",
+          "pt": "PT",
+          "ptUntitled": "Personal training"
+        },
+        "phase": {
+          "now": "Now",
+          "next": "Next",
+          "done": "Done"
+        }
+      },
       "subtitle": "Welcome back! Here's what's happening with your gym.",
       "allSystemsLive": "All systems live",
       "period": {
@@ -313,7 +424,14 @@
         "custom": "Custom",
         "aria": "Dashboard period",
         "rangeLabel": "Custom date range",
+        "rangeText": "{from} to {to}",
         "rangeAria": "Widget range"
+      },
+      "periodWindow": {
+        "today": "Today · {from}",
+        "week": "This week · {from} to {to}",
+        "month": "This month · {from} to {to}",
+        "custom": "{from} to {to}"
       },
       "segments": {
         "aria": "Dashboard segments",
@@ -324,6 +442,10 @@
         "products": "Products",
         "classes": "Classes",
         "staff": "Staff"
+      },
+      "singleBucket": {
+        "label": "Selected period",
+        "hint": "A single bucket. For a trend, pick a daily or weekly breakdown, or a longer period."
       },
       "sales": {
         "granularityLabel": "Granularity",
@@ -349,12 +471,14 @@
           "refunded": "Refunded",
           "avgSale": "Avg sale"
         },
-        "kpiCaption": "{window} · {productType} · captured payments only. Subscription renewals bill separately.",
+        "kpiCaption": "{window} · {productType} · captured payments net of refunds, the same money as the overview. Invoices settled with no payment are on the Revenue tab.",
         "refundedHint": "Against sales in this window",
         "trend": {
           "title": "Revenue over time",
           "caption": "{window} · {productType} · {total} net",
           "chartAria": "Net revenue per period",
+          "net": "Net",
+          "mean": "Average",
           "empty": "No revenue in this window."
         },
         "vsRefunds": {
@@ -363,11 +487,11 @@
           "chartAria": "Sales against refunds per period",
           "sales": "Sales",
           "refunds": "Refunds",
+          "rate": "Refund rate",
           "empty": "No sales or refunds in this window."
         },
         "method": {
           "title": "Sales by payment method",
-          "share": "POS {pos}% · Online {online}%",
           "channel": {
             "pos": "POS",
             "online": "Online"
@@ -378,7 +502,6 @@
             "bank-transfer": "Bank transfer",
             "member-account": "Member account"
           },
-          "row": "{channel} · {name}",
           "empty": "No payments in this window."
         },
         "topSellers": {
@@ -403,24 +526,30 @@
         },
         "kpi": {
           "activeMembers": "Active members",
+          "frozenMembers": "Frozen",
           "newSignups": "New signups",
           "churned": "Churned",
           "avgLtv": "Avg LTV"
         },
-        "kpiCaption": "{window} · LTV is lifetime value to date, not a forecast",
+        "kpiCaption": "{window} · active: a membership in force · churned: people whose last membership ended in the window · LTV is lifetime value to date, not a forecast",
         "active": {
           "title": "Total active members",
           "caption": "{window} · {total} now",
           "chartAria": "Active members per period",
+          "start": "At the start",
+          "now": "Now",
+          "change": "Change",
+          "point": "Active",
           "empty": "No members in this window."
         },
         "signupsVsChurn": {
-          "title": "Signups vs cancellations",
-          "caption": "Joins against memberships that ended",
-          "chartAria": "Signups against cancellations per period",
+          "title": "Signups vs churned members",
+          "caption": "New members against people whose last membership ended",
+          "chartAria": "Signups against churned members per period",
+          "net": "Net growth",
           "signups": "Signups",
-          "churned": "Cancellations",
-          "empty": "No joins or cancellations in this window."
+          "churned": "Churned",
+          "empty": "No new or churned members in this window."
         },
         "retention": {
           "title": "Retention rate",
@@ -432,18 +561,25 @@
           },
           "caption": "Members still here {days} days on",
           "chartAria": "Retention rate per period",
+          "latest": "Latest",
+          "average": "Average",
+          "lowest": "Lowest",
+          "noData": "No members to retain",
           "gapNote": "Gaps are periods with nobody to retain, not 0%.",
           "empty": "Not enough history to measure retention yet."
         },
         "status": {
           "title": "Members by status",
+          "caption": "One row per person, as of now · {total} who have held a membership",
           "name": {
             "trial": "Trial",
             "active": "Active",
             "past-due": "Past due",
             "frozen": "Frozen",
             "canceled": "Cancelled",
-            "expired": "Expired"
+            "expired": "Expired",
+            "suspended": "Account not active",
+            "upcoming": "Not started yet"
           },
           "empty": "No memberships on record."
         },
@@ -464,23 +600,30 @@
         },
         "kpi": {
           "totalRevenue": "Total revenue",
+          "takings": "Revenue",
+          "invoicedHint": "+ {amount} in invoices paid with no payment",
           "mrr": "Recurring / mo",
           "revenuePerMember": "Per member",
           "outstandingTotal": "Outstanding"
         },
-        "kpiCaption": "{window} · recurring and outstanding are current, not windowed",
+        "kpiCaption": "{window} · revenue is captured payments, as on the overview and Sales · recurring and outstanding are current, not windowed",
         "trend": {
           "title": "Revenue over time",
-          "caption": "Memberships against sales & POS",
-          "chartAria": "Revenue per period, memberships against sales",
-          "recurring": "Memberships",
-          "oneOff": "Sales & POS",
+          "caption": "Captured payments against invoices settled with no payment",
+          "chartAria": "Revenue per period, captured payments against invoices settled with no payment",
+          "total": "Total",
+          "recurring": "Invoices, no payment",
+          "oneOff": "Captured payments",
           "empty": "No revenue in this window."
         },
         "mrr": {
           "title": "Recurring revenue",
           "caption": "Monthly value of active plans · {total} now",
           "chartAria": "Monthly recurring revenue per period",
+          "start": "At the start",
+          "end": "At the end",
+          "change": "Change",
+          "point": "MRR",
           "note": "Earlier periods are reconstructed from today's plans.",
           "empty": "No active plans to bill yet."
         },
@@ -493,7 +636,8 @@
           },
           "caption": "{total} due in the next {days} days",
           "chartAria": "Scheduled charges per day",
-          "atRisk": "{count} past due · {total} at risk",
+          "expected": "Expected",
+          "overdue": "Overdue ({count})",
           "empty": "No charges scheduled in this window."
         },
         "outstanding": {
@@ -532,6 +676,13 @@
         },
         "kpiCaption": "{window} · cancelled classes are excluded throughout",
         "noValue": "-",
+        "stats": {
+          "total": "Total",
+          "average": "Average",
+          "best": "Peak",
+          "latest": "Latest",
+          "lowest": "Lowest"
+        },
         "bookings": {
           "title": "Bookings over time",
           "caption": "Seats held, by when the class runs",
@@ -564,11 +715,12 @@
           "title": "Most booked classes",
           "caption": "Top {count} by seats booked",
           "row": "{sessions} sessions · {utilization} full",
+          "seats": "{count, plural, one {# seat} other {# seats}}",
           "empty": "No classes booked in this window."
         },
         "heatmap": {
           "title": "When demand lands",
-          "caption": "Seats booked by weekday and hour (UTC)",
+          "caption": "Seats booked by weekday and hour",
           "chartAria": "Seats booked by weekday and hour",
           "weekday": {
             "mon": "Mon",
@@ -610,6 +762,7 @@
           "chartAria": "Sessions delivered per period",
           "classes": "Classes",
           "pt": "PT",
+          "total": "Total",
           "empty": "No sessions delivered in this window."
         },
         "utilization": {
@@ -681,7 +834,7 @@
         "noPriorData": "no prior data"
       },
       "secondaryKpi": {
-        "activeMembers": "Active members",
+        "activeMembers": "Members with active membership",
         "revenueThisMonth": "Revenue this month",
         "overduePayments": "Overdue payments",
         "classesToday": "Classes today",
@@ -694,10 +847,11 @@
       },
       "revenueCard": {
         "title": "Revenue",
-        "caption": "{range} · total {total}",
         "range7d": "Last 7 days",
         "range30d": "Last 30 days",
         "range12w": "Last 12 weeks",
+        "average": "Average",
+        "peak": "Best",
         "rangeAria": "Revenue range",
         "chartAria": "Revenue over the selected range",
         "empty": "No captured revenue in this window yet."
@@ -710,6 +864,7 @@
       "planMix": {
         "title": "Plan mix",
         "count": "{total} paid members",
+        "split": "{total} paying · {active} active + {frozen} frozen",
         "empty": "No active subscribers yet."
       },
       "schedule": {
@@ -791,6 +946,17 @@
       "noPriorData": "no prior data"
     },
     "reports": {
+      "charts": {
+        "time": "{value} by day",
+        "rank": "{value} · {group}",
+        "split": "{group} · {value}",
+        "count": "Count",
+        "total": "Total",
+        "average": "Average",
+        "other": "Other",
+        "none": "Not set",
+        "capped": "Like the table, the charts cover the first 5000 rows."
+      },
       "title": "Reports",
       "noAccess": "Your role does not have access to reports. Ask an owner or manager for the reporting permission.",
       "loadError": "Could not load reports ({status}): {message}",
@@ -826,6 +992,23 @@
       "clearSearch": "Clear search"
     },
     "billingPlans": {
+      "period": {
+        "kind": {
+          "ONE_TIME": "One-time",
+          "DAY": "Days",
+          "WEEK": "Weeks",
+          "MONTH": "Months",
+          "YEAR": "1 year"
+        },
+        "kindLabel": "Duration",
+        "countLabel": {
+          "ONE_TIME": "Valid for (days)",
+          "DAY": "Number of days",
+          "WEEK": "Number of weeks",
+          "MONTH": "Number of months"
+        },
+        "oneTimeHint": "Sold once. It ends when the period is over and does not renew."
+      },
       "meta": {
         "title": "Billing · Plans",
         "description": "The gym’s recurring membership plans: pricing, renewal cadence, perks and live subscriber counts, with active/archived plans and a live MRR summary.",
@@ -1148,7 +1331,7 @@
       "errorUnreachable": "Could not reach the FormaCore API. Check NEXT_PUBLIC_API_URL and that the API is running.",
       "guest": "Guest",
       "pager": {
-        "range": "{from}-{to} of {total}",
+        "range": "{from} to {to} of {total}",
         "previous": "Previous",
         "next": "Next"
       },
@@ -1187,7 +1370,7 @@
         "error": "Could not load the audit log ({status}): {message}",
         "errorUnreachable": "Could not reach the FormaCore API. Check NEXT_PUBLIC_API_URL and that the API is running.",
         "pager": {
-          "range": "{from}-{to} of {total}",
+          "range": "{from} to {to} of {total}",
           "previous": "Previous",
           "next": "Next"
         }
@@ -1226,6 +1409,7 @@
         "aria": "Schedule filters",
         "trainer": "Filter by trainer",
         "allTrainers": "All trainers",
+        "myClasses": "My classes",
         "clear": "Clear"
       },
       "week": {
@@ -1287,7 +1471,7 @@
           },
           "promote": "Promote",
           "promoteMember": "Promote {member} into a seat",
-          "markAfterEnd": "Attendance can be marked once the class ends."
+          "markAfterStart": "Attendance can be marked once the class starts."
         },
         "book": {
           "title": "Book a member",
@@ -1332,7 +1516,7 @@
           "alreadyBooked": "That member already has a booking for this class.",
           "subscriptionFrozen": "That member's membership is frozen. Resume it before booking.",
           "insufficientCredits": "That member has no class credits left. Sell them a pack or subscription first.",
-          "notEnded": "Attendance can only be recorded after the class ends."
+          "notStarted": "Attendance can only be recorded once the class starts."
         },
         "details": {
           "category": "Category",
@@ -1379,6 +1563,7 @@
         "aria": "PT calendar filters",
         "trainer": "Filter by trainer",
         "allTrainers": "All trainers",
+        "mySessions": "My PT",
         "clear": "Clear",
         "category": "Filter by category",
         "allCategories": "All categories"
@@ -1449,6 +1634,7 @@
         "sessionTaken": "That slot has just been booked by someone else.",
         "sessionPast": "That slot has already started.",
         "memberNotFound": "That member no longer exists.",
+        "notYourService": "You can only open slots on your own services.",
         "requestFailed": "Request failed ({status}): {message}",
         "unexpected": "Unexpected error"
       }
@@ -1458,10 +1644,11 @@
         "title": "Members",
         "subtitle": "Your gym’s member roster.",
         "subtitleEmpty": "No members on the roster yet.",
-        "subtitleCounts": "{all} total · {active} active",
+        "subtitleCounts": "{all} total accounts · {active} with active membership",
         "addMember": "Add member",
         "planMix": "Plan mix",
         "paid": "paid",
+        "payingSplit": "{total} paying · {active} active + {frozen} frozen",
         "planMixEmpty": "No paid subscriptions yet.",
         "tablistLabel": "Filter by member state",
         "exportStarting": "Starting export…",
@@ -1480,7 +1667,7 @@
         "rowActions": "Actions",
         "openMember": "Open {name}",
         "noPlan": "No plan",
-        "showing": "Showing {from}-{to} of {total} members",
+        "showing": "Showing {from} to {to} of {total} members",
         "previous": "Previous",
         "next": "Next",
         "selectRow": "Select {name}"
@@ -1723,7 +1910,13 @@
         "taskMarkPending": "Mark pending",
         "noTasks": "No tasks yet.",
         "personalId": "National ID",
-        "periodProgress": "Billing period progress"
+        "periodProgress": "Billing period progress",
+        "checkInMethods": {
+          "APP_DOOR": "Mobile app",
+          "QR": "QR",
+          "MANUAL": "Manual",
+          "TURNSTILE": "Turnstile"
+        }
       },
       "memberTabs": {
         "overview": "Overview",
@@ -1770,6 +1963,7 @@
       },
       "kind": {
         "MEMBER": "Member",
+        "FROZEN": "Frozen",
         "GUEST": "Guest",
         "INACTIVE": "Inactive"
       }
@@ -1815,7 +2009,7 @@
         "emptyHintCanWrite": "Add your first coach to build the roster.",
         "emptyHint": "Your gym has no trainers on the roster yet.",
         "noMatch": "No coaches match this filter.",
-        "pageRange": "{from}-{to} of {total}",
+        "pageRange": "{from} to {to} of {total}",
         "previous": "Previous",
         "next": "Next"
       },
@@ -1867,7 +2061,12 @@
         "kpiReviewsContext": "{count} new this week",
         "kpiShowUpRate": "Show-up rate",
         "kpiShowUpRateContext": "last 90 days",
-        "profileAdded": "Profile added {date}."
+        "profileAdded": "Profile added {date}.",
+        "delete": "Delete",
+        "cancelDelete": "Cancel",
+        "deleteTitle": "Delete trainer?",
+        "deleted": "Trainer deleted",
+        "deleteBody": "The trainer and linked staff account will be removed. Upcoming classes to cancel: {classes}. Upcoming PT sessions to cancel: {ptSessions}. Booked members are notified and class credits returned. Past classes, sessions and reviews will be preserved."
       },
       "clients": {
         "heading": "{count, plural, one {# client} other {# clients}}",
@@ -1898,7 +2097,13 @@
         "reviewsSummary": "{count, plural, one {# review} other {# reviews}} · {newReviews} new this week",
         "noReviews": "No reviews yet.",
         "reviewsModerate": "Read and moderate individual reviews from the trainer’s review queue.",
-        "weeklyAvailability": "Weekly availability"
+        "weeklyAvailability": "Weekly availability",
+        "contact": "Contact",
+        "contactEdit": "Edit in Staff",
+        "contactEmail": "Email",
+        "contactPhone": "Phone",
+        "contactLocations": "Branches",
+        "contactMissing": "Not set"
       },
       "availability": {
         "intro": "The recurring hours this coach can be booked. A day can hold several blocks (a morning and an evening shift, for example) as long as they do not overlap.",
@@ -2032,7 +2237,7 @@
       },
       "status": {
         "ACTIVE": "Active",
-        "INVITED": "Invited",
+        "INVITED": "Pending",
         "SUSPENDED": "Suspended"
       },
       "table": {
@@ -2059,11 +2264,15 @@
         "send": "Send invite",
         "sending": "Sending…",
         "cancel": "Cancel",
-        "success": "Invitation sent to {email}."
+        "success": "Invitation sent to {email}.",
+        "requiredDetails": "Enter first name, last name, a valid email and select at least one branch.",
+        "branchHint": "Branch access follows the role permissions. Gym-wide roles can still see all branches."
       },
       "addStaffDrawer": {
         "title": "Add staff member",
-        "subtitle": "Saves a staff record to the directory only. No app login or invitation email is sent.",
+        "subtitle": "Adds the person to the staff directory. With an email, they are sent an invitation to sign in; without one, the record stays in the directory only.",
+        "inviteSent": "Invitation sent to {email}",
+        "inviteFailed": "Staff member added, but the invitation could not be sent. Resend it from the Invitations tab.",
         "trainerHint": "Adding a coach? Use the Trainers screen instead. It asks for their photo, specialties and working hours, and they appear here too.",
         "firstName": "First name",
         "firstNamePlaceholder": "John",
@@ -2123,7 +2332,8 @@
           "role": "Role",
           "sent": "Sent",
           "expires": "Expires",
-          "actions": "Actions"
+          "actions": "Actions",
+          "name": "Name"
         },
         "expired": "Expired",
         "expiresLabel": "Expires {date}",
@@ -2138,13 +2348,14 @@
         "downgradeNoChange": "No capabilities change.",
         "downgradeConfirm": "Change role",
         "removeTitle": "Remove {name}?",
-        "removeBody": "They’ll lose access immediately. Their sessions are revoked and they’re removed from your staff. You’d need to re-invite them.",
+        "removeBody": "They’ll lose access immediately: their sessions are revoked, their password for this gym is removed and they leave your staff. You’d need to invite them again. For a trainer the profile is removed too, and their upcoming classes and PT sessions are cancelled. Booked members are notified and class credits returned. History is preserved.",
         "removeConfirm": "Remove",
         "revokeTitle": "Revoke invitation?",
         "revokeBody": "The invite to {email} will stop working. You can always send a new one.",
         "revokeConfirm": "Revoke",
         "cancel": "Cancel",
-        "working": "Working…"
+        "working": "Working…",
+        "removeImpact": "Upcoming classes to cancel: {classes}. Upcoming PT sessions to cancel: {ptSessions}."
       },
       "permissions": {
         "gymManage": "Manage gym settings",
@@ -2217,7 +2428,8 @@
         "ptSessionManage": "Create, edit & cancel PT sessions",
         "ptSessionManageOwn": "Manage own PT sessions",
         "revenueRead": "View revenue",
-        "reportExport": "Export reports"
+        "reportExport": "Export reports",
+        "aiAgentUse": "Use the AI assistant"
       },
       "errors": {
         "loadStaff": "Could not load staff ({status}): {message}",
@@ -2255,6 +2467,14 @@
       }
     },
     "locations": {
+      "appDoor": {
+        "title": "Open the door from the app",
+        "latitude": "Latitude (optional)",
+        "longitude": "Longitude (optional)",
+        "coordinateHint": "Enter the gym entrance coordinates from your map. Both coordinates are needed to open the door from the app. Clear either coordinate to disable app opening for this location.",
+        "radius": "Allowed distance (meters)",
+        "radiusHint": "10 to 500 meters. The default is 100 meters."
+      },
       "breadcrumb": {
         "label": "Breadcrumb",
         "locations": "Locations"
@@ -2878,7 +3098,7 @@
       "list": {
         "tablistLabel": "Automation rules",
         "addRule": "New automation",
-        "showing": "Showing {from}-{to} of {total}",
+        "showing": "Showing {from} to {to} of {total}",
         "previous": "Previous",
         "next": "Next",
         "delete": "Delete",
@@ -3224,7 +3444,7 @@
         "discard": "Discard",
         "undo": "Undo AI changes",
         "preview": "Preview with member data",
-        "sample": "Example for {recipient} — no message sent",
+        "sample": "Example for {recipient}. No message sent",
         "working": "Preparing…",
         "failed": "Could not prepare the message. Try again.",
         "invalid": "The draft exceeds this channel’s limits or uses unsupported variables. Try a shorter instruction."
@@ -3285,7 +3505,7 @@
         "channelFilterLabel": "Filter campaigns by channel",
         "channelAll": "All channels",
         "newCampaign": "New campaign",
-        "showing": "Showing {from}-{to} of {total}",
+        "showing": "Showing {from} to {to} of {total}",
         "previous": "Previous",
         "next": "Next",
         "edit": "Edit",
@@ -3615,7 +3835,8 @@
         "segmentNotFound": "That audience segment no longer exists.",
         "promoNotFound": "That promo code no longer exists.",
         "promoTaken": "A promo code with that code already exists.",
-        "bannerNotFound": "That banner no longer exists."
+        "bannerNotFound": "That banner no longer exists.",
+        "smsNotConfigured": "Connect and enable an SMS provider under Integrations before sending SMS campaigns."
       },
       "mergeFields": {
         "first_name": "First name",
@@ -3757,7 +3978,7 @@
         "statusFilterLabel": "Filter by status",
         "typeFilterLabel": "Filter by reward type",
         "typeAll": "All reward types",
-        "showing": "{from}-{to} of {total}",
+        "showing": "{from} to {to} of {total}",
         "previous": "Previous",
         "next": "Next",
         "caption": "Redemptions",
@@ -3829,7 +4050,7 @@
         "paidAmount": "Paid · {amount}"
       },
       "pager": {
-        "range": "{from}-{to} of {total}",
+        "range": "{from} to {to} of {total}",
         "previous": "Previous",
         "next": "Next"
       },
@@ -4188,7 +4409,7 @@
         "deleteTitle": "Delete service"
       },
       "pager": {
-        "range": "{from}-{to} of {total}",
+        "range": "{from} to {to} of {total}",
         "previous": "Previous",
         "next": "Next"
       },
@@ -4442,6 +4663,7 @@
         "packages": "Plans & packages",
         "loyalty": "Loyalty",
         "reports": "Reports & dashboard",
+        "aiAgent": "AI assistant",
         "locations": "Branches",
         "gym": "Gym settings & member portal",
         "audit": "Audit log",
@@ -4521,6 +4743,8 @@
       "locationName": "First branch name",
       "hours": "Weekly opening hours",
       "closed": "Closed",
+      "hoursRange": "{open} to {close}",
+      "notSet": "Not set",
       "openDay": "{day}: open",
       "opens": "{day}: opening time",
       "closes": "{day}: closing time",
@@ -4583,7 +4807,7 @@
       "backToDetails": "Back to details",
       "codeFormat": "Enter the 6-digit code.",
       "codeInvalid": "That code is not right",
-      "codeExpired": "That code has expired — send a new one",
+      "codeExpired": "That code has expired. Send a new one",
       "codeCooldown": "Wait a moment before asking for another code",
       "requestSent": "Request sent",
       "requestSentHint": "The platform team reviews your request. You will get an email at {email} when your gym is ready.",
@@ -4597,12 +4821,12 @@
         "payments": "What you accept",
         "review": "One last check"
       },
-      "resumeHint": "Your saved progress will be here — you can pause and return to this link later.",
+      "resumeHint": "Your saved progress will be here. You can pause and return to this link later.",
       "passwordMinimum": "At least {min} characters",
       "invalidTitle": "Invalid link",
       "expiredTitle": "This link has expired",
       "invalidNoteTitle": "Check the link",
-      "invalidNote": "Copy the full link from the email — sometimes the last part gets cut off.",
+      "invalidNote": "Copy the full link from the email. Sometimes the last part gets cut off.",
       "expiredNoteTitle": "Your saved progress is kept",
       "expiredNote": "Ask the platform administrator to renew your link so you can continue.",
       "approvedHint": "Your gym is ready. Sign in to open your management console.",
@@ -4641,7 +4865,7 @@
         "title": "Shop",
         "subtitle": "Your gym’s retail catalog. Search by name or description, filter by status, sort, and watch stock at a glance. Open a product to edit its gallery and variants, or add a new one.",
         "scopeLabel": "Location",
-        "scopeCaveat": "The catalogue is gym-wide, and so are the stock figures on it - <inventory>Inventory</inventory> has {branch}’s shelves",
+        "scopeCaveat": "The catalogue is gym-wide, and so are the stock figures on it. <inventory>Inventory</inventory> has {branch}’s shelves",
         "inventoryLink": "Inventory",
         "lowStockLink": "Low stock"
       },
@@ -4688,7 +4912,7 @@
         "empty": "No products match your filters yet.",
         "variants": "{count, plural, =0 {No variants} one {{formattedCount} variant} other {{formattedCount} variants}}",
         "margin": "{percent}% margin",
-        "pagerRange": "{from}-{to} of {total}",
+        "pagerRange": "{from} to {to} of {total}",
         "previous": "Previous",
         "next": "Next",
         "categoryPickerLabel": "Category for {name}",
@@ -5016,8 +5240,8 @@
       "cancel": "Cancel",
       "testSuccess": "Connection verified successfully.",
       "saved": "Integration updated.",
-      "merchantInvalid": "Enter a Merchant ID containing 1–12 digits.",
-      "secretInvalid": "Enter a payment secret key containing 1–200 characters.",
+      "merchantInvalid": "Enter a Merchant ID of 1 to 12 digits.",
+      "secretInvalid": "Enter a payment secret key of 1 to 200 characters.",
       "helpTitle": "Where to find your credentials",
       "help": "Open the Flitt merchant portal → Technical settings to find your Merchant ID and payment secret key.",
       "portal": "Open Flitt merchant portal (new tab)",
@@ -5032,6 +5256,165 @@
         "forbidden": "Only the gym owner can manage this integration.",
         "invalid": "Check your Merchant ID and payment secret key.",
         "unexpected": "Could not read the integration status. Please reload and try again."
+      },
+      "sender": {
+        "title": "SMS · Sender.ge",
+        "description": "Connect your gym’s Sender.ge account to send SMS.",
+        "apiKey": "API key",
+        "enable": "Enable SMS",
+        "onConsequence": "Automation SMS actions and SMS campaigns use this account and are charged to your gym’s Sender.ge balance. When disabled, no SMS is sent.",
+        "offConsequence": "No SMS is sent while disabled. Enable to send automation SMS actions and SMS campaigns through this account, charged to your gym’s Sender.ge balance.",
+        "balance": "Balance: {balance}",
+        "phone": "Test phone number",
+        "testMessage": "Send a test SMS",
+        "testMessageHint": "Enter your own Georgian mobile number. The test SMS is charged to this Sender.ge account.",
+        "testMessageOff": "Turn SMS on to send a test message.",
+        "sent": "Test SMS accepted for sending.",
+        "helpTitle": "Where do I find the key?",
+        "help": "Sign in to Sender.ge and copy the API key from your account’s API section.",
+        "portal": "Open Sender.ge",
+        "disconnectTitle": "Disconnect Sender.ge?",
+        "disconnectMessage": "The saved API key will be removed. SMS campaigns and automation SMS will stop until you connect and enable an account again.",
+        "errors": {
+          "bad_key": "Sender.ge rejected this API key. Check it in your account’s API section.",
+          "unknown_merchant": "Sender.ge could not verify this account.",
+          "unreachable": "Could not reach Sender.ge. Try again later.",
+          "notConfigured": "Integrations are not configured on the server. Contact support.",
+          "notVerified": "Test the connection successfully before enabling SMS.",
+          "credentialsChanged": "The API key changed during verification. Test the connection again.",
+          "forbidden": "Only the gym owner can manage integrations.",
+          "invalid": "Enter an API key between 1 and 200 characters.",
+          "unexpected": "Something went wrong. Try again.",
+          "invalid_phone": "Enter a valid Georgian mobile number, such as +995599123456.",
+          "rejected": "Sender.ge rejected the test SMS. Check your balance and account settings."
+        }
+      },
+      "zkteco": {
+        "title": "ZKTeco turnstiles",
+        "description": "Connect your ZKBio server or a standalone device and manage member access here.",
+        "reload": "Retry loading",
+        "connectionType": "Connection type",
+        "zkbio": "ZKBio server",
+        "device": "Standalone device",
+        "address": "Address",
+        "baseUrl": "Server URL",
+        "apiToken": "API token",
+        "host": "Public host or IP",
+        "port": "Port",
+        "deviceNumber": "Device number",
+        "commKey": "Communication password (empty means 0)",
+        "recordSize": "User record size",
+        "automatic": "Detect automatically",
+        "recordSizeHint": "An empty device requires 28 (older models) or 72 (colour models).",
+        "publicAddress": "A public address is required. For a standalone device, configure a public IP and port forwarding. Local network addresses are blocked.",
+        "deviceWarning": "On this device, expiry or freezing deletes the person, including their fingerprint and face data. After restoring access, enrol them again on the device. Photos, access levels, validity windows and occupancy are not supported.",
+        "replaceWarning": "Connecting another server or device leaves people on the old one. New credentials are verified before saving.",
+        "disconnectTitle": "Disconnect ZKTeco?",
+        "disconnectWarning": "Disconnecting cannot remove people from the turnstile because its credentials are deleted. Disable the integration first and verify access on the device before disconnecting.",
+        "enable": "Enable turnstile integration",
+        "enabledHint": "Membership changes and passages are synchronised according to the settings below.",
+        "disabledHint": "Automatic synchronisation is paused. Existing people may still have access on the device.",
+        "none": "Not set",
+        "serialNumber": "Serial number",
+        "deviceName": "Device name",
+        "firmwareVersion": "Firmware version",
+        "userCount": "Users on device",
+        "userCapacity": "User capacity",
+        "settings": "Access settings",
+        "resources": "Refresh available options",
+        "resourcesNeeded": "Load available options to select devices, levels, doors and zones.",
+        "unavailable": "Unavailable on this server: {name}",
+        "missingResource": "Unavailable selection ({id})",
+        "syncMembers": "Synchronise members",
+        "syncCard": "Synchronise access card numbers",
+        "syncPhoto": "Synchronise profile photos",
+        "blockOnFreeze": "Block access when membership is frozen",
+        "importEvents": "Import passages as check-ins",
+        "accessLevelIds": "Access levels",
+        "entranceLevelIds": "Entrance levels",
+        "onExpiry": "When membership expires",
+        "removeAccessHint": "Only selected access levels are removed. Without selected levels, this action removes no levels.",
+        "checkInDoor": "Door or gate to open",
+        "door": "Door",
+        "gate": "Gate",
+        "openSeconds": "Open duration (seconds, 1 to 60)",
+        "insideZoneCode": "Occupancy zone",
+        "timeZone": "Device clock time zone (IANA)",
+        "deviceLocations": "Device locations",
+        "defaultLocation": "Default gym location",
+        "unknown": "Status unknown",
+        "online": "Online",
+        "offline": "Offline",
+        "saveSettings": "Save access settings",
+        "sync": "Sync now",
+        "syncAccepted": "Synchronisation queued. Watch the status below.",
+        "refreshStatus": "Refresh status",
+        "open": "Open door",
+        "opened": "Open command accepted.",
+        "openHint": "Opening uses saved settings. After a timeout, check the physical door before trying again; it may already be open.",
+        "inside": "Who is inside",
+        "emptyInside": "No people reported in this zone.",
+        "unknownPerson": "Unknown person",
+        "externalPerson": "Not linked to a gym member",
+        "status": "Synchronisation status",
+        "running": "Synchronisation is running",
+        "idle": "No synchronisation running",
+        "lastSyncAt": "Last sync",
+        "lastReconcileAt": "Last reconciliation",
+        "lastImportAt": "Last event import",
+        "lastEventAt": "Last passage",
+        "lastErrorAt": "Last error time",
+        "synced": "Members synced",
+        "pending": "Members pending",
+        "failed": "Members failed",
+        "imported": "Events imported",
+        "ignoredUnknown": "Unknown passages ignored",
+        "cardNumber": "New access card number",
+        "cardHint": "Enter 1 to 10 digits, up to 4294967295. This replaces the saved number; the current number is not available here.",
+        "saveCard": "Save card number",
+        "clearCard": "Clear saved card number",
+        "cardSaved": "Access card updated.",
+        "errors": {
+          "unauthorized": "The server or device rejected the credentials.",
+          "unreachable": "Could not reach the server or device.",
+          "timeout": "The request timed out. Check the device before repeating an operation.",
+          "not_zkbio": "This address did not respond as a ZKBio server.",
+          "blocked_host": "Use a public address. Private network addresses are blocked.",
+          "invalid_connection": "Check the connection parameters.",
+          "protocol": "The device returned an unsupported or invalid protocol response.",
+          "forbidden": "Only the gym owner can manage integrations.",
+          "invalid": "Check the entered values.",
+          "unexpected": "An unexpected integration error occurred.",
+          "notVerified": "Test the connection before enabling it.",
+          "credentialsChanged": "The credentials changed. Reload and test the connection.",
+          "unsupported": "This connection does not support that setting or operation.",
+          "zoneRequired": "Save an occupancy zone first.",
+          "locationMissing": "A selected gym location no longer exists. Refresh the options.",
+          "cardInUse": "This card number is already assigned to another member.",
+          "notConfigured": "Integration encryption is not configured on the server.",
+          "already_running": "A synchronisation is already running.",
+          "not_enabled": "Enable the integration before synchronising.",
+          "no_door_selected": "Select and save a door or gate first.",
+          "rejected": "The device rejected the open command.",
+          "invalidCard": "Use 1 to 10 digits, no greater than 4294967295.",
+          "record_size_required": "Choose a user record size for this empty device.",
+          "pin_conflict": "A device user slot is already occupied. Resolve it on the device.",
+          "invalid_photo": "A photo could not be sent. Member access is still synchronised."
+        },
+        "resourceNames": {
+          "devices": "Devices",
+          "doors": "Doors",
+          "gates": "Gates",
+          "readers": "Readers",
+          "accessLevels": "Access levels",
+          "entranceLevels": "Entrance levels",
+          "areas": "Areas"
+        },
+        "expiry": {
+          "remove_access": "Remove selected access levels",
+          "disable": "Disable person",
+          "delete": "Delete person"
+        }
       }
     }
   },
@@ -5041,6 +5424,8 @@
       "namePlaceholder": "Jane Doe",
       "email": "Email",
       "emailPlaceholder": "you@example.com",
+      "emailOrPhone": "Email or phone number",
+      "emailOrPhonePlaceholder": "you@example.com or 5XX XX XX XX",
       "password": "Password",
       "passwordPlaceholder": "••••••••",
       "passwordHint": "At least 8 characters."
@@ -5086,6 +5471,8 @@
         "invalidCredentials": "The email or password is incorrect. Check them and try again.",
         "emailRequired": "Enter your email.",
         "emailInvalid": "Enter a valid email address.",
+        "identifierRequired": "Enter your email or phone number.",
+        "identifierInvalid": "Enter a valid email address or phone number.",
         "passwordRequired": "Enter your password."
       },
       "chooseGym": {
@@ -5472,6 +5859,21 @@
     }
   },
   "common": {
+    "planPeriod": {
+      "per": {
+        "DAY": "{count, plural, one {/ day} other {/ # days}}",
+        "WEEK": "{count, plural, one {/ wk} other {/ # wks}}",
+        "MONTH": "{count, plural, one {/ mo} other {/ # mo}}",
+        "YEAR": "{count, plural, one {/ yr} other {/ # yrs}}"
+      },
+      "length": {
+        "DAY": "{count, plural, one {1 day} other {# days}}",
+        "WEEK": "{count, plural, one {1 week} other {# weeks}}",
+        "MONTH": "{count, plural, one {1 month} other {# months}}",
+        "YEAR": "{count, plural, one {1 year} other {# years}}"
+      },
+      "oneTime": "One-time"
+    },
     "appName": "FormaCore",
     "nav": {
       "home": "Home",
@@ -6281,6 +6683,31 @@
         "waitingBody": "The bank has not answered yet. You can leave this screen. Your purchase appears as soon as the payment is confirmed.",
         "errorTitle": "Could not check the payment",
         "total": "Total"
+      }
+    },
+    "mobile": {
+      "door": {
+        "open": "Open door",
+        "opened": "Door opened",
+        "locating": "Checking location…",
+        "opening": "Opening door…",
+        "hint": "Your location is checked only when you tap, to confirm you are near the gym.",
+        "recorded": "Your visit has been recorded.",
+        "settings": "Open settings",
+        "permissionDenied": "Location access is required to open the door. You can enable it in settings.",
+        "servicesDisabled": "Location services are off. Enable them in your phone settings.",
+        "locationFailed": "Could not find your location. Move near the entrance and try again.",
+        "disabled": "Door opening is disabled. Please contact reception.",
+        "unconfigured": "Door location is not set up yet. Please contact reception.",
+        "inactive": "An active membership is required. Please contact reception.",
+        "tooFar": "You are too far from the gym. Move near the entrance and try again.",
+        "inaccurate": "Your location is not accurate enough. Enable precise location and try again near the entrance.",
+        "rateLimited": "Please wait before opening the door again.",
+        "unreachable": "The door controller is not responding. Please contact reception.",
+        "unavailable": "Door opening is temporarily unavailable. Please try again later.",
+        "checkInFailed": "The door opened, but your visit could not be recorded. Please contact reception. Do not open it again for this visit.",
+        "unknownOutcome": "We could not confirm the result. Check the door or ask reception before trying again.",
+        "wait": "Please wait {seconds} seconds."
       }
     }
   },

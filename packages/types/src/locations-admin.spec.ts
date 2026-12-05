@@ -4,6 +4,7 @@ import {
   MIDNIGHT_CLOSE,
   MIDNIGHT_CLOSE_LABEL,
   createLocationSchema,
+  updateLocationSchema,
   dayHoursSchema,
   formatDayHours,
   isValidDayWindow,
@@ -102,5 +103,53 @@ describe('formatDayHours', () => {
 
   it('renders a defaulted day, so a bare {} still has a label', () => {
     expect(formatDayHours(dayHoursSchema.parse({}))).toBe('09:00-17:00');
+  });
+});
+
+describe('location app door settings', () => {
+  it('defaults the create radius and leaves update fields omitted', () => {
+    expect(createLocationSchema.parse({ name: 'Branch' }).appDoorRadiusMeters).toBe(100);
+    const update = updateLocationSchema.parse({ name: 'Branch' });
+    expect(update.latitude).toBeUndefined();
+    expect(update.longitude).toBeUndefined();
+    expect(update.appDoorRadiusMeters).toBeUndefined();
+  });
+
+  it.each([createLocationSchema, updateLocationSchema])(
+    'accepts clearing coordinates and valid bounds',
+    (schema) => {
+      expect(schema.parse({ name: 'Branch', latitude: null, longitude: null })).toMatchObject({
+        latitude: null,
+        longitude: null,
+      });
+      for (const [latitude, longitude, appDoorRadiusMeters] of [
+        [-90, -180, 10],
+        [90, 180, 500],
+        [0, 0, 100],
+      ]) {
+        expect(
+          schema.safeParse({ name: 'Branch', latitude, longitude, appDoorRadiusMeters }).success,
+        ).toBe(true);
+      }
+    },
+  );
+
+  it.each([
+    { latitude: -90.01 },
+    { latitude: 90.01 },
+    { latitude: Infinity },
+    { latitude: NaN },
+    { longitude: -180.01 },
+    { longitude: 180.01 },
+    { longitude: -Infinity },
+    { appDoorRadiusMeters: 9 },
+    { appDoorRadiusMeters: 501 },
+    { appDoorRadiusMeters: 100.5 },
+    { appDoorRadiusMeters: null },
+    { latitude: '41' },
+  ])('rejects invalid settings %j on create and update', (fields) => {
+    for (const schema of [createLocationSchema, updateLocationSchema]) {
+      expect(schema.safeParse({ name: 'Branch', ...fields }).success).toBe(false);
+    }
   });
 });

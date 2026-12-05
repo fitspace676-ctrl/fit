@@ -8,12 +8,11 @@
 // tab, leaving those tabs untitled and their `?range=` unreachable even though it
 // was still deciding what their widgets fetched.
 //
-// It shows the period filter on OVERVIEW and nothing anywhere else.
-//
-// That asymmetry is deliberate. Overview is server-rendered from `?period=`, so
-// its filter belongs in the chrome. Every other tab is a hand-built view owning a
-// `granularity` control that picks its window and its bucket together, next to the
-// chart it redraws — a second time filter up here would be a dead one.
+// It shows the period filter on EVERY tab. The period decides the window of the
+// whole dashboard: the overview is server-rendered from `?period=`, and each
+// segment tab (Sales, Members, Revenue, Classes, Staff) is asked for the same
+// resolved window, so "this month" is the same days — and the same takings — on
+// every tab. A tab's own `granularity` control now picks only its chart bucket.
 //
 // This file used to carry a `?range=` control for the configurable widget tabs.
 // Those tabs are gone. `?range=` itself is NOT: the Overview's `RevenueCard` still
@@ -22,7 +21,8 @@
 
 import { useTransition } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { createDateTimeFormat } from '@fit/i18n';
 import * as stylex from '@stylexjs/stylex';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { DateRangeInput, type DateRange } from '@astryxdesign/core/DateRangeInput';
@@ -63,18 +63,39 @@ const styles = stylex.create({
     fontSize: '0.875rem',
     color: 'var(--color-text-secondary)',
   },
+  // Which days every figure below covers — the one fact the numbers depend on.
+  periodCaption: {
+    margin: 0,
+    marginTop: '0.25rem',
+    fontSize: '0.8125rem',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-primary)',
+  },
   controls: {
     display: 'flex',
     flexWrap: 'wrap',
     alignItems: 'center',
     gap: '0.75rem',
+    minWidth: 0,
+    maxWidth: '100%',
+  },
+  // On a phone the four presets are wider than the screen; they scroll as one
+  // row instead of each label breaking onto two lines.
+  presets: {
+    maxWidth: '100%',
+    overflowX: 'auto',
+    scrollbarWidth: 'none',
+  },
+  presetsInner: {
+    width: 'max-content',
   },
 });
 
 export function DashboardHeader({
-  active,
   period,
 }: {
+  /** The tab on screen. The filter is the same on every tab; kept for callers. */
   active: DashboardSegment;
   period: DashboardResolvedPeriod;
 }) {
@@ -112,6 +133,18 @@ export function DashboardHeader({
     apply(params);
   }
 
+  const locale = useLocale();
+  // The console's formatter reads `YYYY-MM-DD` as a UTC-midnight day.
+  const day = (iso: string, options: Parameters<typeof createDateTimeFormat>[1]) =>
+    createDateTimeFormat(locale, options).format(new Date(`${iso}T00:00:00.000Z`));
+  const periodCaption =
+    period.from === period.to
+      ? day(period.from, { day: 'numeric', month: 'long' })
+      : t('period.rangeText', {
+          from: day(period.from, { day: '2-digit', month: '2-digit' }),
+          to: day(period.to, { day: '2-digit', month: '2-digit' }),
+        });
+
   const periodRange: DateRange = {
     start: period.from as DateRange['start'],
     end: period.to as DateRange['end'],
@@ -119,13 +152,14 @@ export function DashboardHeader({
 
   return (
     <header {...stylex.props(styles.header)}>
-      <div {...stylex.props(styles.headerText)}>
+      <div data-reveal {...stylex.props(styles.headerText)}>
         <h1 {...stylex.props(styles.title)}>{t('title')}</h1>
         <p {...stylex.props(styles.subtitle)}>{t('subtitle')}</p>
+        <p {...stylex.props(styles.periodCaption)}>{periodCaption}</p>
       </div>
       <div {...stylex.props(styles.controls)}>
-        {active === 'overview' ? (
-          <>
+        <div {...stylex.props(styles.presets)}>
+          <div {...stylex.props(styles.presetsInner)}>
             <SegmentedControl
               value={period.period}
               onChange={(next) => selectPeriod(next as DashboardPeriod)}
@@ -137,17 +171,21 @@ export function DashboardHeader({
                 <SegmentedControlItem key={value} value={value} label={t(`period.${value}`)} />
               ))}
             </SegmentedControl>
-            <DateRangeInput
-              label={t('period.rangeLabel')}
-              isLabelHidden
-              value={periodRange}
-              onChange={selectCustomRange}
-              hasClear={false}
-              size="sm"
-              numberOfMonths={1}
-              isDisabled={isPending}
-            />
-          </>
+          </div>
+        </div>
+        {/* The picker only when the operator asked for their own dates; a preset
+            already says its window in the caption beside the title. */}
+        {period.period === 'custom' ? (
+          <DateRangeInput
+            label={t('period.rangeLabel')}
+            isLabelHidden
+            value={periodRange}
+            onChange={selectCustomRange}
+            hasClear={false}
+            size="sm"
+            numberOfMonths={1}
+            isDisabled={isPending}
+          />
         ) : null}
       </div>
     </header>

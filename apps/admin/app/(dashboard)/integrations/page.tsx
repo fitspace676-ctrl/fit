@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { ApiError, fetchIntegrations } from '@/lib/api';
 import { getServerSession } from '@/lib/session';
+import { ZktecoCard } from './zkteco-card';
 import { IntegrationsForm } from './integrations-form';
 
 export const dynamic = 'force-dynamic';
@@ -23,5 +24,19 @@ export default async function IntegrationsPage() {
   }
   const flitt = integrations.find((item) => item.provider === 'flitt');
   if (!flitt) return <p role="alert">{t('errors.unexpected')}</p>;
-  return <IntegrationsForm initial={flitt} />;
+  const sender = integrations.find((item) => item.provider === 'sender') ?? {
+    provider: 'sender' as const,
+    connected: false,
+    enabled: false,
+    merchantId: null,
+    secretHint: null,
+    verifiedAt: null,
+    lastError: null,
+    testMode: false,
+  };
+  return (
+    <IntegrationsForm initial={flitt} sender={sender}>
+      <ZktecoCard />
+    </IntegrationsForm>
+  );
 }

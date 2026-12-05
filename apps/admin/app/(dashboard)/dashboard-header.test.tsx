@@ -28,10 +28,13 @@ const messages = {
 
 const period: DashboardResolvedPeriod = { period: 'today', from: '2026-08-07', to: '2026-08-07' };
 
-function renderHeader(active: DashboardSegment = 'overview') {
+function renderHeader(
+  active: DashboardSegment = 'overview',
+  resolved: DashboardResolvedPeriod = period,
+) {
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <DashboardHeader active={active} period={period} />
+      <DashboardHeader active={active} period={resolved} />
     </NextIntlClientProvider>,
   );
 }
@@ -54,18 +57,13 @@ describe('DashboardHeader', () => {
     expect(screen.queryByRole('radiogroup', { name: 'Widget range' })).not.toBeInTheDocument();
   });
 
-  // Every tab but Overview is a hand-built view owning its own granularity
-  // control, next to the chart it redraws. A second time filter up here would be
-  // a dead one — and one that still fires a navigation, so it would read as
-  // broken rather than absent.
+  // The period decides every tab's window, so every tab offers it: Sales,
+  // Members, Revenue, Classes and Staff all read the overview's resolved window.
   it.each(['sales', 'members', 'revenue', 'classes', 'staff'] as const)(
-    'offers no filter at all on the %s tab',
+    'offers the same period filter on the %s tab',
     (segment) => {
       renderHeader(segment);
-      expect(
-        screen.queryByRole('radiogroup', { name: 'Dashboard period' }),
-      ).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /Custom date range/ })).not.toBeInTheDocument();
+      expect(screen.getByRole('radiogroup', { name: 'Dashboard period' })).toBeInTheDocument();
     },
   );
 
@@ -90,9 +88,16 @@ describe('DashboardHeader', () => {
   // above. Astryx's `DateRangeInput` opens a native-Popover-API surface and
   // hands back a range only once two Calendar day cells are clicked; drive it
   // for real rather than reaching around it, per §7.
-  it('writes a custom range and switches the period to custom', async () => {
-    navigationMock.setSearch('segment=sales');
+  it('offers the date picker only for a custom period, and names a preset window', () => {
     renderHeader('overview');
+    expect(screen.queryByRole('button', { name: /Custom date range/ })).toBeNull();
+    // The window the figures cover, in the operator's words (no dash).
+    expect(screen.getByText('August 7')).toBeInTheDocument();
+  });
+
+  it('writes a custom range and switches the period to custom', async () => {
+    navigationMock.setSearch('segment=sales&period=custom');
+    renderHeader('overview', { ...period, period: 'custom' });
 
     await userEvent.click(screen.getByRole('button', { name: /Custom date range/ }));
     // `period.from`/`period.to` are both 2026-08-07, so the calendar opens on

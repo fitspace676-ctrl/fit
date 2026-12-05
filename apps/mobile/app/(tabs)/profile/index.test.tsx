@@ -113,6 +113,7 @@ function subscription(overrides: Partial<MeSubscription> = {}): MeSubscription {
     priceAmount: 5000,
     currency: 'GEL',
     interval: 'MONTH',
+    intervalCount: 1,
     currentPeriodStart: new Date(now - 10 * DAY).toISOString(),
     currentPeriodEnd: new Date(now + 20 * DAY).toISOString(),
     cancelAtPeriodEnd: false,
@@ -540,7 +541,7 @@ describe('language, sign out and the version', () => {
   it('ends on the app version, from app.json', async () => {
     const { findByTestId } = renderApp(<ProfileScreen />);
     const version = await findByTestId('profile-version', {}, WAIT);
-    expect(version.props.children).toBe('FormaCore · v0.1.0');
+    expect(version.props.children).toBe('FormaCore · v0.1.1');
   });
 
   it('offers the appearance choice as a radio group — two modes, dark first', async () => {
