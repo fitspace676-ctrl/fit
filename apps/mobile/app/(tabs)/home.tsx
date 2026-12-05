@@ -129,7 +129,6 @@ import {
   upcomingBookings,
 } from '../../components/home/derive';
 import { HomeSection, combinePhases, sectionPhase } from '../../components/home/section';
-import { DoorButton } from '../../components/door/door-button';
 import { HomeStatStrip } from '../../components/home/stat-strip';
 import {
   NextSessionRow,
@@ -336,10 +335,6 @@ export default function HomeScreen() {
             well as per section: eight offline boxes would be absurd, but a
             member who scrolled past the first section still needs to know. */}
         {online ? null : <OfflineNotice testID="home-offline" />}
-
-        <AppFeature name="doorOpening">
-          <DoorButton />
-        </AppFeature>
 
         {/* ── Promotions ─────────────────────────────────────────────────── */}
         {/* Under the greeting, above the member's plan, and NOT a

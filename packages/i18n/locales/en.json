@@ -6691,7 +6691,7 @@
         "opened": "Door opened",
         "locating": "Checking location…",
         "opening": "Opening door…",
-        "hint": "Your location is checked only when you tap, to confirm you are near the gym.",
+        "hint": "Your location is checked only when you open the door.",
         "recorded": "Your visit has been recorded.",
         "settings": "Open settings",
         "permissionDenied": "Location access is required to open the door. You can enable it in settings.",
@@ -6707,7 +6707,12 @@
         "unavailable": "Door opening is temporarily unavailable. Please try again later.",
         "checkInFailed": "The door opened, but your visit could not be recorded. Please contact reception. Do not open it again for this visit.",
         "unknownOutcome": "We could not confirm the result. Check the door or ask reception before trying again.",
-        "wait": "Please wait {seconds} seconds."
+        "wait": "Please wait {seconds} seconds.",
+        "title": "Step inside",
+        "sheetHint": "Move close to the gym entrance.",
+        "swipe": "Swipe to open",
+        "close": "Close door controls",
+        "activateHint": "Double tap to open the door."
       }
     }
   },
