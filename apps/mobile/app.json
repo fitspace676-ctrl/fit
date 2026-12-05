@@ -76,6 +76,7 @@
           "locationWhenInUsePermission": "FormaCore uses your location when you tap Open door to check that you are near the gym.",
           "locationAlwaysPermission": false,
           "locationAlwaysAndWhenInUsePermission": false,
+          "motionUsagePermission": false,
           "isIosBackgroundLocationEnabled": false,
           "isAndroidBackgroundLocationEnabled": false,
           "isAndroidForegroundServiceEnabled": false
