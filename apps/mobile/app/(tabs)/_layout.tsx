@@ -75,21 +75,29 @@ export function AppTabBar({ state, navigation }: BottomTabBarProps) {
   const gymId = useGymId();
   const client = useQueryClient();
   const [doorOpen, setDoorOpen] = useState(false);
+  // A server from before this feature omits the flag altogether; only an
+  // explicit `false` (the gym switched it off, or settings have not arrived)
+  // hides the action.
+  const doorEnabled = (features as { doorOpening?: boolean }).doorOpening !== false;
   const visibility = useQuery({
     queryKey: doorQueryKey(gymId ?? ''),
     queryFn: ({ signal }) => getMyDoor(signal),
-    enabled: Boolean(gymId) && features.doorOpening,
+    enabled: Boolean(gymId) && doorEnabled,
     retry: false,
     staleTime: 0,
   });
-  // Cached data remains present during focus refetches (and offline failures).
-  const doorVisible = Boolean(gymId && features.doorOpening && visibility.data?.visible);
+  // The item shows whenever the gym's app has the feature on, so a member can
+  // find it before the turnstile is connected; the sheet says when the door is
+  // not available and keeps its control locked. Cached data remains present
+  // during focus refetches (and offline failures); `undefined` is "not known yet".
+  const doorVisible = Boolean(gymId && doorEnabled);
+  const doorAvailable = visibility.isError ? false : visibility.data?.visible;
   useFocusEffect(
     useCallback(() => {
-      if (gymId && features.doorOpening) {
+      if (gymId && doorEnabled) {
         void client.invalidateQueries({ queryKey: doorQueryKey(gymId) });
       }
-    }, [client, gymId, features.doorOpening]),
+    }, [client, gymId, doorEnabled]),
   );
 
   const current = state.routes[state.index]?.name ?? '';
@@ -186,6 +194,7 @@ export function AppTabBar({ state, navigation }: BottomTabBarProps) {
         <DoorSheet
           key={gymId}
           gymId={gymId}
+          available={doorAvailable}
           open={doorOpen && doorVisible}
           onClose={() => setDoorOpen(false)}
         />
