@@ -21,6 +21,8 @@ import {
   minorUnits,
   parseSmartCrm,
   paymentMethod,
+  planAccessCards,
+  turnstilePin,
   clientNoteText,
   saleNoteText,
   productDescriptionText,
@@ -76,6 +78,7 @@ export async function runImportSmartCrm(args: ParsedArgs): Promise<CommandResult
   // Dependencies are explicit in the summary, and use the same insert-only policy.
   const dependencies: Partial<Record<Section, Section[]>> = {
     clients: ['staff'],
+    accessCards: ['clients'],
     cardSales: ['clients', 'paymentTypes'],
     shopSales: ['products', 'staff', 'paymentTypes'],
     soldPackages: ['clients', 'packages', 'paymentTypes', 'discounts'],
@@ -115,14 +118,13 @@ export async function runImportSmartCrm(args: ParsedArgs): Promise<CommandResult
   );
   const previousPath = stringFlag(args.flags, 'previous');
   let previousStock: Map<string, number> | null = null;
+  /** The card each client held in the `--previous` file: what the last sync wrote. */
+  let previousCards: Map<string, string> | null = null;
   if (previousPath) {
     try {
-      previousStock = new Map(
-        parseSmartCrm(readFileSync(previousPath, 'utf8')).products.map((p) => [
-          p.sourceId,
-          p.stock,
-        ]),
-      );
+      const previous = parseSmartCrm(readFileSync(previousPath, 'utf8'));
+      previousStock = new Map(previous.products.map((p) => [p.sourceId, p.stock]));
+      previousCards = planAccessCards(previous.clients).cards;
     } catch {
       throw new CommandError('Cannot read --previous file', { code: 'BAD_IMPORT' });
     }
@@ -666,7 +668,7 @@ export async function runImportSmartCrm(args: ParsedArgs): Promise<CommandResult
         })),
         (r) => db.memberNote.update({ where: { id: r.id, gymId }, data: { body: r.text } }),
       );
-      warn('clients', 'CARDS_TRAINER_SMS_RETAINED_IN_NOTES_NOT_OPERATIONAL');
+      warn('clients', 'TRAINER_SMS_RETAINED_IN_NOTES_NOT_OPERATIONAL');
     }
     await bulk(
       selected.has('clients') ? 'clients' : 'staff',
@@ -679,6 +681,104 @@ export async function runImportSmartCrm(args: ParsedArgs): Promise<CommandResult
           data: changes,
         }),
     );
+    if (selected.has('accessCards')) {
+      // The card that opens the turnstile, and the number the source turnstile knows
+      // the member by. Rows of members who do not exist yet are written after them:
+      // `writes` runs in order and the clients section is planned above.
+      const plan = planAccessCards(data.clients);
+      const members = await db.gymMember.findMany({
+        where: { gymId },
+        select: { id: true, accessCardNumber: true },
+      });
+      const current = new Map(members.map((m) => [m.id, m.accessCardNumber]));
+      const holder = new Map(
+        members.flatMap((m) => (m.accessCardNumber ? [[m.accessCardNumber, m.id] as const] : [])),
+      );
+      for (const [source, number] of plan.cards) {
+        const memberId = id('client', source);
+        const held = current.get(memberId) ?? null;
+        if (protectedIds.has(memberId) || held === number) {
+          counts.accessCards.skipped++;
+          continue;
+        }
+        const other = holder.get(number);
+        if (other && other !== memberId) {
+          // Unique per gym. Whoever holds it keeps it; a later sync settles a swap.
+          counts.accessCards.skipped++;
+          warn('accessCards', 'ACCESS_CARD_HELD_BY_ANOTHER_MEMBER', source);
+          continue;
+        }
+        // A card typed in the console is ours to keep. One the last sync wrote (it
+        // equals the `--previous` file) follows the source when the source moved on.
+        if (held !== null && !(sync && previousCards?.get(source) === held)) {
+          counts.accessCards.skipped++;
+          keptChanges['client.accessCardNumber'] =
+            (keptChanges['client.accessCardNumber'] ?? 0) + 1;
+          continue;
+        }
+        if (held === null) counts.accessCards.created++;
+        else {
+          counts.accessCards.updated++;
+          fieldChanges['client.accessCardNumber'] =
+            (fieldChanges['client.accessCardNumber'] ?? 0) + 1;
+          holder.delete(held);
+        }
+        holder.set(number, memberId);
+        writes.push({
+          section: 'accessCards',
+          run: () =>
+            db.gymMember.updateMany({
+              where: { gymId, id: { equals: memberId, startsWith: prefix } },
+              data: { accessCardNumber: number },
+            }),
+        });
+      }
+      for (const source of plan.shared)
+        warn('accessCards', 'ACCESS_CARD_NUMBER_SHARED_LATEST_HOLDER_KEPT', source);
+      for (const source of plan.unusable)
+        warn('accessCards', 'ACCESS_CARD_NUMBER_NOT_A_UINT32', source);
+
+      // The source turnstile already stores each client under `deviceId`. Keeping
+      // that number as the member's PIN lets the ZKTeco sync take over the rows that
+      // are on the controller instead of adding everyone a second time. `active`
+      // says the controller may hold the row, so the first sync rewrites or deletes it.
+      const identities = await db.zktecoMember.findMany({
+        where: { gymId },
+        select: { gymMemberId: true, pin: true, deviceUid: true },
+      });
+      const identified = new Set(identities.map((i) => i.gymMemberId));
+      const pins = new Set(identities.map((i) => i.pin));
+      const slots = new Set(identities.map((i) => i.deviceUid));
+      const adopted: Prisma.ZktecoMemberCreateManyInput[] = [];
+      for (const client of data.clients) {
+        const pin = turnstilePin(client.deviceId);
+        const memberId = id('client', client.sourceId);
+        if (pin === null || protectedIds.has(memberId) || identified.has(memberId)) continue;
+        if (pins.has(String(pin)) || slots.has(pin)) {
+          warn('accessCards', 'TURNSTILE_NUMBER_TAKEN', client.sourceId);
+          continue;
+        }
+        pins.add(String(pin));
+        slots.add(pin);
+        adopted.push({
+          id: id('turnstile', client.sourceId),
+          gymId,
+          gymMemberId: memberId,
+          pin: String(pin),
+          deviceUid: pin,
+          state: 'active',
+          dirty: true,
+        });
+      }
+      counts.accessCards.created += adopted.length;
+      for (let offset = 0; offset < adopted.length; offset += 500) {
+        const chunk = adopted.slice(offset, offset + 500);
+        writes.push({
+          section: 'accessCards',
+          run: () => db.zktecoMember.createMany({ data: chunk }),
+        });
+      }
+    }
     if (selected.has('packages')) {
       await bulk(
         'packages',

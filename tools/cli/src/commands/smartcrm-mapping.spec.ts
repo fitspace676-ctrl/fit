@@ -17,6 +17,8 @@ import {
   minorUnits,
   parseSmartCrm,
   paymentMethod,
+  planAccessCards,
+  turnstilePin,
   sourceId,
   staffRole,
   syntheticEmail,
@@ -540,5 +542,66 @@ describe('Smart CRM card and shop revenue', () => {
       { month: '2025-02', payments: 2, amountMinor: 200, amount: '2.00' },
     ]);
     expect(monthlyPayments([], [], 'Asia/Tbilisi')).toEqual([]);
+  });
+  describe('access cards', () => {
+    const client = (
+      sourceId: string,
+      cards: Array<[number: string, active: boolean, recordedAt: string | null]>,
+    ) =>
+      ({
+        sourceId,
+        cards: cards.map(([number, activeInDevice, recordedAt], n) => ({
+          sourceId: `${sourceId}-${n}`,
+          number,
+          activeInDevice,
+          recordedAt,
+        })),
+      }) as unknown as Parameters<typeof planAccessCards>[0][number];
+
+    it('gives each client the active card recorded last', () => {
+      const plan = planAccessCards([
+        client('1', [
+          ['1000001', true, '2026-01-01T00:00:00Z'],
+          ['1000002', true, '2026-03-01T00:00:00Z'],
+          ['1000003', false, '2026-05-01T00:00:00Z'],
+        ]),
+        client('2', [['0001234', true, null]]),
+        client('3', []),
+      ]);
+      expect([...plan.cards]).toEqual([
+        ['1', '1000002'],
+        ['2', '1234'],
+      ]);
+      expect(plan.shared).toEqual([]);
+    });
+
+    it('keeps a shared number with the client it was recorded for last', () => {
+      const plan = planAccessCards([
+        client('1', [['777', true, '2026-01-01T00:00:00Z']]),
+        client('2', [['777', true, '2026-02-01T00:00:00Z']]),
+        client('3', [['777', true, '2025-12-01T00:00:00Z']]),
+      ]);
+      expect([...plan.cards]).toEqual([['2', '777']]);
+      expect(plan.shared.sort()).toEqual(['1', '3']);
+    });
+
+    it('leaves out numbers a turnstile cannot hold', () => {
+      const plan = planAccessCards([
+        client('1', [['12AB', true, null]]),
+        client('2', [['4294967296', true, null]]),
+        client('3', [['0', true, null]]),
+      ]);
+      expect(plan.cards.size).toBe(0);
+      expect(plan.unusable).toEqual(['1', '2', '3']);
+    });
+
+    it('reads the turnstile number only when it fits a device slot', () => {
+      expect(turnstilePin('1340')).toBe(1340);
+      expect(turnstilePin(' 7 ')).toBe(7);
+      expect(turnstilePin('0')).toBeNull();
+      expect(turnstilePin('65536')).toBeNull();
+      expect(turnstilePin('12a')).toBeNull();
+      expect(turnstilePin(null)).toBeNull();
+    });
   });
 });

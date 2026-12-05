@@ -217,6 +217,7 @@ export const SECTIONS = [
   'gym',
   'staff',
   'clients',
+  'accessCards',
   'packages',
   'soldPackages',
   'cardSales',
@@ -249,7 +250,13 @@ export function parseSmartCrm(input: string): SmartCrmData {
   }
   const data = parsed.data;
   for (const section of SECTIONS) {
-    if (section === 'gym' || section === 'visits' || section === 'cardSales') continue;
+    if (
+      section === 'gym' ||
+      section === 'visits' ||
+      section === 'cardSales' ||
+      section === 'accessCards'
+    )
+      continue;
     const seen = new Set<string>();
     for (const row of data[section] ?? []) {
       if (seen.has(row.sourceId))
@@ -673,4 +680,62 @@ export function monthlyPayments(
 
 export function shopItemQuantity(quantity: number): number {
   return Math.max(1, Math.round(quantity));
+}
+
+/** A card number a turnstile can hold: digits only, 1..uint32, without leading zeros. */
+function accessCardNumber(raw: string): string | null {
+  const digits = raw.trim();
+  if (!/^\d{1,10}$/.test(digits)) return null;
+  const value = Number(digits);
+  return value >= 1 && value <= 0xffffffff ? String(value) : null;
+}
+
+/**
+ * Which access card each client holds, from the cards the source marks active in
+ * the turnstile. A client with several active cards keeps the one recorded last.
+ * A number active on several clients goes to the client it was recorded for last
+ * (one card opens the gate for one person); the others are listed in `shared`.
+ */
+export function planAccessCards(clients: SmartCrmData['clients']): {
+  cards: Map<string, string>;
+  shared: string[];
+  unusable: string[];
+} {
+  const own = new Map<string, { number: string; at: number }>();
+  const unusable: string[] = [];
+  for (const client of clients) {
+    for (const card of client.cards) {
+      if (!card.activeInDevice) continue;
+      const number = accessCardNumber(card.number);
+      if (!number) {
+        unusable.push(client.sourceId);
+        continue;
+      }
+      const at = card.recordedAt ? new Date(card.recordedAt).getTime() : 0;
+      const held = own.get(client.sourceId);
+      if (!held || at >= held.at) own.set(client.sourceId, { number, at });
+    }
+  }
+  const holder = new Map<string, { sourceId: string; at: number }>();
+  const shared: string[] = [];
+  for (const [sourceId, { number, at }] of own) {
+    const other = holder.get(number);
+    if (!other) holder.set(number, { sourceId, at });
+    else if (at > other.at) {
+      shared.push(other.sourceId);
+      holder.set(number, { sourceId, at });
+    } else shared.push(sourceId);
+  }
+  return {
+    cards: new Map([...holder].map(([number, { sourceId }]) => [sourceId, number])),
+    shared,
+    unusable,
+  };
+}
+
+/** The client's number on the source turnstile, when it fits a device user slot. */
+export function turnstilePin(deviceId: string | null | undefined): number | null {
+  if (!deviceId || !/^\d{1,5}$/.test(deviceId.trim())) return null;
+  const value = Number(deviceId.trim());
+  return value >= 1 && value <= 65535 ? value : null;
 }
