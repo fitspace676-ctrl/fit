@@ -1,6 +1,6 @@
 import { fireEvent } from '@testing-library/react-native';
 
-import { AppTabBar, QR_KEY, QR_ROUTE, TAB_KEYS, tabKeyForRouteName } from './_layout';
+import { AppTabBar, TAB_KEYS, tabKeyForRouteName } from './_layout';
 import { renderScreen } from '../../test-support/render-screen';
 
 /**
@@ -93,30 +93,28 @@ describe('tabKeyForRouteName', () => {
   it('returns null for anything that is not a tab', () => {
     expect(tabKeyForRouteName('onboarding')).toBeNull();
     expect(tabKeyForRouteName('')).toBeNull();
-    // `qr` is the centre ACTION, not a tab: it is a root modal with no route
-    // under `(tabs)`, so it must never light one up.
-    expect(tabKeyForRouteName(QR_KEY)).toBeNull();
-    expect(TAB_KEYS).not.toContain(QR_KEY);
+    // The scanner left with `expo-camera`; `qr` is not a tab and not an action.
+    expect(tabKeyForRouteName('qr')).toBeNull();
+    expect(TAB_KEYS).not.toContain('qr');
   });
 });
 
 describe('the capsule', () => {
-  it('renders four tabs and the centre action — five slots, four routes', () => {
-    const { getByTestId } = renderBar();
+  it('renders four tabs and no centre action', () => {
+    const { getByTestId, queryByTestId } = renderBar();
     for (const key of TAB_KEYS) {
       expect(getByTestId(`tab-${key}`)).toBeTruthy();
     }
-    expect(getByTestId(`tab-${QR_KEY}`)).toBeTruthy();
-    // The count split is the point: five items in the capsule, four of which
-    // are navigator routes. `capsuleMetricsFor` sizes the row from the item
-    // count, so a fifth slot is a layout fact as well as a routing one.
+    // The scanner and its camera permission are gone; nothing may bring the
+    // slot back without a test to answer to.
+    expect(queryByTestId('tab-qr')).toBeNull();
     expect(TAB_KEYS).toHaveLength(4);
     expect(ROUTES).toHaveLength(4);
   });
 
   it('labels every item — the capsule has no text on any artboard', () => {
     const { getByTestId } = renderBar();
-    for (const key of [...TAB_KEYS, QR_KEY]) {
+    for (const key of TAB_KEYS) {
       const label = getByTestId(`tab-${key}`).props.accessibilityLabel as unknown;
       expect(typeof label).toBe('string');
       expect(label).not.toBe('');
@@ -124,7 +122,7 @@ describe('the capsule', () => {
   });
 
   it('routes every TAB through the navigator and pushes nothing', () => {
-    // The bar holds exactly one `router.push`, and it is the centre action's.
+    // The bar holds no `router.push` at all.
     // This is the assertion that keeps a tab from quietly growing a second
     // navigation authority beside the navigator.
     const { getByTestId, navigate } = renderBar();
@@ -135,39 +133,10 @@ describe('the capsule', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it('selects exactly one item at a time, and never the centre action', () => {
+  it('selects exactly one item at a time', () => {
     const { getByTestId } = renderBar(0);
-    const selected = [...TAB_KEYS, QR_KEY].filter(
-      (key) => a11yState(getByTestId(`tab-${key}`)).selected,
-    );
+    const selected = TAB_KEYS.filter((key) => a11yState(getByTestId(`tab-${key}`)).selected);
     expect(selected).toEqual(['home']);
-  });
-
-  /**
-   * The centre action, which is the whole reason `intercept` exists on
-   * `TabItem`. It pushes a ROOT route the tab navigator cannot reach, and it
-   * must leave the shell exactly as it found it: same tab open, same tab
-   * selected, no `tabPress`, no stack popped.
-   */
-  describe('the QR centre action', () => {
-    it('pushes the scanner instead of switching tabs', () => {
-      const { getByTestId, navigate, dispatch, emit } = renderBar(0);
-      fireEvent.press(getByTestId(`tab-${QR_KEY}`));
-      expect(mockPush).toHaveBeenCalledWith(QR_ROUTE);
-      expect(navigate).not.toHaveBeenCalled();
-      expect(dispatch).not.toHaveBeenCalled();
-      // No `tabPress` either: emitting it would pop the focused tab's stack
-      // out from under the modal, so returning from the scanner would land
-      // somewhere the member never left.
-      expect(emit).not.toHaveBeenCalled();
-    });
-
-    it('leaves the open tab selected underneath the modal', () => {
-      const { getByTestId } = renderBar(3);
-      fireEvent.press(getByTestId(`tab-${QR_KEY}`));
-      expect(a11yState(getByTestId('tab-profile')).selected).toBe(true);
-      expect(a11yState(getByTestId(`tab-${QR_KEY}`)).selected).toBe(false);
-    });
   });
 
   it('navigates within the navigator for a real tab', () => {

@@ -75,9 +75,6 @@ const ROUTES = {
   notifications: ['notifications'],
   settings: ['settings'],
   order: ['order', '[id]'],
-  // `app/qr.tsx` — a ROOT route, not a tab: it is a modal over whichever tab
-  // opened it, so expo-router reports it as a single bare segment.
-  qr: ['qr'],
   unknown: ['some', 'route', 'nobody', 'declared'],
 } as const;
 
@@ -114,7 +111,6 @@ describe('ROUTE_POLICY / policyFor', () => {
       notifications: 'auth',
       settings: 'auth',
       order: 'auth',
-      qr: 'auth',
     };
     for (const [name, policy] of Object.entries(expected)) {
       expect(policyFor(ROUTES[name as keyof typeof ROUTES]), name).toBe(policy);
@@ -230,11 +226,6 @@ describe('resolveRedirect — the full truth table', () => {
         // prefix matching used to get wrong: without `'(tabs)/shop/order'` the
         // order screen inherited `public` and no redirect ever fired.
         ROUTES.shopOrder,
-        // The scanner. Only reachable from the capsule inside the signed-in
-        // shell, so a signed-out arrival is a deep link — sign in, then come
-        // back through `next=` rather than meeting a camera that has nothing
-        // to identify.
-        ROUTES.qr,
         ROUTES.unknown,
       ]) {
         const target = resolveRedirect(segments, SIGNED_OUT, true);
