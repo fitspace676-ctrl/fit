@@ -1622,7 +1622,7 @@ function AccessLogPanel({ member, t, locale }: { member: MemberDetail; t: T; loc
               <p {...stylex.props(styles.rowSub)}>{formatDateTime(entry.at, locale, timeZone)}</p>
             </div>
             <span {...stylex.props(styles.rowStatus)}>
-              {['QR', 'MANUAL', 'TURNSTILE'].includes(entry.method)
+              {['QR', 'MANUAL', 'TURNSTILE', 'APP_DOOR'].includes(entry.method)
                 ? t(`detail.checkInMethods.${entry.method}`)
                 : entry.method}
             </span>

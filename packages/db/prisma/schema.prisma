@@ -82,6 +82,8 @@ enum CheckInMethod {
   MANUAL
   /// A passage imported from the gym's ZKTeco turnstile/door controller.
   TURNSTILE
+  /// A member opening the door from the app after a location check.
+  APP_DOOR
 }
 
 /// Platform-level lifecycle of a whole gym (tenant). A `SUSPENDED` gym is gated
@@ -1222,6 +1224,9 @@ model Trainer {
 /// lowercase weekday (`mon`…`sun`) to `{ closed, open, close }`, the editable
 /// source the public denormalised `hours` display string is projected from.
 model Location {
+  latitude Float?
+  longitude Float?
+  appDoorRadiusMeters Int @default(100)
   id        String         @id @default(cuid())
   gymId     String
   name      String

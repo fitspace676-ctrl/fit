@@ -135,6 +135,21 @@ describe('CheckInService.recordCheckIn', () => {
     expect(activityStream.publish.mock.calls[0]![1]).toMatchObject({ detail: 'QR scan' });
   });
 
+  it('records a confirmed app opening with its branch and app method', async () => {
+    const { service, checkIn, activityStream } = setup();
+    checkIn.create.mockResolvedValueOnce(createdCheckIn(CheckInMethod.APP_DOOR));
+    const result = await service.recordCheckIn(
+      { gymMemberId: 'gm-1', method: 'MANUAL', locationId: 'loc-vake' },
+      { appDoor: true },
+    );
+    expect(checkIn.create.mock.calls[0]![0].data).toMatchObject({
+      method: CheckInMethod.APP_DOOR,
+      locationId: 'loc-vake',
+    });
+    expect(result.checkIn.method).toBe('APP_DOOR');
+    expect(activityStream.publish.mock.calls[0]![1]).toMatchObject({ detail: 'Mobile app' });
+  });
+
   it('records a turnstile passage at the gate time, labelled "Turnstile"', async () => {
     const { service, checkIn, activityStream } = setup();
     checkIn.create.mockResolvedValueOnce(createdCheckIn(CheckInMethod.TURNSTILE));

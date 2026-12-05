@@ -263,7 +263,13 @@ export class ActivityService {
       type: 'checkin',
       title: 'Checked in',
       detail:
-        row.method === 'QR' ? 'QR scan' : row.method === 'TURNSTILE' ? 'Turnstile' : 'Front desk',
+        row.method === 'APP_DOOR'
+          ? 'Mobile app'
+          : row.method === 'QR'
+            ? 'QR scan'
+            : row.method === 'TURNSTILE'
+              ? 'Turnstile'
+              : 'Front desk',
       memberId: row.member.id,
       memberName: row.member.user.name ?? row.member.user.email,
       amount: null,

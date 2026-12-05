@@ -98,7 +98,16 @@ export class ZktecoEventImport {
           where: {
             gymId,
             gymMemberId,
-            method: CheckInMethod.TURNSTILE,
+            OR: [
+              { method: CheckInMethod.TURNSTILE },
+              {
+                method: CheckInMethod.APP_DOOR,
+                location:
+                  event.deviceSn && locations.get(event.deviceSn)
+                    ? { id: locations.get(event.deviceSn)! }
+                    : { isDefault: true },
+              },
+            ],
             checkedInAt: {
               gte: new Date(event.at.getTime() - SAME_VISIT_MS),
               lte: new Date(event.at.getTime() + SAME_VISIT_MS),

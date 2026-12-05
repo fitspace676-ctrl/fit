@@ -1,8 +1,21 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_MOBILE_APP_FEATURES, MOBILE_APP_FEATURES } from '@fit/types';
+import {
+  DEFAULT_MOBILE_APP_FEATURES,
+  MOBILE_APP_FEATURES,
+  resolveMobileAppFeatures,
+  mobileAppFeaturesSchema,
+} from '@fit/types';
 import { appPathVisible } from './app-feature-policy';
 
 describe('app feature routes', () => {
+  it('defaults legacy door settings to enabled and preserves an explicit opt-out', () => {
+    const { doorOpening: _door, ...legacy } = DEFAULT_MOBILE_APP_FEATURES;
+    expect(mobileAppFeaturesSchema.parse(legacy).doorOpening).toBe(true);
+    expect(resolveMobileAppFeatures({ doorOpening: false }).doorOpening).toBe(false);
+    expect(appPathVisible('/home', { ...DEFAULT_MOBILE_APP_FEATURES, doorOpening: false })).toBe(
+      true,
+    );
+  });
   it.each([
     ['classes', '/classes/occurrence'],
     ['shop', '/shop/product/one'],

@@ -53,6 +53,8 @@ import type {
 import HomeScreen from './home';
 import { renderApp } from '../../test-support/render';
 
+jest.mock('../../components/door/door-button', () => ({ DoorButton: () => null }));
+
 jest.setTimeout(30_000);
 
 /** A generous wait that is still well inside the timeout above. */

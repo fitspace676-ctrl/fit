@@ -110,6 +110,13 @@ beforeEach(() => {
 });
 
 describe('ZktecoIntegrationService configuration', () => {
+  it('returns a confirmed opening even if its audit write fails', async () => {
+    const c = setup('MEMBER');
+    c.db.auditLog.create.mockRejectedValueOnce(new Error('audit unavailable'));
+    await expect(c.service.openDoor()).resolves.toEqual({ ok: true });
+    expect(c.gateway.openDoor).toHaveBeenCalledTimes(1);
+  });
+
   it('is for the owner only', async () => {
     const staff = setup('MANAGER');
     await expect(staff.service.get()).rejects.toMatchObject({ status: 403 });
