@@ -10,10 +10,13 @@ import { SwipeToOpen } from './swipe-to-open';
 // guard and cooldown across dismiss/reopen, from every tab.
 export function DoorSheet({
   gymId,
+  available,
   open,
   onClose,
 }: {
   gymId: string;
+  /** What the server says: `false` is "not here (yet)", `undefined` is "not known yet". */
+  available: boolean | undefined;
   open: boolean;
   onClose: () => void;
 }) {
@@ -46,14 +49,16 @@ export function DoorSheet({
         >
           <Text
             variant="bodySmall"
-            color={door.error ? 'textRed' : opened ? 'success' : 'textSecondary'}
+            color={door.error && available ? 'textRed' : opened ? 'success' : 'textSecondary'}
             style={{ textAlign: 'center' }}
           >
-            {door.error
-              ? t(doorErrors[door.error] ?? 'member.mobile.door.unknownOutcome')
-              : busy
-                ? busyLabel
-                : t(opened ? 'member.mobile.door.recorded' : 'member.mobile.door.hint')}
+            {available === false
+              ? t('member.mobile.door.notReady')
+              : door.error
+                ? t(doorErrors[door.error] ?? 'member.mobile.door.unknownOutcome')
+                : busy
+                  ? busyLabel
+                  : t(opened ? 'member.mobile.door.recorded' : 'member.mobile.door.hint')}
           </Text>
           {door.remaining > 0 ? (
             <Text variant="caption">
@@ -73,7 +78,7 @@ export function DoorSheet({
           label={t(opened ? 'member.mobile.door.opened' : 'member.mobile.door.swipe')}
           busyLabel={busyLabel}
           state={door.phase}
-          disabled={!open || door.blocked || door.remaining > 0}
+          disabled={!open || !available || door.blocked || door.remaining > 0}
           onComplete={() => {
             void door.open();
           }}

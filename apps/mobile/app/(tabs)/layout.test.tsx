@@ -142,10 +142,12 @@ describe('the capsule', () => {
     expect(screen.client.isFetching()).toBe(1);
   });
 
-  it('keeps only four items when the door is unavailable', () => {
+  it('keeps the action when the door is unavailable, and the sheet says so', () => {
+    jest.mocked(getMyDoor).mockImplementation(() => Promise.resolve({ visible: false }));
     const screen = renderBar(0, {}, false);
-    expect(screen.queryByTestId('tab-door')).toBeNull();
     for (const key of TAB_KEYS) expect(screen.getByTestId(`tab-${key}`)).toBeTruthy();
+    fireEvent.press(screen.getByTestId('tab-door'));
+    expect(screen.getByText('Door opening is not available at this gym yet.')).toBeTruthy();
   });
   it('hides the action when the feature is disabled even with cached visibility', () => {
     mockDoorEnabled = false;

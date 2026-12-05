@@ -6712,7 +6712,8 @@
         "sheetHint": "Move close to the gym entrance.",
         "swipe": "Swipe to open",
         "close": "Close door controls",
-        "activateHint": "Double tap to open the door."
+        "activateHint": "Double tap to open the door.",
+        "notReady": "Door opening is not available at this gym yet."
       }
     }
   },
