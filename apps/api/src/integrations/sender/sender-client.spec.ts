@@ -65,6 +65,16 @@ describe('SenderClient', () => {
       expect(await client.send('key', input)).toEqual({ ok: false, reason: 'rejected' });
     },
   );
+  it('reads the balance from the one-row list the live API returns', async () => {
+    // Recorded from sender.ge on 2026-12-04: a valid key was refused as a bad one.
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({ data: [{ balance: '0.27', overdraft: '95.1200', overdue: '2.53' }] }),
+      ),
+    );
+    expect(await client.getBalance('key')).toEqual({ ok: true, balance: '0.27' });
+  });
+
   it('accepts a numeric balance and message id', async () => {
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: { balance: 0 } })));
     expect(await client.getBalance('key')).toEqual({ ok: true, balance: '0' });
