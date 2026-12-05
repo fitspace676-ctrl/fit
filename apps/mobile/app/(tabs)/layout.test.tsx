@@ -1,7 +1,8 @@
-import { fireEvent } from '@testing-library/react-native';
+import { act, fireEvent } from '@testing-library/react-native';
 
-import { AppTabBar, QR_KEY, QR_ROUTE, TAB_KEYS, tabKeyForRouteName } from './_layout';
-import { renderScreen } from '../../test-support/render-screen';
+import { getMyDoor } from '../../lib/api/door';
+import { AppTabBar, DOOR_KEY, TAB_KEYS, tabKeyForRouteName } from './_layout';
+import { makeTestQueryClient, renderScreen } from '../../test-support/render-screen';
 
 /**
  * RNTL types a host node's `props` as `any`, so reaching into it is an unsafe
@@ -15,10 +16,10 @@ function a11yState(node: unknown): { disabled?: boolean; selected?: boolean; bus
 }
 
 // `mock`-prefixed so the hoisted factory may close over it — jest's own rule.
-// The bar holds exactly ONE `router.push`, for the QR centre action, which is
-// the one item that does not go through the navigator at all.
+// Neither the centre action nor a tab press may push a root route.
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
+  useFocusEffect: jest.fn(),
   useRouter: () => ({
     push: mockPush,
     back: jest.fn(),
@@ -30,6 +31,26 @@ jest.mock('expo-router', () => ({
 // export, which this file never renders. Stubbed so the navigator's native
 // dependencies stay out of the graph.
 jest.mock('expo-router/js-tabs', () => ({ Tabs: () => null }));
+
+const mockOpen = jest.fn();
+let mockDoorEnabled = true;
+jest.mock('../../hooks/useActiveGym', () => ({ useGymId: () => 'gym_test' }));
+jest.mock('../../hooks/useDoorOpening', () => ({
+  useDoorOpening: () => ({
+    phase: 'idle',
+    error: null,
+    blocked: false,
+    remaining: 0,
+    open: mockOpen,
+  }),
+}));
+jest.mock('../../providers/AppFeaturesProvider', () => ({
+  useAppFeatures: () => ({ classes: true, shop: true, doorOpening: mockDoorEnabled }),
+}));
+jest.mock('../../lib/api/door', () => ({
+  doorQueryKey: (id: string) => ['door', id],
+  getMyDoor: jest.fn(() => Promise.resolve({ visible: true })),
+}));
 
 /** The nested-stack state a tab route carries once its `_layout` has mounted. */
 type NestedState = { key: string; index: number };
@@ -64,7 +85,13 @@ function navigationMock(defaultPrevented = false) {
   return { navigate, dispatch, emit };
 }
 
-function renderBar(activeIndex = 0, nested: Readonly<Record<string, NestedState>> = {}) {
+function renderBar(
+  activeIndex = 0,
+  nested: Readonly<Record<string, NestedState>> = {},
+  visible = true,
+) {
+  const client = makeTestQueryClient();
+  client.setQueryData(['door', 'gym_test'], { visible });
   const navigation = navigationMock();
   const utils = renderScreen(
     <AppTabBar
@@ -73,12 +100,16 @@ function renderBar(activeIndex = 0, nested: Readonly<Record<string, NestedState>
       descriptors={{}}
       insets={{ top: 0, right: 0, bottom: 0, left: 0 }}
     />,
+    { client },
   );
   return { ...utils, ...navigation };
 }
 
 beforeEach(() => {
   mockPush.mockClear();
+  mockOpen.mockClear();
+  mockDoorEnabled = true;
+  jest.mocked(getMyDoor).mockImplementation(() => Promise.resolve({ visible: true }));
 });
 
 describe('tabKeyForRouteName', () => {
@@ -93,20 +124,40 @@ describe('tabKeyForRouteName', () => {
   it('returns null for anything that is not a tab', () => {
     expect(tabKeyForRouteName('onboarding')).toBeNull();
     expect(tabKeyForRouteName('')).toBeNull();
-    // `qr` is the centre ACTION, not a tab: it is a root modal with no route
+    // `door` is the centre ACTION, not a tab: it has no route
     // under `(tabs)`, so it must never light one up.
-    expect(tabKeyForRouteName(QR_KEY)).toBeNull();
-    expect(TAB_KEYS).not.toContain(QR_KEY);
+    expect(tabKeyForRouteName(DOOR_KEY)).toBeNull();
+    expect(TAB_KEYS).not.toContain(DOOR_KEY);
   });
 });
 
 describe('the capsule', () => {
+  it('keeps the cached fifth item while a focus refetch is pending', async () => {
+    jest.mocked(getMyDoor).mockImplementation(() => new Promise(() => undefined));
+    const screen = renderBar();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('tab-door')).toBeTruthy();
+    expect(screen.client.isFetching()).toBe(1);
+  });
+
+  it('keeps only four items when the door is unavailable', () => {
+    const screen = renderBar(0, {}, false);
+    expect(screen.queryByTestId('tab-door')).toBeNull();
+    for (const key of TAB_KEYS) expect(screen.getByTestId(`tab-${key}`)).toBeTruthy();
+  });
+  it('hides the action when the feature is disabled even with cached visibility', () => {
+    mockDoorEnabled = false;
+    expect(renderBar().queryByTestId('tab-door')).toBeNull();
+  });
+
   it('renders four tabs and the centre action — five slots, four routes', () => {
     const { getByTestId } = renderBar();
     for (const key of TAB_KEYS) {
       expect(getByTestId(`tab-${key}`)).toBeTruthy();
     }
-    expect(getByTestId(`tab-${QR_KEY}`)).toBeTruthy();
+    expect(getByTestId(`tab-${DOOR_KEY}`)).toBeTruthy();
     // The count split is the point: five items in the capsule, four of which
     // are navigator routes. `capsuleMetricsFor` sizes the row from the item
     // count, so a fifth slot is a layout fact as well as a routing one.
@@ -116,7 +167,7 @@ describe('the capsule', () => {
 
   it('labels every item — the capsule has no text on any artboard', () => {
     const { getByTestId } = renderBar();
-    for (const key of [...TAB_KEYS, QR_KEY]) {
+    for (const key of [...TAB_KEYS, DOOR_KEY]) {
       const label = getByTestId(`tab-${key}`).props.accessibilityLabel as unknown;
       expect(typeof label).toBe('string');
       expect(label).not.toBe('');
@@ -137,36 +188,33 @@ describe('the capsule', () => {
 
   it('selects exactly one item at a time, and never the centre action', () => {
     const { getByTestId } = renderBar(0);
-    const selected = [...TAB_KEYS, QR_KEY].filter(
+    const selected = [...TAB_KEYS, DOOR_KEY].filter(
       (key) => a11yState(getByTestId(`tab-${key}`)).selected,
     );
     expect(selected).toEqual(['home']);
   });
 
-  /**
-   * The centre action, which is the whole reason `intercept` exists on
-   * `TabItem`. It pushes a ROOT route the tab navigator cannot reach, and it
-   * must leave the shell exactly as it found it: same tab open, same tab
-   * selected, no `tabPress`, no stack popped.
-   */
-  describe('the QR centre action', () => {
-    it('pushes the scanner instead of switching tabs', () => {
+  // The door action leaves the selected tab and its stack intact.
+  describe('the door centre action', () => {
+    it('opens the sheet without navigating or opening the door', () => {
       const { getByTestId, navigate, dispatch, emit } = renderBar(0);
-      fireEvent.press(getByTestId(`tab-${QR_KEY}`));
-      expect(mockPush).toHaveBeenCalledWith(QR_ROUTE);
+      fireEvent.press(getByTestId(`tab-${DOOR_KEY}`));
+      expect(getByTestId('door-sheet')).toBeTruthy();
+      expect(mockPush).not.toHaveBeenCalled();
+      expect(mockOpen).not.toHaveBeenCalled();
       expect(navigate).not.toHaveBeenCalled();
       expect(dispatch).not.toHaveBeenCalled();
       // No `tabPress` either: emitting it would pop the focused tab's stack
-      // out from under the modal, so returning from the scanner would land
+      // out from under the modal, so returning from the sheet would land
       // somewhere the member never left.
       expect(emit).not.toHaveBeenCalled();
     });
 
     it('leaves the open tab selected underneath the modal', () => {
       const { getByTestId } = renderBar(3);
-      fireEvent.press(getByTestId(`tab-${QR_KEY}`));
+      fireEvent.press(getByTestId(`tab-${DOOR_KEY}`));
       expect(a11yState(getByTestId('tab-profile')).selected).toBe(true);
-      expect(a11yState(getByTestId(`tab-${QR_KEY}`)).selected).toBe(false);
+      expect(a11yState(getByTestId(`tab-${DOOR_KEY}`)).selected).toBe(false);
     });
   });
 
