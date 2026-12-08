@@ -108,7 +108,7 @@ export const BRAND_SKINS: Readonly<Record<string, BrandSkin>> = {
     },
   },
   platformfit: {
-    name: 'Platform',
+    name: 'Platform Fit',
     light: {
       '--color-background-body': '#F6F6F7',
       '--color-background-surface': '#FFFFFF',

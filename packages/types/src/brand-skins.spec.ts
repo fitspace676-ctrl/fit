@@ -23,7 +23,7 @@ describe('brand skins', () => {
 
   it('maps Platform to a complete monochrome palette in both modes', () => {
     const skin = getBrandSkin('platformfit')!;
-    expect(skin.name).toBe('Platform');
+    expect(skin.name).toBe('Platform Fit');
     for (const mode of ['light', 'dark'] as const) {
       expect(Object.keys(skin[mode]).sort()).toEqual(Object.keys(BRAND_SKINS.synergy![mode]).sort());
     }
