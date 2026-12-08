@@ -25,7 +25,9 @@ describe('brand skins', () => {
     const skin = getBrandSkin('platformfit')!;
     expect(skin.name).toBe('Platform Fit');
     for (const mode of ['light', 'dark'] as const) {
-      expect(Object.keys(skin[mode]).sort()).toEqual(Object.keys(BRAND_SKINS.synergy![mode]).sort());
+      expect(Object.keys(skin[mode]).sort()).toEqual(
+        Object.keys(BRAND_SKINS.synergy![mode]).sort(),
+      );
     }
     expect(skin.light).toMatchObject({
       '--color-background-body': '#F6F6F7',
@@ -52,10 +54,13 @@ describe('brand skins', () => {
 
   it('keeps Platform text and paired fills at a minimum 4.5:1 contrast', () => {
     const luminance = (hex: string) => {
-      const channels = hex.slice(1).match(/.{2}/g)!.map((channel) => {
-        const value = parseInt(channel, 16) / 255;
-        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-      });
+      const channels = hex
+        .slice(1)
+        .match(/.{2}/g)!
+        .map((channel) => {
+          const value = parseInt(channel, 16) / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
       return channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722;
     };
     const skin = getBrandSkin('platformfit')!;
