@@ -43,8 +43,11 @@ const METHOD_SELECT = {
 
 type MethodRow = Prisma.GymPaymentMethodGetPayload<{ select: typeof METHOD_SELECT }>;
 
+/** A transaction on the tenant-scoped client — the same alias the integrations use. */
+type TenantTx = Parameters<Parameters<TenantPrismaService['client']['$transaction']>[0]>[0];
+
 /** The slice of a Prisma client (scoped or transactional) these helpers query. */
-type MethodDb = Pick<Prisma.TransactionClient, 'gymPaymentMethod'>;
+type MethodDb = Pick<TenantTx, 'gymPaymentMethod'>;
 
 /** A stored method → the wire shape. */
 function toDto(row: MethodRow): GymPaymentMethod {
@@ -181,7 +184,7 @@ export class PaymentMethodsService {
 
   /** The gym's legacy toggles + language, from its settings. */
   private async gymPolicy(
-    db: Pick<Prisma.TransactionClient, 'gym'>,
+    db: Pick<TenantTx, 'gym'>,
     gymId: string,
   ): Promise<{ payments: GymPaymentMethods; locale: BuiltinPaymentMethodLocale; raw: unknown }> {
     const gym = await db.gym.findFirst({ where: { id: gymId }, select: { settings: true } });
@@ -322,7 +325,7 @@ export class PaymentMethodsService {
    * re-sync the legacy toggles, and return the fresh full list.
    */
   private async write(
-    change: (tx: Prisma.TransactionClient, gymId: string, rows: MethodRow[]) => Promise<void>,
+    change: (tx: TenantTx, gymId: string, rows: MethodRow[]) => Promise<void>,
   ): Promise<GymPaymentMethodList> {
     const gymId = this.gymId();
     try {
@@ -372,7 +375,7 @@ export class PaymentMethodsService {
 
   /** Rewrite `settings.payments` from the stored list, leaving every other setting alone. */
   private async syncToggles(
-    tx: Prisma.TransactionClient,
+    tx: TenantTx,
     gymId: string,
     rows: MethodRow[],
   ): Promise<void> {
