@@ -62,6 +62,23 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   SUSPENDED: 'pending',
 };
 
+/**
+ * The header's main badge is the member's STANDING, the same pill and the same
+ * rule as the roster (`member.kind`, from `resolveMemberKind`): a member is
+ * active only while a membership is in force today.
+ *
+ * It used to print `member.status`, the ACCOUNT state, labelled "Active". That
+ * state only says the login is not suspended, so a person whose membership ended
+ * read "Active" here and "Inactive" on the roster. The account state is now a
+ * second badge, shown only when it is not the ordinary one (invited / suspended).
+ */
+const KIND_TONES: Record<MemberDetail['kind'], BadgeTone> = {
+  MEMBER: 'positive',
+  FROZEN: 'neutral',
+  GUEST: 'neutral',
+  INACTIVE: 'pending',
+};
+
 const styles = stylex.create({
   page: {
     display: 'flex',
@@ -349,6 +366,10 @@ function nextBillingKpi(member: MemberDetail, t: T, locale: string, timeZone: st
       return t('detail.nextBillingOverdue');
     case 'due':
       return formatDate(member.nextBillingAt, locale, timeZone);
+    case 'ended':
+      return t('detail.nextBillingEnded', {
+        date: formatDate(member.nextBillingAt, locale, timeZone),
+      });
     case 'none':
     default:
       return '-';
@@ -467,6 +488,8 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
 
   const statusTone: BadgeTone = STATUS_TONES[member.status] ?? 'neutral';
   const statusLabel = member.status in STATUS_TONES ? t(`status.${member.status}`) : member.status;
+  // A membership whose period is over is the plan they HAD; it gets no chip.
+  const planInForce = member.currentPlan !== null && !member.currentPlan.periodEnded;
 
   // Trashed (soft-deleted) member: days remaining until the purge cron permanently
   // deletes it, from `deletedAt + retention − now`, floored at 0 (an overdue row
@@ -596,8 +619,9 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
           <div {...stylex.props(styles.identityCol)}>
             <div {...stylex.props(styles.titleRow)}>
               <h1 {...stylex.props(styles.name)}>{member.name}</h1>
-              <Badge tone={statusTone} label={statusLabel} />
-              {member.plan ? <Badge tone="accent" label={member.plan.name} /> : null}
+              <Badge tone={KIND_TONES[member.kind]} label={t(`kind.${member.kind}`)} />
+              {member.status !== 'ACTIVE' ? <Badge tone={statusTone} label={statusLabel} /> : null}
+              {planInForce && member.plan ? <Badge tone="accent" label={member.plan.name} /> : null}
             </div>
             <div {...stylex.props(styles.metaRow)}>
               <span {...stylex.props(styles.metaMono)}>ID {member.id.slice(0, 8)}</span>

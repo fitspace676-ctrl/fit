@@ -2,6 +2,7 @@
 
 import { useTransition } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import * as stylex from '@stylexjs/stylex';
 
 const styles = stylex.create({
@@ -71,6 +72,7 @@ export function OrdersFilters({
   from: string;
   to: string;
 }) {
+  const t = useTranslations('admin.posOrders');
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -89,7 +91,7 @@ export function OrdersFilters({
     <div {...stylex.props(styles.bar)}>
       <div {...stylex.props(styles.field)}>
         <label htmlFor="orders-channel" {...stylex.props(styles.label)}>
-          Channel
+          {t('filters.channel')}
         </label>
         <select
           id="orders-channel"
@@ -97,15 +99,15 @@ export function OrdersFilters({
           onChange={(e) => commit('channel', e.target.value)}
           {...stylex.props(styles.control)}
         >
-          <option value="POS">Till (POS)</option>
-          <option value="ONLINE">Online shop</option>
-          <option value="ALL">Both</option>
+          <option value="POS">{t('filters.channelOptions.pos')}</option>
+          <option value="ONLINE">{t('filters.channelOptions.online')}</option>
+          <option value="ALL">{t('filters.channelOptions.all')}</option>
         </select>
       </div>
 
       <div {...stylex.props(styles.field)}>
         <label htmlFor="orders-status" {...stylex.props(styles.label)}>
-          Status
+          {t('filters.status')}
         </label>
         <select
           id="orders-status"
@@ -113,17 +115,17 @@ export function OrdersFilters({
           onChange={(e) => commit('status', e.target.value)}
           {...stylex.props(styles.control)}
         >
-          <option value="">Any</option>
-          <option value="PAID">Paid</option>
-          <option value="PENDING">Pending</option>
-          <option value="REFUNDED">Refunded</option>
-          <option value="CANCELLED">Cancelled</option>
+          <option value="">{t('filters.statusAny')}</option>
+          <option value="PAID">{t('statuses.PAID')}</option>
+          <option value="PENDING">{t('statuses.PENDING')}</option>
+          <option value="REFUNDED">{t('statuses.REFUNDED')}</option>
+          <option value="CANCELLED">{t('statuses.CANCELLED')}</option>
         </select>
       </div>
 
       <div {...stylex.props(styles.field)}>
         <label htmlFor="orders-from" {...stylex.props(styles.label)}>
-          From
+          {t('filters.from')}
         </label>
         <input
           id="orders-from"
@@ -136,7 +138,7 @@ export function OrdersFilters({
 
       <div {...stylex.props(styles.field)}>
         <label htmlFor="orders-to" {...stylex.props(styles.label)}>
-          To
+          {t('filters.to')}
         </label>
         <input
           id="orders-to"
@@ -152,7 +154,7 @@ export function OrdersFilters({
         onClick={() => startTransition(() => router.replace(pathname))}
         {...stylex.props(styles.reset)}
       >
-        Reset
+        {t('filters.reset')}
       </button>
     </div>
   );

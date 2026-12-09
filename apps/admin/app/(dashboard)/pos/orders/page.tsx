@@ -8,9 +8,12 @@ import {
   listOrdersQuerySchema,
   roleHasPermission,
   type AdminOrderRow,
+  type AdminOrderStatus,
   type ListOrdersResponse,
   type OrderChannel,
+  type PaymentMethod,
 } from '@fit/types';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { getServerSession } from '@/lib/session';
 import { getActiveLocationId } from '@/lib/active-location-server';
 import { ApiError, fetchOrders } from '@/lib/api';
@@ -18,13 +21,15 @@ import { Badge, Card, type BadgeTone } from '@fit/ui-kit';
 import { Icon } from '@/components/ui';
 import { formatPrice } from '../../shop/format-price';
 import { OrdersFilters } from './orders-filters';
-import { createDateTimeFormat, defaultLocale } from '@fit/i18n';
+import { createDateTimeFormat } from '@fit/i18n';
 
-export const metadata: Metadata = {
-  title: 'Sales log',
-  description:
-    'Every sale the till and the online shop have recorded: what was sold, how it was paid for, what was refunded, and when.',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('admin.posOrders.meta');
+  return {
+    title: t('title'),
+    description: t('description'),
+  };
+}
 
 // The log reflects live takings and the staff session, so it is never cached.
 export const dynamic = 'force-dynamic';
@@ -33,19 +38,37 @@ export const dynamic = 'force-dynamic';
 const PAGE_SIZE = 25;
 
 /** The badge each order status wears. */
-const STATUS_TONES: Record<string, BadgeTone> = {
+const STATUS_TONES: Record<AdminOrderStatus, BadgeTone> = {
   PAID: 'positive',
   PENDING: 'pending',
   REFUNDED: 'danger',
   CANCELLED: 'neutral',
 };
 
+const STATUS_LABEL_KEYS: Record<
+  AdminOrderStatus,
+  'statuses.PAID' | 'statuses.PENDING' | 'statuses.REFUNDED' | 'statuses.CANCELLED'
+> = {
+  PAID: 'statuses.PAID',
+  PENDING: 'statuses.PENDING',
+  REFUNDED: 'statuses.REFUNDED',
+  CANCELLED: 'statuses.CANCELLED',
+};
+
+const CHANNEL_LABEL_KEYS: Record<OrderChannel, 'channels.POS' | 'channels.ONLINE'> = {
+  POS: 'channels.POS',
+  ONLINE: 'channels.ONLINE',
+};
+
 /** How each settlement method reads in the table. */
-const METHOD_LABELS: Record<string, string> = {
-  cash: 'Cash',
-  card: 'Card',
-  bank_transfer: 'Transfer',
-  member_account: 'Account',
+const METHOD_LABEL_KEYS: Record<
+  PaymentMethod,
+  'methods.cash' | 'methods.card' | 'methods.bank_transfer' | 'methods.member_account'
+> = {
+  cash: 'methods.cash',
+  card: 'methods.card',
+  bank_transfer: 'methods.bank_transfer',
+  member_account: 'methods.member_account',
 };
 
 const styles = stylex.create({
@@ -211,8 +234,13 @@ export default async function OrdersLogPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const timeZone = await getGymTimeZone();
-  const raw = await searchParams;
+  const [timeZone, raw, session, locale, t] = await Promise.all([
+    getGymTimeZone(),
+    searchParams,
+    getServerSession(),
+    getLocale(),
+    getTranslations('admin.posOrders'),
+  ]);
   /** One search param as a non-empty string, or `undefined` — repeated params are ignored. */
   const str = (key: string): string | undefined => {
     const value = raw[key];
@@ -234,14 +262,13 @@ export default async function OrdersLogPage({
   });
   const query = parsed.success ? parsed.data : listOrdersQuerySchema.parse({ limit: PAGE_SIZE });
 
-  const session = await getServerSession();
   const canRead = session !== null && roleHasPermission(session.role, Permission.TransactionRead);
   if (!canRead) {
     return (
       <div {...stylex.props(styles.page)}>
         <Card role="alert" padding="none" xstyle={styles.errorCard}>
           <Icon name="info" {...stylex.props(styles.errorIcon)} />
-          <span>You do not have permission to view the sales log.</span>
+          <span>{t('forbidden')}</span>
         </Card>
       </div>
     );
@@ -274,8 +301,8 @@ export default async function OrdersLogPage({
   } catch (error) {
     const message =
       error instanceof ApiError
-        ? `Could not load the sales log (${error.status}): ${error.message}`
-        : 'Could not reach the FormaCore API. Check NEXT_PUBLIC_API_URL and that the API is running.';
+        ? t('loadError', { status: error.status, message: error.message })
+        : t('apiUnreachable');
     return (
       <div {...stylex.props(styles.page)}>
         <Card role="alert" padding="none" xstyle={styles.errorCard}>
@@ -307,33 +334,33 @@ export default async function OrdersLogPage({
     <div {...stylex.props(styles.page)}>
       <header {...stylex.props(styles.header)}>
         <div {...stylex.props(styles.headTitles)}>
-          <h1 {...stylex.props(styles.title)}>Sales log</h1>
-          <p {...stylex.props(styles.subtitle)}>
-            Every sale the till and the shop have recorded: what was in it, how it settled, and
-            anything refunded since. Open a sale for its full line-by-line history.
-          </p>
+          <h1 {...stylex.props(styles.title)}>{t('title')}</h1>
+          <p {...stylex.props(styles.subtitle)}>{t('subtitle')}</p>
         </div>
         <div {...stylex.props(styles.headActions)}>
           <Link href="/pos" {...stylex.props(styles.outlineLink)}>
             <Icon name="card" sw={2} {...stylex.props(styles.linkIcon)} />
-            Back to till
+            {t('backToTill')}
           </Link>
         </div>
       </header>
 
       <div {...stylex.props(styles.tiles)}>
         <Tile
-          label="Sales on this page"
+          label={t('tiles.salesOnPage')}
           value={String(data.length)}
-          hint={`of ${total} matching`}
+          hint={t('tiles.ofMatching', { total })}
         />
-        <Tile label="Rung up" value={formatPrice(grossOnPage, currency)} />
+        <Tile label={t('tiles.rungUp')} value={formatPrice(grossOnPage, currency, locale)} />
         <Tile
-          label="Refunded"
-          value={formatPrice(refundedOnPage, currency)}
-          hint={refundedOnPage > 0 ? 'across this page' : undefined}
+          label={t('tiles.refunded')}
+          value={formatPrice(refundedOnPage, currency, locale)}
+          hint={refundedOnPage > 0 ? t('tiles.acrossThisPage') : undefined}
         />
-        <Tile label="Net" value={formatPrice(grossOnPage - refundedOnPage, currency)} />
+        <Tile
+          label={t('tiles.net')}
+          value={formatPrice(grossOnPage - refundedOnPage, currency, locale)}
+        />
       </div>
 
       <OrdersFilters
@@ -345,22 +372,20 @@ export default async function OrdersLogPage({
 
       <Card padding="none" xstyle={styles.card}>
         {data.length === 0 ? (
-          <p {...stylex.props(styles.empty)}>
-            No sales match these filters. Widen the dates, or switch the channel.
-          </p>
+          <p {...stylex.props(styles.empty)}>{t('empty')}</p>
         ) : (
           <table {...stylex.props(styles.table)}>
             <thead>
               <tr>
-                <th {...stylex.props(styles.th)}>When</th>
-                <th {...stylex.props(styles.th)}>Channel</th>
-                {showBranch ? <th {...stylex.props(styles.th)}>Branch</th> : null}
-                <th {...stylex.props(styles.th)}>Customer</th>
-                <th {...stylex.props(styles.th, styles.num)}>Items</th>
-                <th {...stylex.props(styles.th)}>Paid by</th>
-                <th {...stylex.props(styles.th, styles.num)}>Total</th>
-                <th {...stylex.props(styles.th, styles.num)}>Refunded</th>
-                <th {...stylex.props(styles.th)}>Status</th>
+                <th {...stylex.props(styles.th)}>{t('table.when')}</th>
+                <th {...stylex.props(styles.th)}>{t('table.channel')}</th>
+                {showBranch ? <th {...stylex.props(styles.th)}>{t('table.branch')}</th> : null}
+                <th {...stylex.props(styles.th)}>{t('table.customer')}</th>
+                <th {...stylex.props(styles.th, styles.num)}>{t('table.items')}</th>
+                <th {...stylex.props(styles.th)}>{t('table.paidBy')}</th>
+                <th {...stylex.props(styles.th, styles.num)}>{t('table.total')}</th>
+                <th {...stylex.props(styles.th, styles.num)}>{t('table.refunded')}</th>
+                <th {...stylex.props(styles.th)}>{t('table.status')}</th>
               </tr>
             </thead>
             <tbody>
@@ -370,6 +395,8 @@ export default async function OrdersLogPage({
                   order={order}
                   showBranch={showBranch}
                   timeZone={timeZone}
+                  locale={locale}
+                  t={t}
                 />
               ))}
             </tbody>
@@ -378,21 +405,19 @@ export default async function OrdersLogPage({
       </Card>
 
       <div {...stylex.props(styles.pager)}>
-        <span>
-          Page {page} of {lastPage} · {total} sales
-        </span>
+        <span>{t('pager.summary', { page, lastPage, total })}</span>
         <div {...stylex.props(styles.pagerLinks)}>
           <Link
             href={withParam('page', String(Math.max(1, page - 1)))}
             {...stylex.props(styles.pagerLink, page <= 1 && styles.pagerLinkOff)}
           >
-            Previous
+            {t('pager.previous')}
           </Link>
           <Link
             href={withParam('page', String(Math.min(lastPage, page + 1)))}
             {...stylex.props(styles.pagerLink, page >= lastPage && styles.pagerLinkOff)}
           >
-            Next
+            {t('pager.next')}
           </Link>
         </div>
       </div>
@@ -410,20 +435,26 @@ function Tile({ label, value, hint }: { label: string; value: string; hint?: str
   );
 }
 
+type PosOrdersTranslator = Awaited<ReturnType<typeof getTranslations<'admin.posOrders'>>>;
+
 function OrderRow({
   order,
   showBranch,
   timeZone,
+  locale,
+  t,
 }: {
   order: AdminOrderRow;
   showBranch: boolean;
   timeZone: string;
+  locale: string;
+  t: PosOrdersTranslator;
 }) {
   const when = new Date(order.createdAt);
   return (
     <tr>
       <td {...stylex.props(styles.td, styles.muted)}>
-        {createDateTimeFormat(defaultLocale, {
+        {createDateTimeFormat(locale, {
           timeZone,
           day: '2-digit',
           month: '2-digit',
@@ -433,7 +464,10 @@ function OrderRow({
         }).format(when)}
       </td>
       <td {...stylex.props(styles.td)}>
-        <Badge tone={order.channel === 'POS' ? 'accent' : 'neutral'} label={order.channel} />
+        <Badge
+          tone={order.channel === 'POS' ? 'accent' : 'neutral'}
+          label={t(CHANNEL_LABEL_KEYS[order.channel])}
+        />
       </td>
       {/* An unattributed sale gets the same dash the other optional columns use,
           so the cell reads as "no branch" rather than as a row that failed to load. */}
@@ -442,19 +476,26 @@ function OrderRow({
       ) : null}
       <td {...stylex.props(styles.td)}>
         <Link href={`/pos/orders/${order.id}`} {...stylex.props(styles.orderLink)}>
-          {order.customerName ?? (order.memberId ? 'Member' : 'Walk-in')}
+          {order.customerName ?? (order.memberId ? t('customer.member') : t('customer.walkIn'))}
         </Link>
       </td>
       <td {...stylex.props(styles.td, styles.num)}>{order.itemCount}</td>
       <td {...stylex.props(styles.td, styles.muted)}>
-        {order.paymentMethod ? (METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod) : '-'}
+        {order.paymentMethod ? t(METHOD_LABEL_KEYS[order.paymentMethod]) : '-'}
       </td>
-      <td {...stylex.props(styles.td, styles.num)}>{formatPrice(order.total, order.currency)}</td>
+      <td {...stylex.props(styles.td, styles.num)}>
+        {formatPrice(order.total, order.currency, locale)}
+      </td>
       <td {...stylex.props(styles.td, styles.refunded)}>
-        {order.refundedAmount > 0 ? `−${formatPrice(order.refundedAmount, order.currency)}` : '-'}
+        {order.refundedAmount > 0
+          ? `−${formatPrice(order.refundedAmount, order.currency, locale)}`
+          : '-'}
       </td>
       <td {...stylex.props(styles.td)}>
-        <Badge tone={STATUS_TONES[order.status] ?? 'neutral'} label={order.status} />
+        <Badge
+          tone={STATUS_TONES[order.status] ?? 'neutral'}
+          label={t(STATUS_LABEL_KEYS[order.status])}
+        />
       </td>
     </tr>
   );

@@ -1136,16 +1136,20 @@ export class MembersService {
    * it falls back to `joinedAt` — a stable, meaningful order the roster still
    * surfaces `lastVisitAt` for per-row.
    */
-  private buildOrderBy(query: ListMembersQuery): Prisma.GymMemberOrderByWithRelationInput {
+  private buildOrderBy(query: ListMembersQuery): Prisma.GymMemberOrderByWithRelationInput[] {
+    // `id` breaks ties so paging is stable: an import stamps many members with
+    // the same registration day, and an unbroken tie lets a row repeat or vanish
+    // between pages.
+    const tieBreak = { id: query.dir };
     switch (query.sort) {
       case 'name':
-        return { user: { name: query.dir } };
+        return [{ user: { name: query.dir } }, tieBreak];
       case 'status':
-        return { status: query.dir };
+        return [{ status: query.dir }, tieBreak];
       case 'joinedAt':
       case 'lastVisitAt':
       default:
-        return { joinedAt: query.dir };
+        return [{ joinedAt: query.dir }, tieBreak];
     }
   }
 
@@ -1263,6 +1267,10 @@ export class MembersService {
     if (sub.status === SubscriptionStatus.PAST_DUE) {
       return 'overdue';
     }
+    // Over and not renewed: the plan this person HAD, not one they hold.
+    if (periodEnded(sub, new Date())) {
+      return 'ended';
+    }
     if (sub.intervalCount === 1 && sub.interval === 'YEAR') return 'annual';
     if (sub.intervalCount === 1 && sub.interval === 'MONTH') return 'monthly';
     return `${sub.intervalCount} ${sub.interval.toLowerCase()}`;
@@ -1285,6 +1293,11 @@ export class MembersService {
     }
     if (sub.status === SubscriptionStatus.PAST_DUE) {
       return { nextBillingAt: sub.currentPeriodEnd.toISOString(), billingState: 'overdue' };
+    }
+    // A period that is over is not a bill to come: say when it ended instead of
+    // offering a date in the past as the next charge.
+    if (periodEnded(sub, new Date())) {
+      return { nextBillingAt: sub.currentPeriodEnd.toISOString(), billingState: 'ended' };
     }
     return { nextBillingAt: sub.currentPeriodEnd.toISOString(), billingState: 'due' };
   }
@@ -1446,6 +1459,8 @@ export class MembersService {
       status: s.status,
       startedAt: s.currentPeriodStart.toISOString(),
       renewsAt: s.currentPeriodEnd.toISOString(),
+      // Only a live status can be stale; CANCELED / EXPIRED already say "over".
+      periodEnded: isLiveStatus(s.status) && periodEnded(s, new Date()),
     }));
     const wireBookings = bookings.map((b) => ({
       id: b.id,
@@ -1545,6 +1560,7 @@ export class MembersService {
       currentPeriodStart: sub.currentPeriodStart.toISOString(),
       currentPeriodEnd: sub.currentPeriodEnd.toISOString(),
       daysRemaining,
+      periodEnded: periodEnded(sub, new Date()),
       color: sub.planId ? this.planColor(sub.planId) : (PLAN_COLORS[0] ?? null),
       frozenUntil: sub.frozenUntil ? sub.frozenUntil.toISOString() : null,
       freezeDaysPerPeriod: sub.plan?.freezeDaysPerPeriod ?? DEFAULT_FREEZE_DAYS_PER_PERIOD,
@@ -1637,6 +1653,30 @@ export class MembersService {
 
 /** Whether a loaded subscription is a membership in force at `now` — the row-side
  * twin of `liveSubscriptionWhere`. */
+/**
+ * A TRIAL / ACTIVE / PAST_DUE subscription whose period is behind us: not in force
+ * ({@link isInForce}), yet still carrying a live status because nothing moved it on.
+ * The renewal job only advances or expires a period when billing is enabled for
+ * the gym, and even then a past-due one walks the dunning ladder for days first,
+ * so this state is normal and every read must treat it as over. A frozen plan is
+ * paused, not over, and is never "ended".
+ */
+function periodEnded(
+  sub: { status: SubscriptionStatus; currentPeriodStart: Date; currentPeriodEnd: Date },
+  now: Date,
+): boolean {
+  return sub.status !== SubscriptionStatus.FROZEN && sub.currentPeriodEnd < now;
+}
+
+/** A status that claims the membership is running: TRIAL, ACTIVE or PAST_DUE. */
+function isLiveStatus(status: SubscriptionStatus): boolean {
+  return (
+    status === SubscriptionStatus.TRIAL ||
+    status === SubscriptionStatus.ACTIVE ||
+    status === SubscriptionStatus.PAST_DUE
+  );
+}
+
 function isInForce(
   sub: { status: SubscriptionStatus; currentPeriodStart: Date; currentPeriodEnd: Date },
   now: Date,
