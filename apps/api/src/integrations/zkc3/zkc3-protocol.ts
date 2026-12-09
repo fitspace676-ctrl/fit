@@ -1,7 +1,7 @@
 import { ZkDeviceError } from '../zkdevice/zkdevice-errors';
 import { decodeTime, encodeTime } from '../zkdevice/zkdevice-protocol';
 import { ZkC3Error } from './zkc3-errors';
-import type { ZkC3Field, ZkC3Row, ZkC3Table, ZkC3Value, ZkWallTime } from './zkc3-types';
+import type { ZkC3Field, ZkC3Row, ZkC3Table, ZkC3Transaction, ZkC3Value, ZkWallTime } from './zkc3-types';
 
 /**
  * Pure codec for the ZKTeco C3 / inBio panel protocol (the wire protocol behind
@@ -326,4 +326,31 @@ export function wallToC3Time(local: string): number {
   } catch {
     throw new ZkC3Error('invalid_argument');
   }
+}
+
+/** Binary GETRTLOG: 16-byte numeric PIN or 36-byte text PIN records.
+ * Ambiguous lengths are refused rather than silently assigning an event to a
+ * wrong PIN. The importer will recover from the durable transaction table.
+ * Layout: https://github.com/Avataar120/pyzkaccess/blob/main/src/pyzkaccess_native/events.py
+ */
+export function decodeRtLog(data: Buffer, timeZone: string): ZkC3Transaction[] {
+  if (!data.length) return [];
+  const sizes = [16, 36].filter((size) => data.length % size === 0);
+  if (sizes.length !== 1) throw new ZkC3Error('protocol');
+  const size = sizes[0]!;
+  const out: ZkC3Transaction[] = [];
+  for (let offset = 0; offset < data.length; offset += size) {
+    const row = data.subarray(offset, offset + size);
+    const tail = size - 8;
+    if (row[tail + 2] === 255) continue; // door/alarm status, not a transaction
+    const textPin = size === 36 ? row.subarray(4, tail).toString('ascii').replace(/\0+$/, '') : '';
+    if (size === 36 && !/^\d+$/.test(textPin)) throw new ZkC3Error('protocol');
+    const pin = size === 16 ? row.readUInt32LE(4) : Number(textPin);
+    if (!Number.isSafeInteger(pin) || pin > 0xffffffff) throw new ZkC3Error('protocol');
+    const timeSecond = row.readUInt32LE(tail + 4);
+    out.push({ cardNumber: row.readUInt32LE(0), pin, verified: row[tail]!,
+      doorId: row[tail + 1]!, eventType: row[tail + 2]!, inOutState: row[tail + 3]!,
+      timeSecond, time: c3TimeToWall(timeSecond, timeZone) });
+  }
+  return out;
 }
