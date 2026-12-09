@@ -422,6 +422,12 @@ export class ZkC3Session {
   }
 }
 
+/** Per-call overrides: reading a large table takes the panel far longer than one command. */
+export interface SessionLimits {
+  timeoutMs?: number;
+  sessionTimeoutMs?: number;
+}
+
 export class ZkC3Client {
   // Shared by clients in this process. Separate processes / other vendor clients
   // are not coordinated; their sessions can still make the panel report busy.
@@ -435,11 +441,15 @@ export class ZkC3Client {
   }
 
   /** Only read-only event imports may be interrupted by a door request. */
-  async withImportSession<T>(c: ZkC3Connection, fn: (s: ZkC3Session) => Promise<T>): Promise<T> {
+  async withImportSession<T>(
+    c: ZkC3Connection,
+    fn: (s: ZkC3Session) => Promise<T>,
+    limits?: SessionLimits,
+  ): Promise<T> {
     const key = this.hostKey(c);
     if (ZkC3Client.doors.has(key) || ZkC3Client.imports.has(key)) throw new ZkC3Error('busy');
     const abort = new AbortController();
-    const done = this.withSession(c, fn, abort.signal);
+    const done = this.withSession(c, fn, abort.signal, limits);
     ZkC3Client.imports.set(key, { abort, done });
     try {
       return await done;
@@ -462,7 +472,10 @@ export class ZkC3Client {
     connection: ZkC3Connection,
     fn: (session: ZkC3Session) => Promise<T>,
     signal?: AbortSignal,
+    limits?: SessionLimits,
   ): Promise<T> {
+    const timeoutMs = limits?.timeoutMs ?? this.timeoutMs;
+    const sessionTimeoutMs = limits?.sessionTimeoutMs ?? this.sessionTimeoutMs;
     let wire: Wire | undefined;
     let session: ZkC3Session | undefined;
     let expired = false;
@@ -477,7 +490,7 @@ export class ZkC3Client {
     const abort = () => stop('aborted');
     const limit = new Promise<never>((_resolve, reject) => {
       rejectDeadline = reject;
-      deadline = setTimeout(() => stop('timeout'), this.sessionTimeoutMs);
+      deadline = setTimeout(() => stop('timeout'), sessionTimeoutMs);
     });
     // The deadline may win the race after work() settled; never leave it unhandled.
     limit.catch(() => undefined);
@@ -513,7 +526,7 @@ export class ZkC3Client {
         family: addresses[0]!.family,
         port,
       });
-      wire = new Wire(socket, this.timeoutMs);
+      wire = new Wire(socket, timeoutMs);
       session = new ZkC3Session(wire);
       await session.connect(password);
       return fn(session);

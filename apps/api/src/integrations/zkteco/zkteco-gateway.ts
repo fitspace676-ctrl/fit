@@ -104,7 +104,13 @@ const DISCOVERY_MAX_PAGES = 10;
 /** A standalone device session is capped at 60s by the client; keep batches well under. */
 export const DEVICE_BATCH_SIZE = 40;
 /** Periodic durable catch-up repairs dropped/overflowed real-time queues. */
-export const C3_FULL_READ_MS = 5 * 60_000;
+export const C3_FULL_READ_MS = 15 * 60_000;
+/**
+ * Measured on a C3-200 holding 46,000 passages: the panel takes about 30 s to
+ * hand over its transaction table and stays silent meanwhile, so the durable
+ * read gets its own limits; the ordinary 5 s command timeout always cut it off.
+ */
+export const C3_FULL_READ_LIMITS = { timeoutMs: 90_000, sessionTimeoutMs: 180_000 };
 /** C3 event types that mean the door was opened for a verified person. */
 const C3_GRANTED_EVENTS = new Set([0, 1, 2, 3, 14, 15, 16, 17, 18, 19, 203]);
 /** C3 in/out states that mean an exit reader (firmware sources disagree: 1 or 3). */
@@ -502,6 +508,13 @@ export class ZktecoGateway {
     }
   }
 
+  /**
+   * Each GETRTLOG answers with exactly one record, oldest first, and a status
+   * record when nothing is queued (measured). One read per session is the
+   * rhythm the panel tolerated; several reads in a row were followed by it
+   * going quiet, so a queue longer than the polls keep up with is left to the
+   * durable read.
+   */
   /** GETRTLOG for normal polls; the durable table repairs queue loss periodically.
    * readAt remains the last FULL read's start, never a real-time watermark.
    * This ensures later RT events cannot advance past a missed older event.
@@ -530,41 +543,45 @@ export class ZktecoGateway {
       timeZone,
     );
     try {
-      const batch = await this.c3.withImportSession(target.c3, async (session) => {
-        const rows = full || !stored ? await session.countTransactions() : stored.rows;
-        const sn = (await session.serialNumber()) ?? target.c3.host;
-        const records = full
-          ? await session.listTransactions(timeZone, windowStart)
-          : await drainC3RtLog(session, timeZone);
-        const nowLocal = localWallTime(now, timeZone);
-        const events: TurnstileEvent[] = [];
-        let skipped = 0;
-        let newest = stored?.newest ?? null;
-        for (const record of records) {
-          const local = record.time.local;
-          if (local < windowStart || local > nowLocal) continue;
-          if (!newest || local > newest) newest = local;
-          if (
-            !record.pin ||
-            !C3_GRANTED_EVENTS.has(record.eventType) ||
-            C3_EXIT_STATES.has(record.inOutState)
-          ) {
-            skipped += 1;
-            continue;
+      const batch = await this.c3.withImportSession(
+        target.c3,
+        async (session) => {
+          const rows = full || !stored ? await session.countTransactions() : stored.rows;
+          const sn = (await session.serialNumber()) ?? target.c3.host;
+          const records = full
+            ? await session.listTransactions(timeZone, windowStart)
+            : await session.readRtLog(timeZone);
+          const nowLocal = localWallTime(now, timeZone);
+          const events: TurnstileEvent[] = [];
+          let skipped = 0;
+          let newest = stored?.newest ?? null;
+          for (const record of records) {
+            const local = record.time.local;
+            if (local < windowStart || local > nowLocal) continue;
+            if (!newest || local > newest) newest = local;
+            if (
+              !record.pin ||
+              !C3_GRANTED_EVENTS.has(record.eventType) ||
+              C3_EXIT_STATES.has(record.inOutState)
+            ) {
+              skipped += 1;
+              continue;
+            }
+            events.push({
+              key: `c3:${sn}:${record.timeSecond}:${record.pin}:${record.doorId}`,
+              pin: String(record.pin),
+              at: wallTimeToInstant(local, timeZone),
+              deviceSn: sn,
+            });
           }
-          events.push({
-            key: `c3:${sn}:${record.timeSecond}:${record.pin}:${record.doorId}`,
-            pin: String(record.pin),
-            at: wallTimeToInstant(local, timeZone),
-            deviceSn: sn,
-          });
-        }
-        return {
-          events,
-          skipped,
-          cursor: `c3:${rows}:${newest ?? sinceLocal}:${full || !stored ? now.getTime() : stored.readAt}:${randomUUID()}`,
-        };
-      });
+          return {
+            events,
+            skipped,
+            cursor: `c3:${rows}:${newest ?? sinceLocal}:${full || !stored ? now.getTime() : stored.readAt}:${randomUUID()}`,
+          };
+        },
+        full ? C3_FULL_READ_LIMITS : undefined,
+      );
       this.c3ReturnedCursors.set(key, batch.cursor);
       return batch;
     } catch (error) {
@@ -772,24 +789,6 @@ async function applyOnC3(
       return { pin: push.pin, ok: false, error: error.reason };
     throw error;
   }
-}
-
-/** One real-time read hands back a single record; a status record means the queue is empty. */
-export const C3_RT_DRAIN_MAX = 200;
-/**
- * Measured on a C3-200 (AC 18.1.1.0001): each GETRTLOG answers with exactly one
- * 16-byte record, oldest first, and a door-status record once nothing is
- * queued. So the queue is read until it runs dry (bounded; the durable table
- * read repairs whatever a very long queue leaves behind).
- */
-async function drainC3RtLog(session: ZkC3Session, timeZone: string) {
-  const out = [];
-  for (let i = 0; i < C3_RT_DRAIN_MAX; i += 1) {
-    const records = await session.readRtLog(timeZone);
-    if (!records.length) break;
-    out.push(...records);
-  }
-  return out;
 }
 
 function parseC3Cursor(

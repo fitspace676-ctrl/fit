@@ -237,30 +237,6 @@ describe('ZktecoGateway with a C3 controller', () => {
     expect(ctx.session.listTransactions).toHaveBeenCalled();
     expect(ctx.session.readRtLog).not.toHaveBeenCalled();
   });
-  it('drains the real-time queue, one record per read, until it runs dry', async () => {
-    const first = await ctx.gateway.readEvents(c3Target, null, now);
-    const pass = (pin: number, second: number, local: string) => ({
-      cardNumber: 100 + pin,
-      pin,
-      verified: 4,
-      doorId: 1,
-      eventType: 0,
-      inOutState: 0,
-      timeSecond: second,
-      time: { local, timeZone: 'Asia/Tbilisi' },
-    });
-    ctx.session.readRtLog.mockClear();
-    ctx.session.readRtLog
-      .mockResolvedValueOnce([pass(301, 864000010, '2026-11-20T12:00:10')])
-      .mockResolvedValueOnce([pass(302, 864000020, '2026-11-20T12:00:20')]);
-    const batch = await ctx.gateway.readEvents(
-      c3Target,
-      first.cursor,
-      new Date(now.getTime() + 60_000),
-    );
-    expect(batch.events.map((e) => e.pin)).toEqual(['301', '302']);
-    expect(ctx.session.readRtLog).toHaveBeenCalledTimes(3);
-  });
   it('periodic repair stays anchored to the full scan despite newer RT events', async () => {
     const first = await ctx.gateway.readEvents(c3Target, null, now);
     ctx.session.readRtLog.mockResolvedValueOnce([
