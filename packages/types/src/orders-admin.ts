@@ -132,6 +132,12 @@ export const adminOrderRowSchema = z.object({
   memberId: z.string().nullable(),
   customerName: z.string().nullable(),
   paymentMethod: paymentMethodSchema.nullable(),
+  /**
+   * The gym's own name for the method the payment was taken with, when the till
+   * recorded one; null otherwise (show the built-in label for `paymentMethod`).
+   * Optional so older payloads still parse.
+   */
+  paymentMethodLabel: z.string().nullable().optional(),
   itemCount: z.number().int().nonnegative(),
   /**
    * The branch the sale was rung up at, denormalised off `Order.location` so the
@@ -207,6 +213,8 @@ export const adminPaymentSchema = z.object({
   currency: z.string().length(3),
   status: adminPaymentStatusSchema,
   method: paymentMethodSchema,
+  /** The gym's own name for the method, when recorded — see `AdminOrderRow.paymentMethodLabel`. */
+  methodLabel: z.string().nullable().optional(),
   provider: z.string(),
   refundedAmount: z.number().int().nonnegative(),
   createdAt: z.string().datetime(),
