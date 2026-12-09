@@ -17,11 +17,15 @@ import type {
   Transaction,
   ZkbioConnection,
 } from '../zkbio/zkbio-types';
+import { ZkC3Client, type ZkC3Session } from '../zkc3/zkc3-client';
+import { ZkC3Error } from '../zkc3/zkc3-errors';
+import type { ZkC3Connection } from '../zkc3/zkc3-types';
 import { ZkDeviceClient, type ZkDeviceSession } from '../zkdevice/zkdevice-client';
 import { ZkDeviceError } from '../zkdevice/zkdevice-errors';
 import type { ZkDeviceConnection, ZkUser } from '../zkdevice/zkdevice-types';
 import {
   deviceUserName,
+  isC3Door,
   localWallTime,
   utcOffsetMinutes,
   wallTimeToInstant,
@@ -35,7 +39,8 @@ export type ZktecoTarget =
       device: ZkDeviceConnection;
       recordSize: 28 | 72 | null;
       options: ZktecoSettings;
-    };
+    }
+  | { type: 'c3'; c3: ZkC3Connection; options: ZktecoSettings };
 
 /** What the turnstile should be told about one member. */
 export type MemberAction = 'activate' | 'remove_access' | 'disable' | 'delete';
@@ -97,11 +102,22 @@ const DISCOVERY_PAGE_SIZE = 200;
 const DISCOVERY_MAX_PAGES = 10;
 /** A standalone device session is capped at 60s by the client; keep batches well under. */
 export const DEVICE_BATCH_SIZE = 40;
+/**
+ * A C3 controller's transaction table cannot be read by range, only whole. When
+ * its row count is unchanged the read is skipped, but at most this long, so a
+ * full table that overwrites its oldest rows (same count) is still read.
+ */
+export const C3_FULL_READ_MS = 5 * 60_000;
+/** C3 event types that mean the door was opened for a verified person. */
+const C3_GRANTED_EVENTS = new Set([0, 1, 2, 3, 14, 15, 16, 17, 18, 19, 203]);
+/** C3 in/out states that mean an exit reader (firmware sources disagree: 1 or 3). */
+const C3_EXIT_STATES = new Set([1, 3]);
 
 /**
- * The one place that knows there are two ways to reach a ZKTeco turnstile. The
+ * The one place that knows there are three ways to reach a ZKTeco turnstile. The
  * sync, import and owner endpoints speak in members, passages and doors; this
- * translates to the ZKBio REST client or the standalone device client.
+ * translates to the ZKBio REST client, the standalone device client or the C3
+ * controller client.
  *
  * Nothing here retries. Remote opening must never be replayed, and every other
  * write is safe to leave for the next job run, which is the retry.
@@ -111,12 +127,31 @@ export class ZktecoGateway {
   constructor(
     private readonly zkbio: ZkbioClient,
     private readonly device: ZkDeviceClient,
+    private readonly c3: ZkC3Client = new ZkC3Client(),
   ) {}
 
   async check(target: ZktecoTarget): Promise<ZktecoTestResponse> {
     if (target.type === 'zkbio') {
       const result = await this.zkbio.checkConnection(target.zkbio);
       return result.ok ? { ok: true } : { ok: false, reason: result.reason };
+    }
+    if (target.type === 'c3') {
+      try {
+        const info = await this.c3.checkConnection(target.c3);
+        return {
+          ok: true,
+          device: {
+            serialNumber: info.serialNumber ?? null,
+            deviceName: info.deviceName ?? null,
+            firmwareVersion: info.firmwareVersion ?? null,
+            userCount: info.userCount ?? null,
+            userCapacity: info.userCapacity ?? null,
+            doorCount: info.lockCount ?? null,
+          },
+        };
+      } catch (error) {
+        return { ok: false, reason: c3Reason(error) };
+      }
     }
     try {
       const info = await this.device.checkConnection(target.device);
@@ -158,6 +193,22 @@ export class ZktecoGateway {
         online: true,
       });
       resources.doors.push({ id: '1', name: check.device?.deviceName ?? 'ZKTeco', deviceId: sn });
+      return resources;
+    }
+    if (target.type === 'c3') {
+      const check = await this.check(target);
+      if (!check.ok) throw new ZktecoUnavailableError(check.reason ?? 'unreachable');
+      const sn = check.device?.serialNumber ?? target.c3.host;
+      resources.devices.push({
+        sn,
+        name: check.device?.deviceName ?? 'ZKTeco C3',
+        module: 'controller',
+        online: true,
+      });
+      // A firmware that does not report LockCount is offered every door a C3 can have.
+      const doors = Math.min(Math.max(check.device?.doorCount ?? 4, 1), 4);
+      for (let door = 1; door <= doors; door += 1)
+        resources.doors.push({ id: String(door), name: String(door), deviceId: sn });
       return resources;
     }
     const c = target.zkbio;
@@ -225,6 +276,7 @@ export class ZktecoGateway {
    */
   async apply(target: ZktecoTarget, pushes: MemberPush[], now: Date): Promise<PushOutcome[]> {
     if (pushes.length === 0) return [];
+    if (target.type === 'c3') return this.applyC3(target, pushes);
     return target.type === 'zkbio'
       ? this.applyZkbio(target, pushes, now)
       : this.applyDevice(target, pushes);
@@ -235,6 +287,13 @@ export class ZktecoGateway {
    * when the listing is not possible, so reconcile falls back to pushing only.
    */
   async listRemotePins(target: ZktecoTarget, now: Date): Promise<Set<string> | null> {
+    if (target.type === 'c3') {
+      try {
+        return new Set((await this.c3.listPins(target.c3)).map(String));
+      } catch (error) {
+        throw new ZktecoUnavailableError(c3Reason(error));
+      }
+    }
     try {
       if (target.type === 'device') {
         const users = await this.device.listUsers(target.device);
@@ -260,6 +319,7 @@ export class ZktecoGateway {
    * returns its attendance log, filtered to the window.
    */
   async readEvents(target: ZktecoTarget, cursor: string | null, now: Date): Promise<EventBatch> {
+    if (target.type === 'c3') return this.readC3Events(target, cursor, now);
     return target.type === 'zkbio'
       ? this.readZkbioEvents(target, cursor, now)
       : this.readDeviceEvents(target, cursor, now);
@@ -271,6 +331,22 @@ export class ZktecoGateway {
     door: ZktecoDoorTarget | null,
     seconds: number,
   ): Promise<ZktecoOpenDoorResponse> {
+    if (target.type === 'c3') {
+      if (!door) return { ok: false, reason: 'no_door_selected' };
+      if (door.kind !== 'door' || !isC3Door(door.id)) return { ok: false, reason: 'rejected' };
+      try {
+        await this.c3.openDoor(target.c3, Number(door.id), seconds);
+        return { ok: true };
+      } catch (error) {
+        if (!(error instanceof ZkC3Error)) return { ok: false, reason: 'rejected' };
+        if (error.reason === 'unauthorized') return { ok: false, reason: 'unauthorized' };
+        if (error.reason === 'timeout') return { ok: false, reason: 'timeout' };
+        if (error.reason === 'busy') return { ok: false, reason: 'busy' };
+        if (['rejected', 'invalid_argument', 'unsupported_operation'].includes(error.reason))
+          return { ok: false, reason: 'rejected' };
+        return { ok: false, reason: 'unreachable' };
+      }
+    }
     try {
       if (target.type === 'device') {
         await this.device.unlockDoor(target.device, seconds);
@@ -398,6 +474,97 @@ export class ZktecoGateway {
       });
     } catch (error) {
       throw new ZktecoUnavailableError(deviceReason(error));
+    }
+  }
+
+  /**
+   * One controller session for the whole batch. Only PINs the gym pushed are
+   * written or deleted; a PIN already on the controller that this gym never
+   * pushed (another program's card holder) is reported as a conflict, not
+   * overwritten.
+   */
+  private async applyC3(
+    target: Extract<ZktecoTarget, { type: 'c3' }>,
+    pushes: MemberPush[],
+  ): Promise<PushOutcome[]> {
+    const doors = target.options.authorizeDoors;
+    try {
+      return await this.c3.withSession(target.c3, async (session) => {
+        const present = new Set(await session.listPins());
+        const outcomes: PushOutcome[] = [];
+        for (const push of pushes) {
+          outcomes.push(await applyOnC3(session, present, doors, push));
+        }
+        return outcomes;
+      });
+    } catch (error) {
+      throw new ZktecoUnavailableError(c3Reason(error));
+    }
+  }
+
+  /**
+   * The controller's transaction table, read whole and filtered to the window.
+   * The cursor is `c3:<rows>:<newest local wall clock>:<last full read, ms>`;
+   * while the row count is unchanged the read is skipped (for up to
+   * {@link C3_FULL_READ_MS}).
+   */
+  private async readC3Events(
+    target: Extract<ZktecoTarget, { type: 'c3' }>,
+    cursor: string | null,
+    now: Date,
+  ): Promise<EventBatch> {
+    const timeZone = target.options.timeZone;
+    const stored = parseC3Cursor(cursor);
+    const sinceLocal =
+      stored?.newest ?? localWallTime(new Date(now.getTime() - EVENT_OVERLAP_MS), timeZone);
+    const windowStart = localWallTime(
+      new Date(wallTimeToInstant(sinceLocal, timeZone).getTime() - EVENT_OVERLAP_MS),
+      timeZone,
+    );
+    try {
+      return await this.c3.withSession(target.c3, async (session) => {
+        const rows = await session.countTransactions();
+        if (
+          stored &&
+          stored.rows === rows &&
+          now.getTime() - stored.readAt >= 0 &&
+          now.getTime() - stored.readAt < C3_FULL_READ_MS
+        )
+          return { events: [], skipped: 0, cursor };
+        const info = await session.checkConnection();
+        const sn = info.serialNumber ?? target.c3.host;
+        const records = await session.listTransactions(timeZone, windowStart);
+        const nowLocal = localWallTime(now, timeZone);
+        const events: TurnstileEvent[] = [];
+        let skipped = 0;
+        let newest = stored?.newest ?? null;
+        for (const record of records) {
+          const local = record.time.local;
+          if (local > nowLocal) continue;
+          if (!newest || local > newest) newest = local;
+          if (
+            !record.pin ||
+            !C3_GRANTED_EVENTS.has(record.eventType) ||
+            C3_EXIT_STATES.has(record.inOutState)
+          ) {
+            skipped += 1;
+            continue;
+          }
+          events.push({
+            key: `c3:${sn}:${record.timeSecond}:${record.pin}:${record.doorId}`,
+            pin: String(record.pin),
+            at: wallTimeToInstant(local, timeZone),
+            deviceSn: sn,
+          });
+        }
+        return {
+          events,
+          skipped,
+          cursor: `c3:${rows}:${newest ?? sinceLocal}:${now.getTime()}`,
+        };
+      });
+    } catch (error) {
+      throw new ZktecoUnavailableError(c3Reason(error));
     }
   }
 
@@ -555,6 +722,61 @@ async function applyOnDevice(
   }
 }
 
+async function applyOnC3(
+  session: ZkC3Session,
+  present: Set<number>,
+  doors: readonly number[],
+  push: MemberPush,
+): Promise<PushOutcome> {
+  const pin = Number(push.pin);
+  if (!/^\d+$/.test(push.pin) || !Number.isSafeInteger(pin) || pin < 1 || pin > 0xffffffff)
+    return { pin: push.pin, ok: false, error: 'pin_out_of_range' };
+  try {
+    if (push.action === 'activate') {
+      if (!present.has(pin) || push.previousState !== 'none') {
+        const card = Number(push.cardNumber ?? 0);
+        if (!push.cardNumber || !Number.isSafeInteger(card) || card < 1 || card > 0xffffffff) {
+          // The card is the only credential: without one the member must not be on the panel.
+          if (present.has(pin)) await session.deleteUser(pin);
+          present.delete(pin);
+          return { pin: push.pin, ok: false, error: 'card_required' };
+        }
+        await session.upsertUser({
+          pin,
+          cardNumber: card,
+          doors,
+          name: deviceUserName(push.name, push.pin, 72),
+        });
+        present.add(pin);
+        return { pin: push.pin, ok: true };
+      }
+      // Already on the controller but never pushed by this gym: someone else's card holder.
+      return { pin: push.pin, ok: false, error: 'pin_conflict' };
+    }
+    // No disable bit and no biometrics: every end is a plain row delete.
+    if (present.has(pin)) await session.deleteUser(pin);
+    present.delete(pin);
+    return { pin: push.pin, ok: true };
+  } catch (error) {
+    if (
+      error instanceof ZkC3Error &&
+      ['rejected', 'invalid_argument', 'unsupported_layout', 'unsupported_operation'].includes(
+        error.reason,
+      )
+    )
+      return { pin: push.pin, ok: false, error: error.reason };
+    throw error;
+  }
+}
+
+function parseC3Cursor(
+  cursor: string | null,
+): { rows: number; newest: string; readAt: number } | null {
+  const match = /^c3:(\d{1,9}):(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d):(\d{1,15})$/.exec(cursor ?? '');
+  if (!match) return null;
+  return { rows: Number(match[1]), newest: match[2]!, readAt: Number(match[3]) };
+}
+
 /** Page through a list until a short page or the cap; also accepts a bare array answer. */
 async function readAll<T>(
   read: (page: Pagination) => Promise<Page<T> | T[]>,
@@ -618,6 +840,25 @@ function zkbioReason(error: unknown): string {
   if (error instanceof ZkbioApiError) return error.reason;
   if (error instanceof RangeError) return 'invalid_argument';
   return 'unknown';
+}
+
+function c3Reason(error: unknown): ZktecoFailureReason {
+  if (error instanceof ZktecoUnavailableError) return error.reason;
+  if (!(error instanceof ZkC3Error)) return 'unreachable';
+  switch (error.reason) {
+    case 'unauthorized':
+    case 'timeout':
+    case 'blocked_host':
+    case 'invalid_connection':
+    case 'protocol':
+    case 'busy':
+      return error.reason;
+    case 'unsupported_layout':
+    case 'unsupported_operation':
+      return 'protocol';
+    default:
+      return 'unreachable';
+  }
 }
 
 function deviceReason(error: unknown): ZktecoFailureReason {

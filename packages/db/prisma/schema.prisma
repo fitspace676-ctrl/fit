@@ -2845,6 +2845,13 @@ model SubscriptionPlan {
   oneTime             Boolean                @default(false)
   features            String[]               @default([])
   popular             Boolean                @default(false)
+  /// Which member-facing products list the plan (the admin billing board always
+  /// shows every plan). Display only: hiding a plan from a channel does not touch
+  /// anyone already subscribed to it. Default `true`, so every plan from before
+  /// these existed stays visible everywhere.
+  visibleMobile       Boolean                @default(true)
+  visibleMember       Boolean                @default(true)
+  visiblePos          Boolean                @default(true)
   status              SubscriptionPlanStatus @default(ACTIVE)
   /// Freeze policy (T8.4): the maximum number of days a member may freeze (pause)
   /// a subscription on this plan within a single billing period. The freeze flow

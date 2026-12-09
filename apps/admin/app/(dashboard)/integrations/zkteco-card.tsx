@@ -7,6 +7,7 @@ import { Badge, Button, Card, Switch } from '@fit/ui-kit';
 import { ConfirmDialog, Input, Label, useToast } from '@/components/ui';
 import {
   connectZktecoSchema,
+  type ZktecoConnectionType,
   type ZktecoIntegration,
   type ZktecoSettings,
   type ZktecoResources,
@@ -55,13 +56,14 @@ export function ZktecoCard() {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const [connectionType, setConnectionType] = useState<'zkbio' | 'device'>('zkbio');
+  const [connectionType, setConnectionType] = useState<ZktecoConnectionType>('zkbio');
   const [baseUrl, setBaseUrl] = useState('');
   const [apiToken, setApiToken] = useState('');
   const [host, setHost] = useState('');
   const [port, setPort] = useState('4370');
   const [deviceNumber, setDeviceNumber] = useState('1');
   const [commKey, setCommKey] = useState('');
+  const [commPassword, setCommPassword] = useState('');
   const [recordSize, setRecordSize] = useState('');
   const safeMessage = (code: string) =>
     z.has(`errors.${code}`) ? z(`errors.${code}`) : z('errors.unexpected');
@@ -142,6 +144,7 @@ export function ZktecoCard() {
     if (command.kind === 'connect') {
       setApiToken('');
       setCommKey('');
+      setCommPassword('');
     }
     if (command.kind === 'test') setDevice(undefined);
     try {
@@ -189,14 +192,16 @@ export function ZktecoCard() {
     const parsed = connectZktecoSchema.safeParse(
       connectionType === 'zkbio'
         ? { connectionType, baseUrl, apiToken }
-        : {
-            connectionType,
-            host,
-            port: Number(port),
-            deviceNumber: Number(deviceNumber),
-            commKey: Number(commKey),
-            ...(recordSize ? { recordSize: Number(recordSize) } : {}),
-          },
+        : connectionType === 'c3'
+          ? { connectionType, host, port: Number(port), commPassword }
+          : {
+              connectionType,
+              host,
+              port: Number(port),
+              deviceNumber: Number(deviceNumber),
+              commKey: Number(commKey),
+              ...(recordSize ? { recordSize: Number(recordSize) } : {}),
+            },
     );
     if (!parsed.success) {
       setError('invalid');
@@ -355,8 +360,11 @@ export function ZktecoCard() {
                   <dd>{date(integration.verifiedAt)}</dd>
                 </div>
               </dl>
-              {integration.connection?.connectionType === 'device' && (
+              {integration.capabilities?.deletesBiometrics && (
                 <p {...stylex.props(styles.text)}>{z('deviceWarning')}</p>
+              )}
+              {integration.connection?.connectionType === 'c3' && (
+                <p {...stylex.props(styles.text)}>{z('c3Note')}</p>
               )}
               <Switch
                 label={z('enable')}
@@ -380,6 +388,7 @@ export function ZktecoCard() {
                     setEditing(true);
                     setApiToken('');
                     setCommKey('');
+                    setCommPassword('');
                   }}
                 />
                 <Button
@@ -407,11 +416,12 @@ export function ZktecoCard() {
                 'connectionType',
                 connectionType,
                 (value) => {
-                  setConnectionType(value as 'zkbio' | 'device');
+                  setConnectionType(value as ZktecoConnectionType);
                   setApiToken('');
                   setCommKey('');
+                  setCommPassword('');
                 },
-                ['zkbio', 'device'].map((value) => ({ value, label: z(value) })),
+                ['zkbio', 'device', 'c3'].map((value) => ({ value, label: z(value) })),
               )}
               <p {...stylex.props(styles.text)}>{z('publicAddress')}</p>
               {integration?.connected && (
@@ -421,6 +431,13 @@ export function ZktecoCard() {
                 <>
                   {input('baseUrl', baseUrl, setBaseUrl, 'url')}
                   {input('apiToken', apiToken, setApiToken, 'password')}
+                </>
+              ) : connectionType === 'c3' ? (
+                <>
+                  <p {...stylex.props(styles.text)}>{z('c3Note')}</p>
+                  {input('host', host, setHost)}
+                  {input('port', port, setPort, 'number')}
+                  {input('commPassword', commPassword, setCommPassword, 'password')}
                 </>
               ) : (
                 <>
@@ -454,6 +471,7 @@ export function ZktecoCard() {
                       setEditing(false);
                       setApiToken('');
                       setCommKey('');
+                      setCommPassword('');
                     }}
                   />
                 )}
@@ -495,6 +513,42 @@ export function ZktecoCard() {
                       onChange={(value) => patch(key, value)}
                     />
                   ))}
+                {c.cardRequired && <p {...stylex.props(styles.text)}>{z('cardRequiredHint')}</p>}
+                {c.authorizeDoors &&
+                  field(
+                    'authorizeDoors',
+                    <select
+                      id="zkt-authorizeDoors"
+                      multiple
+                      value={settings.authorizeDoors.map(String)}
+                      disabled={busy || unavailable('doors')}
+                      onChange={(e) =>
+                        patch(
+                          'authorizeDoors',
+                          Array.from(e.target.selectedOptions, (o) => Number(o.value)),
+                        )
+                      }
+                      {...stylex.props(styles.select)}
+                    >
+                      {(resources?.doors ?? []).map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {`${z('door')}: ${item.name}`}
+                        </option>
+                      ))}
+                      {settings.authorizeDoors
+                        .filter(
+                          (door) => !resources?.doors.some((item) => item.id === String(door)),
+                        )
+                        .map((door) => (
+                          <option key={door} value={String(door)}>
+                            {z('missingResource', { id: String(door) })}
+                          </option>
+                        ))}
+                    </select>,
+                  )}
+                {c.authorizeDoors && (
+                  <p {...stylex.props(styles.text)}>{z('authorizeDoorsHint')}</p>
+                )}
                 {c.accessLevels && levels('accessLevelIds', 'accessLevels')}
                 {c.entranceLevels && levels('entranceLevelIds', 'entranceLevels')}
                 {select(

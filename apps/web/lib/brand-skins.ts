@@ -12,7 +12,7 @@ export function getBrandSkin(slug: string | null | undefined): BrandSkin | null 
   if (!skin) return null;
   return {
     ...skin,
-    logo: { onLight: '/brands/synergy/logo-light.png', onDark: '/brands/synergy/logo-dark.png' },
-    icon: '/brands/synergy/icon.png',
+    logo: { onLight: `/brands/${slug}/logo-light.png`, onDark: `/brands/${slug}/logo-dark.png` },
+    icon: `/brands/${slug}/icon.png`,
   };
 }

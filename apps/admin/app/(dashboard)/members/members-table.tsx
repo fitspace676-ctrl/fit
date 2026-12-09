@@ -459,6 +459,12 @@ function NextBillingCell({
       );
     case 'paused':
       return <span {...stylex.props(styles.muted)}>{t('billing.paused')}</span>;
+    case 'ended':
+      return (
+        <span {...stylex.props(styles.muted)}>
+          {t('billing.ended', { date: formatDate(row.nextBillingAt, locale, timeZone) })}
+        </span>
+      );
     case 'due':
       return (
         <span {...stylex.props(styles.billingMono)}>
@@ -486,6 +492,13 @@ function BranchCell({ locationName }: { locationName: string | null }) {
   return <span {...stylex.props(styles.planCellName)}>{locationName}</span>;
 }
 
+/** The API's plan hints the roster translates; anything else (e.g. "3 week") prints as sent. */
+const PLAN_DETAIL_KEYS = new Set(['monthly', 'annual', 'paused', 'overdue', 'ended']);
+
+function planDetailLabel(detail: string, t: T): string {
+  return PLAN_DETAIL_KEYS.has(detail) ? t(`list.planDetail.${detail}`) : detail;
+}
+
 /** The PLAN cell — a colour dot + plan name + a small detail. */
 function PlanCell({ plan }: { plan: MemberPlan | null }) {
   const t = useTranslations('admin.members');
@@ -500,7 +513,7 @@ function PlanCell({ plan }: { plan: MemberPlan | null }) {
         style={{ backgroundColor: plan.color ?? PLAN_FALLBACK }}
       />
       <span {...stylex.props(styles.planCellName)}>{plan.name}</span>
-      <span {...stylex.props(styles.planCellDetail)}>{plan.detail}</span>
+      <span {...stylex.props(styles.planCellDetail)}>{planDetailLabel(plan.detail, t)}</span>
     </div>
   );
 }

@@ -317,13 +317,16 @@ export async function fetchPosMembershipsAction(): Promise<ActionResult<PosMembe
     });
     return {
       ok: true,
-      data: data.map((plan) => ({
-        id: plan.id,
-        name: plan.name,
-        priceAmount: plan.priceAmount,
-        currency: plan.currency,
-        durationLabel: `${approximatePlanPeriodDays(plan.interval, plan.intervalCount)} days`,
-      })),
+      // Only the plans the gym offers at the till; the billing board keeps the rest.
+      data: data
+        .filter((plan) => plan.visiblePos)
+        .map((plan) => ({
+          id: plan.id,
+          name: plan.name,
+          priceAmount: plan.priceAmount,
+          currency: plan.currency,
+          durationLabel: `${approximatePlanPeriodDays(plan.interval, plan.intervalCount)} days`,
+        })),
     };
   } catch (error) {
     return { ok: false, error: toMessage(error) };

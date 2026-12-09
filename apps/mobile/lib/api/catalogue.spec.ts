@@ -38,7 +38,7 @@ describe('the public catalogues', () => {
     {
       name: 'catalogue',
       run: () => getCatalogue({ gymId: 'gym_a' }),
-      url: '/catalogue?gymId=gym_a',
+      url: '/catalogue?gymId=gym_a&channel=mobile',
     },
   ])('$name is a GET scoped by an explicit gymId', async ({ run, url }) => {
     const calls = stubFetch();
@@ -58,7 +58,9 @@ describe('the public catalogues', () => {
     vi.unstubAllGlobals();
     const catalogue = stubFetch();
     await getCatalogue({ gymId: 'gym_a', locationId: 'loc_1' });
-    expect((catalogue[0] as Call).url).toBe(`${env.apiUrl}/catalogue?gymId=gym_a&locationId=loc_1`);
+    expect((catalogue[0] as Call).url).toBe(
+      `${env.apiUrl}/catalogue?gymId=gym_a&locationId=loc_1&channel=mobile`,
+    );
   });
 
   it('treats an empty list as a normal result, not an error', async () => {

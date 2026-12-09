@@ -7,9 +7,9 @@ export function consoleBrandAssets(slug: string | null | undefined) {
   return skin
     ? {
         name: skin.name,
-        onLight: adminPath('/brands/synergy/logo-light.png'),
-        onDark: adminPath('/brands/synergy/logo-dark.png'),
-        icon: adminPath('/brands/synergy/icon.png'),
+        onLight: adminPath(`/brands/${slug}/logo-light.png`),
+        onDark: adminPath(`/brands/${slug}/logo-dark.png`),
+        icon: adminPath(`/brands/${slug}/icon.png`),
       }
     : null;
 }

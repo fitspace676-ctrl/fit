@@ -9,7 +9,7 @@ import {
   type CashReconciliationReport,
   type PaymentMethod,
 } from '@fit/types';
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { getServerSession } from '@/lib/session';
 import { fetchActiveLocations, getActiveLocationId } from '@/lib/active-location-server';
 import { ApiError, fetchCashReconciliation } from '@/lib/api';
@@ -17,13 +17,15 @@ import { formatPrice } from '@/app/(dashboard)/shop/format-price';
 import { Icon } from '@/components/ui';
 import { ReconciliationDateForm } from './reconciliation-date-form';
 import { CashCountForm } from './cash-count-form';
-import { createDateTimeFormat, defaultLocale } from '@fit/i18n';
+import { createDateTimeFormat } from '@fit/i18n';
 
-export const metadata: Metadata = {
-  title: 'Cash reconciliation',
-  description:
-    "The gym's end-of-day cash reconciliation: the day's takings grouped by settlement method, with the expected cash drawer to balance against the count.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('admin.posReconciliation.meta');
+  return {
+    title: t('title'),
+    description: t('description'),
+  };
+}
 
 // The report reflects the live day's takings and the staff session token, so it
 // must never be statically rendered or cached.
@@ -32,12 +34,15 @@ export const dynamic = 'force-dynamic';
 /** Next 15 hands `searchParams` as a promise of raw (string | string[]) values. */
 type SearchParams = Record<string, string | string[] | undefined>;
 
-/** Human labels for each settlement method, in the report's order. */
-const METHOD_LABELS: Record<PaymentMethod, string> = {
-  cash: 'Cash',
-  card: 'Card',
-  bank_transfer: 'Bank transfer',
-  member_account: 'Member account',
+/** Translation keys for each settlement method, in the report's order. */
+const METHOD_LABEL_KEYS: Record<
+  PaymentMethod,
+  'methods.cash' | 'methods.card' | 'methods.bank_transfer' | 'methods.member_account'
+> = {
+  cash: 'methods.cash',
+  card: 'methods.card',
+  bank_transfer: 'methods.bank_transfer',
+  member_account: 'methods.member_account',
 };
 
 /** Today as a `YYYY-MM-DD` string — the default day the report opens on. */
@@ -230,19 +235,21 @@ export default async function ReconciliationPage({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
-  const timeZone = await getGymTimeZone();
-  const session = await getServerSession();
+  const [timeZone, session, locale, t] = await Promise.all([
+    getGymTimeZone(),
+    getServerSession(),
+    getLocale(),
+    getTranslations('admin.posReconciliation'),
+  ]);
   const canView = session !== null && roleHasPermission(session.role, Permission.SalesHistoryRead);
 
   if (!canView) {
     return (
       <div {...stylex.props(styles.forbiddenPage)}>
-        <h1 {...stylex.props(styles.title)}>Cash reconciliation</h1>
+        <h1 {...stylex.props(styles.title)}>{t('title')}</h1>
         <Card padding="none" role="alert" xstyle={styles.errorCard}>
           <Icon name="info" {...stylex.props(styles.errorIcon)} />
-          <span {...stylex.props(styles.errorText)}>
-            You don’t have permission to view the cash reconciliation report.
-          </span>
+          <span {...stylex.props(styles.errorText)}>{t('forbidden')}</span>
         </Card>
       </div>
     );
@@ -262,7 +269,7 @@ export default async function ReconciliationPage({
   // and — crucially — stated on the screen. In "All locations" mode the figure is
   // still shown, but labelled as the un-split total it is rather than left to read
   // as one till's.
-  const [locationId, locations, t] = await Promise.all([
+  const [locationId, locations, tCommon] = await Promise.all([
     getActiveLocationId(raw),
     fetchActiveLocations(),
     getTranslations('admin.common'),
@@ -281,23 +288,32 @@ export default async function ReconciliationPage({
   } catch (caught) {
     error =
       caught instanceof ApiError
-        ? `Could not load the report (${caught.status}): ${caught.message}`
-        : 'Could not reach the FormaCore API. Check NEXT_PUBLIC_API_URL and that the API is running.';
+        ? t('loadError', { status: caught.status, message: caught.message })
+        : t('apiUnreachable');
   }
+
+  const generatedTimestamp =
+    report !== null
+      ? createDateTimeFormat(locale, {
+          timeZone,
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        }).format(new Date(report.generatedAt))
+      : null;
 
   return (
     <div {...stylex.props(styles.page)}>
       <header {...stylex.props(styles.header)}>
-        <h1 {...stylex.props(styles.title)}>Cash reconciliation</h1>
-        <p {...stylex.props(styles.subtitle)}>
-          The day’s takings grouped by how they were settled. Count the cash drawer and balance it
-          against the expected cash below.
-        </p>
+        <h1 {...stylex.props(styles.title)}>{t('title')}</h1>
+        <p {...stylex.props(styles.subtitle)}>{t('subtitle')}</p>
         <p {...stylex.props(styles.scope)}>
-          <span {...stylex.props(styles.scopeLabel)}>{t('locationLabel')}</span>
-          <span {...stylex.props(styles.scopeValue)}>{branchName ?? t('allLocations')}</span>
+          <span {...stylex.props(styles.scopeLabel)}>{tCommon('locationLabel')}</span>
+          <span {...stylex.props(styles.scopeValue)}>{branchName ?? tCommon('allLocations')}</span>
           {locationId === undefined ? (
-            <span {...stylex.props(styles.scopeCaveat)}>{t('notSplitByBranch')}</span>
+            <span {...stylex.props(styles.scopeCaveat)}>{tCommon('notSplitByBranch')}</span>
           ) : null}
         </p>
       </header>
@@ -315,9 +331,9 @@ export default async function ReconciliationPage({
             <table {...stylex.props(styles.table)}>
               <thead>
                 <tr {...stylex.props(styles.headRow)}>
-                  <th {...stylex.props(styles.th)}>Method</th>
-                  <th {...stylex.props(styles.th, styles.right)}>Sales</th>
-                  <th {...stylex.props(styles.th, styles.right)}>Total</th>
+                  <th {...stylex.props(styles.th)}>{t('table.method')}</th>
+                  <th {...stylex.props(styles.th, styles.right)}>{t('table.sales')}</th>
+                  <th {...stylex.props(styles.th, styles.right)}>{t('table.total')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -326,20 +342,20 @@ export default async function ReconciliationPage({
                     key={row.method}
                     {...stylex.props(styles.bodyRow, row.method === 'cash' && styles.cashRow)}
                   >
-                    <td {...stylex.props(styles.methodCell)}>{METHOD_LABELS[row.method]}</td>
+                    <td {...stylex.props(styles.methodCell)}>{t(METHOD_LABEL_KEYS[row.method])}</td>
                     <td {...stylex.props(styles.countCell)}>{row.count}</td>
                     <td {...stylex.props(styles.totalCell)}>
-                      {formatPrice(row.total, report.currency)}
+                      {formatPrice(row.total, report.currency, locale)}
                     </td>
                   </tr>
                 ))}
               </tbody>
               <tfoot {...stylex.props(styles.tfoot)}>
                 <tr>
-                  <td {...stylex.props(styles.footLabelCell)}>Total</td>
+                  <td {...stylex.props(styles.footLabelCell)}>{t('table.totalRow')}</td>
                   <td {...stylex.props(styles.footValueCell)}>{report.salesCount}</td>
                   <td {...stylex.props(styles.footValueCell)}>
-                    {formatPrice(report.grossTotal, report.currency)}
+                    {formatPrice(report.grossTotal, report.currency, locale)}
                   </td>
                 </tr>
               </tfoot>
@@ -349,16 +365,7 @@ export default async function ReconciliationPage({
           <CashCountForm expectedCash={report.expectedCash} currency={report.currency} />
 
           <p {...stylex.props(styles.generatedAt)}>
-            Generated{' '}
-            {createDateTimeFormat(defaultLocale, {
-              timeZone,
-              day: '2-digit',
-              month: '2-digit',
-              year: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-            }).format(new Date(report.generatedAt))}
-            .
+            {t('generatedAt', { timestamp: generatedTimestamp ?? '' })}
           </p>
         </div>
       ) : null}

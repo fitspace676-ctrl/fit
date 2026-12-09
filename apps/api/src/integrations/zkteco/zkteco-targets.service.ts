@@ -89,6 +89,13 @@ export function toTarget(
       options,
     };
   }
+  if (connection.connectionType === 'c3') {
+    return {
+      type: 'c3',
+      c3: { host: connection.host ?? '', port: connection.port ?? 4370, password: secret },
+      options,
+    };
+  }
   return {
     type: 'device',
     device: {

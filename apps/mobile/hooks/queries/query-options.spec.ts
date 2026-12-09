@@ -83,12 +83,12 @@ const CASES: readonly Case[] = [
   {
     name: 'catalogue',
     build: (gymId) => catalogueQueryOptions(gymId),
-    url: `/catalogue?gymId=${GYM}`,
+    url: `/catalogue?gymId=${GYM}&channel=mobile`,
   },
   {
     name: 'catalogue for one branch',
     build: (gymId) => catalogueQueryOptions(gymId, 'loc_1'),
-    url: `/catalogue?gymId=${GYM}&locationId=loc_1`,
+    url: `/catalogue?gymId=${GYM}&locationId=loc_1&channel=mobile`,
   },
   {
     name: 'packages for one branch',

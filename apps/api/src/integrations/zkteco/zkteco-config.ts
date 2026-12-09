@@ -1,4 +1,5 @@
 import {
+  DEFAULT_ZKTECO_C3_SETTINGS,
   DEFAULT_ZKTECO_DEVICE_SETTINGS,
   DEFAULT_ZKTECO_SETTINGS,
   zktecoConnectionInfoSchema,
@@ -19,6 +20,7 @@ export interface StoredZkteco {
 }
 
 export function defaultSettings(type: ZktecoConnectionType | null): ZktecoSettings {
+  if (type === 'c3') return DEFAULT_ZKTECO_C3_SETTINGS;
   return type === 'device' ? DEFAULT_ZKTECO_DEVICE_SETTINGS : DEFAULT_ZKTECO_SETTINGS;
 }
 
@@ -51,6 +53,7 @@ export function unsupportedSetting(
   options: ZktecoSettings,
 ): keyof ZktecoSettings | null {
   if (type === 'zkbio') return null;
+  if (type === 'c3') return unsupportedC3Setting(options);
   if (options.syncPhoto) return 'syncPhoto';
   if (options.onExpiry !== 'delete') return 'onExpiry';
   if (options.accessLevelIds.length > 0) return 'accessLevelIds';
@@ -61,12 +64,47 @@ export function unsupportedSetting(
 }
 
 /**
+ * A C3 controller: cards always go out (they are its only credential), expiry
+ * deletes the row, and "open door" names one of its doors, never a gate.
+ */
+function unsupportedC3Setting(options: ZktecoSettings): keyof ZktecoSettings | null {
+  if (options.syncPhoto) return 'syncPhoto';
+  if (!options.syncCard) return 'syncCard';
+  if (options.onExpiry !== 'delete') return 'onExpiry';
+  if (options.accessLevelIds.length > 0) return 'accessLevelIds';
+  if (options.entranceLevelIds.length > 0) return 'entranceLevelIds';
+  if (options.checkInDoor !== null && options.checkInDoor.kind !== 'door') return 'checkInDoor';
+  if (options.checkInDoor !== null && !isC3Door(options.checkInDoor.id)) return 'checkInDoor';
+  if (options.insideZoneCode !== null) return 'insideZoneCode';
+  return null;
+}
+
+/** `'1'`..`'4'`: a door number of a C3 controller, as the door target's id. */
+export function isC3Door(id: string): boolean {
+  return /^[1-4]$/.test(id);
+}
+
+/**
  * Settings carried over when the owner reconnects with another connection type:
  * what the new type cannot do falls back to its default instead of making the
  * stored settings invalid.
  */
 export function coerceForType(type: ZktecoConnectionType, options: ZktecoSettings): ZktecoSettings {
   if (type === 'zkbio') return options;
+  if (type === 'c3') {
+    const door = options.checkInDoor;
+    return {
+      ...options,
+      syncPhoto: false,
+      syncCard: true,
+      onExpiry: 'delete',
+      accessLevelIds: [],
+      entranceLevelIds: [],
+      checkInDoor:
+        door?.kind === 'door' && isC3Door(door.id) ? door : DEFAULT_ZKTECO_C3_SETTINGS.checkInDoor,
+      insideZoneCode: null,
+    };
+  }
   return {
     ...options,
     syncPhoto: false,

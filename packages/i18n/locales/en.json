@@ -1053,6 +1053,7 @@
       "trial": "{days}-day free trial",
       "edit": "Edit",
       "popular": "Popular",
+      "hiddenIn": "Hidden from: {channels}",
       "perksNone": "No perks listed",
       "emptyActiveTitle": "No active plans",
       "emptyActiveBody": "Create your first plan to start selling memberships.",
@@ -1081,6 +1082,13 @@
         "visibilityHeading": "Visibility",
         "popularLabel": "Mark as “Most popular”",
         "popularHint": "Highlights the plan with a badge on the pricing page.",
+        "channelsLabel": "Where it is listed",
+        "channelsHint": "An unticked product stops listing the plan. Anyone already on it keeps managing it as before. This page always shows it.",
+        "channel": {
+          "mobile": "Mobile app",
+          "member": "Member portal",
+          "pos": "POS"
+        },
         "statusLabel": "Status",
         "statusHint": "Members can only subscribe to an active plan.",
         "saving": "Saving…",
@@ -1115,7 +1123,6 @@
         "deactivate": "Deactivate"
       },
       "editPage": {
-        "backToPlan": "Back to plan",
         "title": "Edit subscription plan",
         "subtitle": "Update {name}’s details, price, renewal cadence, and features."
       },
@@ -1308,6 +1315,161 @@
       },
       "salesLog": "Sales log",
       "sellingAt": "Selling at"
+    },
+    "posReconciliation": {
+      "meta": {
+        "title": "Cash reconciliation",
+        "description": "The gym’s end-of-day cash reconciliation: the day’s takings grouped by settlement method, with the expected cash drawer to balance against the count."
+      },
+      "title": "Cash reconciliation",
+      "subtitle": "The day’s takings grouped by how they were settled. Count the cash drawer and balance it against the expected cash below.",
+      "forbidden": "You don’t have permission to view the cash reconciliation report.",
+      "loadError": "Could not load the report ({status}): {message}",
+      "apiUnreachable": "Could not reach the FormaCore API. Check NEXT_PUBLIC_API_URL and that the API is running.",
+      "generatedAt": "Generated {timestamp}.",
+      "date": {
+        "label": "Business day",
+        "loading": "Loading…"
+      },
+      "table": {
+        "method": "Method",
+        "sales": "Sales",
+        "total": "Total",
+        "totalRow": "Total"
+      },
+      "methods": {
+        "cash": "Cash",
+        "card": "Card",
+        "bank_transfer": "Bank transfer",
+        "member_account": "Member account"
+      },
+      "drawer": {
+        "heading": "Balance the drawer",
+        "expectedCash": "Expected cash",
+        "countedCash": "Counted cash",
+        "countedCashPlaceholder": "0.00",
+        "balanced": "Balanced",
+        "over": "Over",
+        "short": "Short"
+      }
+    },
+    "posOrders": {
+      "meta": {
+        "title": "Sales log",
+        "description": "Every sale the till and the online shop have recorded: what was sold, how it was paid for, what was refunded, and when."
+      },
+      "title": "Sales log",
+      "subtitle": "Every sale the till and the shop have recorded: what was in it, how it settled, and anything refunded since. Open a sale for its full line-by-line history.",
+      "backToTill": "Back to till",
+      "forbidden": "You do not have permission to view the sales log.",
+      "loadError": "Could not load the sales log ({status}): {message}",
+      "apiUnreachable": "Could not reach the FormaCore API. Check NEXT_PUBLIC_API_URL and that the API is running.",
+      "tiles": {
+        "salesOnPage": "Sales on this page",
+        "ofMatching": "of {total, plural, one {# matching} other {# matching}}",
+        "rungUp": "Rung up",
+        "refunded": "Refunded",
+        "acrossThisPage": "across this page",
+        "net": "Net"
+      },
+      "filters": {
+        "channel": "Channel",
+        "channelOptions": {
+          "pos": "Till (POS)",
+          "online": "Online shop",
+          "all": "Both"
+        },
+        "status": "Status",
+        "statusAny": "Any",
+        "from": "From",
+        "to": "To",
+        "reset": "Reset"
+      },
+      "table": {
+        "when": "When",
+        "channel": "Channel",
+        "branch": "Branch",
+        "customer": "Customer",
+        "items": "Items",
+        "paidBy": "Paid by",
+        "total": "Total",
+        "refunded": "Refunded",
+        "status": "Status"
+      },
+      "customer": {
+        "member": "Member",
+        "walkIn": "Walk-in"
+      },
+      "channels": {
+        "POS": "POS",
+        "ONLINE": "Online"
+      },
+      "statuses": {
+        "PAID": "Paid",
+        "PENDING": "Pending",
+        "REFUNDED": "Refunded",
+        "CANCELLED": "Cancelled"
+      },
+      "paymentStatuses": {
+        "PENDING": "Pending",
+        "CAPTURED": "Captured",
+        "FAILED": "Failed",
+        "REFUNDED": "Refunded"
+      },
+      "methods": {
+        "cash": "Cash",
+        "card": "Card",
+        "bank_transfer": "Bank transfer",
+        "member_account": "Member account"
+      },
+      "empty": "No sales match these filters. Widen the dates, or switch the channel.",
+      "pager": {
+        "summary": "Page {page} of {lastPage} · {total, plural, one {# sale} other {# sales}}",
+        "previous": "Previous",
+        "next": "Next"
+      },
+      "detail": {
+        "meta": {
+          "title": "Sale",
+          "description": "One sale in full: its lines, settlement, refunds and status history."
+        },
+        "forbidden": "You do not have permission to view this sale.",
+        "loadError": "Could not load this sale ({status}): {message}",
+        "apiUnreachable": "Could not reach the FormaCore API.",
+        "backToLog": "Back to the sales log",
+        "memberSale": "Member sale",
+        "walkInSale": "Walk-in sale",
+        "items": {
+          "heading": "What was sold",
+          "line": "Line",
+          "qty": "Qty",
+          "amount": "Amount",
+          "total": "Total",
+          "netAfterRefunds": "Net after refunds"
+        },
+        "payments": {
+          "heading": "How it settled",
+          "empty": "No payment recorded. This sale is still awaiting settlement.",
+          "method": "Method",
+          "provider": "Provider",
+          "status": "Status",
+          "amount": "Amount",
+          "refunded": "Refunded"
+        },
+        "refunds": {
+          "heading": "Refunds",
+          "empty": "Nothing refunded on this sale.",
+          "when": "When",
+          "reason": "Reason",
+          "stockReturned": "Stock returned",
+          "amount": "Amount",
+          "restockedYes": "Yes",
+          "restockedNo": "No, kept off the shelf"
+        },
+        "history": {
+          "heading": "History"
+        }
+      }
     },
     "activity": {
       "title": "Activity",
@@ -1502,7 +1664,7 @@
         "errors": {
           "notFound": "This class no longer exists.",
           "notCancelable": "Only a scheduled class can be canceled.",
-          "notStarted": "Attendance can only be recorded once the class has started.",
+          "notStarted": "Attendance can only be recorded once the class starts.",
           "attendanceUnavailable": "Attendance can't be tracked for a canceled class.",
           "bookingNotAttendable": "That booking can no longer be marked.",
           "forbidden": "You don't have permission to manage this class.",
@@ -1515,8 +1677,7 @@
           "notBookable": "This class is no longer open for booking.",
           "alreadyBooked": "That member already has a booking for this class.",
           "subscriptionFrozen": "That member's membership is frozen. Resume it before booking.",
-          "insufficientCredits": "That member has no class credits left. Sell them a pack or subscription first.",
-          "notStarted": "Attendance can only be recorded once the class starts."
+          "insufficientCredits": "That member has no class credits left. Sell them a pack or subscription first."
         },
         "details": {
           "category": "Category",
@@ -1670,7 +1831,14 @@
         "showing": "Showing {from} to {to} of {total} members",
         "previous": "Previous",
         "next": "Next",
-        "selectRow": "Select {name}"
+        "selectRow": "Select {name}",
+        "planDetail": {
+          "monthly": "monthly",
+          "annual": "annual",
+          "paused": "paused",
+          "overdue": "overdue",
+          "ended": "ended"
+        }
       },
       "breadcrumb": {
         "label": "Breadcrumb",
@@ -1719,8 +1887,8 @@
       },
       "status": {
         "ACTIVE": "Active",
-        "INVITED": "Trial",
-        "SUSPENDED": "Expired"
+        "INVITED": "Invited",
+        "SUSPENDED": "Suspended"
       },
       "lastVisit": {
         "never": "Never",
@@ -1732,7 +1900,8 @@
       },
       "billing": {
         "paused": "paused",
-        "overdue": "overdue"
+        "overdue": "overdue",
+        "ended": "Ended {date}"
       },
       "filters": {
         "searchLabel": "Search members by name or email",
@@ -1916,7 +2085,13 @@
           "QR": "QR",
           "MANUAL": "Manual",
           "TURNSTILE": "Turnstile"
-        }
+        },
+        "nextBillingEnded": "Ended {date}",
+        "lastMembership": "Last membership",
+        "endedOn": "Ended",
+        "endedOnDate": "This membership ended {date}. No new period has started.",
+        "subEnded": "· ended: {date}",
+        "subStatusEnded": "ENDED"
       },
       "memberTabs": {
         "overview": "Overview",
@@ -5296,6 +5471,7 @@
         "connectionType": "Connection type",
         "zkbio": "ZKBio server",
         "device": "Standalone device",
+        "c3": "C3 door controller (C3-100/200/400, inBio)",
         "address": "Address",
         "baseUrl": "Server URL",
         "apiToken": "API token",
@@ -5303,11 +5479,13 @@
         "port": "Port",
         "deviceNumber": "Device number",
         "commKey": "Communication password (empty means 0)",
+        "commPassword": "Communication password (leave empty if none is set)",
         "recordSize": "User record size",
         "automatic": "Detect automatically",
         "recordSizeHint": "An empty device requires 28 (older models) or 72 (colour models).",
         "publicAddress": "A public address is required. For a standalone device, configure a public IP and port forwarding. Local network addresses are blocked.",
         "deviceWarning": "On this device, expiry or freezing deletes the person, including their fingerprint and face data. After restoring access, enrol them again on the device. Photos, access levels, validity windows and occupancy are not supported.",
+        "c3Note": "The controller needs a public IP address and port forwarding to its port (4370 by default). It serves one connection at a time: disconnect any other software connected to it, such as a previous CRM or ZKAccess, before connecting here. Expiry or freezing removes the member's card from the controller; nothing else is stored there, so access returns at the next sync after renewal. Photos, fingerprints, validity windows and occupancy are not supported.",
         "replaceWarning": "Connecting another server or device leaves people on the old one. New credentials are verified before saving.",
         "disconnectTitle": "Disconnect ZKTeco?",
         "disconnectWarning": "Disconnecting cannot remove people from the turnstile because its credentials are deleted. Disable the integration first and verify access on the device before disconnecting.",
@@ -5320,6 +5498,7 @@
         "firmwareVersion": "Firmware version",
         "userCount": "Users on device",
         "userCapacity": "User capacity",
+        "doorCount": "Doors on controller",
         "settings": "Access settings",
         "resources": "Refresh available options",
         "resourcesNeeded": "Load available options to select devices, levels, doors and zones.",
@@ -5334,6 +5513,9 @@
         "entranceLevelIds": "Entrance levels",
         "onExpiry": "When membership expires",
         "removeAccessHint": "Only selected access levels are removed. Without selected levels, this action removes no levels.",
+        "authorizeDoors": "Doors members may open",
+        "authorizeDoorsHint": "Every active member with an access card is authorised on the selected doors. On a turnstile driven by a C3 controller, select both directions if entry and exit are separate doors.",
+        "cardRequiredHint": "Only members with an access card number are sent to the controller. Card numbers are always synchronised.",
         "checkInDoor": "Door or gate to open",
         "door": "Door",
         "gate": "Gate",
@@ -5382,6 +5564,7 @@
           "blocked_host": "Use a public address. Private network addresses are blocked.",
           "invalid_connection": "Check the connection parameters.",
           "protocol": "The device returned an unsupported or invalid protocol response.",
+          "busy": "The controller is busy with another connection. Disconnect other software from it and try again.",
           "forbidden": "Only the gym owner can manage integrations.",
           "invalid": "Check the entered values.",
           "unexpected": "An unexpected integration error occurred.",
@@ -5399,6 +5582,7 @@
           "invalidCard": "Use 1 to 10 digits, no greater than 4294967295.",
           "record_size_required": "Choose a user record size for this empty device.",
           "pin_conflict": "A device user slot is already occupied. Resolve it on the device.",
+          "card_required": "This member has no access card number, so they were not added to the controller.",
           "invalid_photo": "A photo could not be sent. Member access is still synchronised."
         },
         "resourceNames": {

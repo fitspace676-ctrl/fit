@@ -25,6 +25,9 @@ const detail = (
   trialDays: 0,
   subscriberCount: 0,
   popular: false,
+  visibleMobile: true,
+  visibleMember: true,
+  visiblePos: true,
   status: 'ACTIVE',
   // NULL is the Stage 7 default: sold at every branch.
   locationId: null,

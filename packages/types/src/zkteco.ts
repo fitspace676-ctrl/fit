@@ -11,12 +11,16 @@ import { z } from 'zod';
  *   • `device` — one standalone ZK device over TCP 4370 (host, port, comm key).
  *     The protocol has no portable "disabled" bit, no levels and no photos, so
  *     the only expiry action is deleting the user from the device.
+ *   • `c3`     — a ZKTeco C3 / inBio door controller (C3-100/200/400) over its
+ *     own panel protocol on TCP 4370 (host, port, optional comm password). It
+ *     holds card holders and door authorisations, no photos or biometrics, so
+ *     expiry or freezing deletes the row and nothing is lost.
  *
  * The card reads {@link ZKTECO_CAPABILITIES} for the connection type and hides
  * what that type cannot do; the API refuses those settings as well.
  */
 
-export const zktecoConnectionTypeSchema = z.enum(['zkbio', 'device']);
+export const zktecoConnectionTypeSchema = z.enum(['zkbio', 'device', 'c3']);
 export type ZktecoConnectionType = z.infer<typeof zktecoConnectionTypeSchema>;
 
 /** Body for `PUT /integrations/zkteco`. Verified against the server/device before it is stored. */
@@ -42,6 +46,18 @@ export const connectZktecoSchema = z.discriminatedUnion('connectionType', [
      */
     recordSize: z.union([z.literal(28), z.literal(72)]).optional(),
   }),
+  z.object({
+    connectionType: z.literal('c3'),
+    /** Public IP or host name of the controller (port-forwarded); LAN addresses are refused. */
+    host: z.string().trim().min(1).max(253),
+    port: z.number().int().min(1).max(65535).default(4370),
+    /** The controller's communication password (ComPwd); empty when none is set. */
+    commPassword: z
+      .string()
+      .regex(/^[\x21-\x7e]*$/)
+      .max(32)
+      .default(''),
+  }),
 ]);
 export type ConnectZktecoInput = z.infer<typeof connectZktecoSchema>;
 
@@ -57,6 +73,9 @@ export const zktecoDoorTargetSchema = z.object({
 export type ZktecoDoorTarget = z.infer<typeof zktecoDoorTargetSchema>;
 
 const resourceId = z.string().trim().min(1).max(100);
+
+/** A C3 controller's door number: C3-100 has one, C3-200 two, C3-400 four. */
+export const zktecoC3DoorSchema = z.number().int().min(1).max(4);
 
 function isTimeZone(value: string): boolean {
   try {
@@ -92,6 +111,11 @@ export const zktecoSettingsSchema = z.object({
   deviceLocations: z
     .record(resourceId, resourceId)
     .refine((map) => Object.keys(map).length <= 200, 'Too many devices'),
+  /**
+   * c3: the doors every active member is authorised on (the controller's
+   * `userauthorize` table). Ignored by the other connection types.
+   */
+  authorizeDoors: z.array(zktecoC3DoorSchema).min(1).max(4),
   /** The console's "open door" target. A standalone device always opens its own lock. */
   checkInDoor: zktecoDoorTargetSchema.nullable(),
   /** How long the console's "open door" keeps the lock released, in seconds. */
@@ -117,6 +141,7 @@ export const DEFAULT_ZKTECO_SETTINGS: ZktecoSettings = {
   blockOnFreeze: true,
   importEvents: true,
   deviceLocations: {},
+  authorizeDoors: [1],
   checkInDoor: null,
   openSeconds: 5,
   insideZoneCode: null,
@@ -127,6 +152,16 @@ export const DEFAULT_ZKTECO_SETTINGS: ZktecoSettings = {
 export const DEFAULT_ZKTECO_DEVICE_SETTINGS: ZktecoSettings = {
   ...DEFAULT_ZKTECO_SETTINGS,
   onExpiry: 'delete',
+};
+
+/**
+ * Defaults for a C3 controller: deletion on expiry, and "open door" opens door 1
+ * (the door members are authorised on) until the owner picks another.
+ */
+export const DEFAULT_ZKTECO_C3_SETTINGS: ZktecoSettings = {
+  ...DEFAULT_ZKTECO_SETTINGS,
+  onExpiry: 'delete',
+  checkInDoor: { kind: 'door', id: '1' },
 };
 
 /** What a connection type can do: the card hides everything that is `false`/absent. */
@@ -145,6 +180,15 @@ export const zktecoCapabilitiesSchema = z.object({
   whoIsInside: z.boolean(),
   importEvents: z.boolean(),
   deviceLocations: z.boolean(),
+  /** c3: the owner picks which doors members are authorised on. */
+  authorizeDoors: z.boolean(),
+  /**
+   * Members without an access card number are not pushed: the card is the only
+   * credential the controller checks (c3).
+   */
+  cardRequired: z.boolean(),
+  /** Expiry deletes the person's biometrics with them (fingerprint/face terminals). */
+  deletesBiometrics: z.boolean(),
 });
 export type ZktecoCapabilities = z.infer<typeof zktecoCapabilitiesSchema>;
 
@@ -161,6 +205,9 @@ export const ZKTECO_CAPABILITIES: Record<ZktecoConnectionType, ZktecoCapabilitie
     whoIsInside: true,
     importEvents: true,
     deviceLocations: true,
+    authorizeDoors: false,
+    cardRequired: false,
+    deletesBiometrics: false,
   },
   device: {
     onExpiry: ['delete'],
@@ -174,6 +221,27 @@ export const ZKTECO_CAPABILITIES: Record<ZktecoConnectionType, ZktecoCapabilitie
     whoIsInside: false,
     importEvents: true,
     deviceLocations: true,
+    authorizeDoors: false,
+    cardRequired: false,
+    deletesBiometrics: true,
+  },
+  c3: {
+    onExpiry: ['delete'],
+    // Always on: a C3 member is nothing but a card, so the switch is not offered.
+    syncCard: false,
+    syncPhoto: false,
+    accessLevels: false,
+    entranceLevels: false,
+    // StartTime/EndTime encoding on the wire is unconfirmed; expiry is enforced by deletion.
+    validityWindow: false,
+    remoteOpen: true,
+    chooseDoor: true,
+    whoIsInside: false,
+    importEvents: true,
+    deviceLocations: true,
+    authorizeDoors: true,
+    cardRequired: true,
+    deletesBiometrics: false,
   },
 };
 
@@ -212,6 +280,8 @@ export const zktecoFailureReasonSchema = z.enum([
   'blocked_host',
   'invalid_connection',
   'protocol',
+  /** The controller closed the connection at once: another program holds its only session. */
+  'busy',
 ]);
 export type ZktecoFailureReason = z.infer<typeof zktecoFailureReasonSchema>;
 
@@ -219,7 +289,7 @@ export type ZktecoFailureReason = z.infer<typeof zktecoFailureReasonSchema>;
 export const zktecoTestResponseSchema = z.object({
   ok: z.boolean(),
   reason: zktecoFailureReasonSchema.optional(),
-  /** Standalone device only: what the device reported about itself. */
+  /** Standalone device or C3 controller only: what it reported about itself. */
   device: z
     .object({
       serialNumber: z.string().nullable(),
@@ -227,6 +297,8 @@ export const zktecoTestResponseSchema = z.object({
       firmwareVersion: z.string().nullable(),
       userCount: z.number().int().nullable(),
       userCapacity: z.number().int().nullable(),
+      /** c3 only: how many doors the controller drives. */
+      doorCount: z.number().int().nullable().optional(),
     })
     .optional(),
 });
@@ -241,7 +313,7 @@ export const zktecoResourcesSchema = z.object({
       /** Serial number: the key {@link ZktecoSettings.deviceLocations} uses. */
       sn: z.string(),
       name: z.string(),
-      module: z.enum(['access', 'entrance', 'device']),
+      module: z.enum(['access', 'entrance', 'device', 'controller']),
       online: z.boolean().nullable(),
     }),
   ),
@@ -304,7 +376,7 @@ export type ZktecoOpenDoorInput = z.infer<typeof zktecoOpenDoorSchema>;
 export const zktecoOpenDoorResponseSchema = z.object({
   ok: z.boolean(),
   reason: z
-    .enum(['no_door_selected', 'unreachable', 'timeout', 'unauthorized', 'rejected'])
+    .enum(['no_door_selected', 'unreachable', 'timeout', 'unauthorized', 'rejected', 'busy'])
     .optional(),
 });
 export type ZktecoOpenDoorResponse = z.infer<typeof zktecoOpenDoorResponseSchema>;
