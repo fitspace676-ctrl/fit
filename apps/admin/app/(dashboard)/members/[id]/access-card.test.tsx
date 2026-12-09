@@ -6,12 +6,17 @@ import type { ZktecoMemberCard } from '@fit/types';
 import { AccessCard } from './access-card';
 import { getZktecoMemberCard, setZktecoMemberCard } from '../../integrations/zkteco-actions';
 vi.mock('../../integrations/zkteco-actions', () => ({
-  getZktecoMemberCard: vi.fn(), setZktecoMemberCard: vi.fn(),
+  getZktecoMemberCard: vi.fn(),
+  setZktecoMemberCard: vi.fn(),
 }));
 const t = en.admin.integrations.zkteco;
 const card: ZktecoMemberCard = {
-  gymMemberId: 'member-id', cardNumber: '001234', pin: '20042',
-  turnstile: 'synced', syncedAt: '2026-10-01T10:00:00Z', lastError: null,
+  gymMemberId: 'member-id',
+  cardNumber: '001234',
+  pin: '20042',
+  turnstile: 'synced',
+  syncedAt: '2026-10-01T10:00:00Z',
+  lastError: null,
 };
 beforeEach(() => {
   vi.resetAllMocks();
@@ -32,12 +37,18 @@ it('shows the saved number and turnstile status', async () => {
   expect(screen.getByRole('button', { name: t.saveCard })).toBeDisabled();
 });
 it('shows no card when none is saved', async () => {
-  vi.mocked(getZktecoMemberCard).mockResolvedValue({ ok: true, data: { ...card, cardNumber: null, turnstile: 'not_sent' } });
+  vi.mocked(getZktecoMemberCard).mockResolvedValue({
+    ok: true,
+    data: { ...card, cardNumber: null, turnstile: 'not_sent' },
+  });
   await show();
   expect(screen.getByText(t.noCard)).toBeInTheDocument();
 });
 it('refreshes the number and status from the save response', async () => {
-  vi.mocked(setZktecoMemberCard).mockResolvedValue({ ok: true, data: { ...card, cardNumber: '987654', turnstile: 'pending' } });
+  vi.mocked(setZktecoMemberCard).mockResolvedValue({
+    ok: true,
+    data: { ...card, cardNumber: '987654', turnstile: 'pending' },
+  });
   await show();
   fireEvent.change(screen.getByLabelText(t.cardNumber), { target: { value: '987654' } });
   fireEvent.click(screen.getByRole('button', { name: t.saveCard }));
@@ -47,7 +58,10 @@ it('refreshes the number and status from the save response', async () => {
   expect(setZktecoMemberCard).toHaveBeenCalledWith('member-id', '987654');
 });
 it('requires confirmation to clear and allows cancellation', async () => {
-  vi.mocked(setZktecoMemberCard).mockResolvedValue({ ok: true, data: { ...card, cardNumber: null, turnstile: 'not_sent' } });
+  vi.mocked(setZktecoMemberCard).mockResolvedValue({
+    ok: true,
+    data: { ...card, cardNumber: null, turnstile: 'not_sent' },
+  });
   await show();
   fireEvent.click(screen.getByRole('button', { name: t.clearCard }));
   const dialog = await screen.findByRole('dialog');
@@ -55,7 +69,9 @@ it('requires confirmation to clear and allows cancellation', async () => {
   fireEvent.click(within(dialog).getByRole('button', { name: t.cancel }));
   expect(setZktecoMemberCard).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: t.clearCard }));
-  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t.clearCard }));
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: t.clearCard }),
+  );
   await screen.findByText(t.noCard);
   expect(setZktecoMemberCard).toHaveBeenCalledWith('member-id', null);
 });
@@ -75,7 +91,10 @@ it('explains duplicate card conflicts and preserves the current number', async (
   expect(screen.getByText('001234')).toBeInTheDocument();
 });
 it('maps a failed sync error to the existing translation', async () => {
-  vi.mocked(getZktecoMemberCard).mockResolvedValue({ ok: true, data: { ...card, turnstile: 'failed', lastError: 'timeout' } });
+  vi.mocked(getZktecoMemberCard).mockResolvedValue({
+    ok: true,
+    data: { ...card, turnstile: 'failed', lastError: 'timeout' },
+  });
   await show();
   expect(screen.getByText(`${t.cardStatus.failed}: ${t.errors.timeout}`)).toBeInTheDocument();
 });

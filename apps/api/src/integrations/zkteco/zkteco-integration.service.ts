@@ -410,10 +410,7 @@ export class ZktecoIntegrationService {
   }
 
   /** Staff: set or clear a member's access card; the next sync carries it to the turnstile. */
-  async setMemberCard(
-    gymMemberId: string,
-    cardNumber: string | null,
-  ): Promise<ZktecoMemberCard> {
+  async setMemberCard(gymMemberId: string, cardNumber: string | null): Promise<ZktecoMemberCard> {
     const gymId = this.tenant.gymId;
     const member = await this.prisma.client.gymMember.findFirst({
       where: { id: gymMemberId, gymId, role: Role.MEMBER },

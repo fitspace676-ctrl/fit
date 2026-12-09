@@ -158,7 +158,14 @@ describe('ZKTeco action boundary', () => {
 });
 describe('member access cards', () => {
   it.each(['1', '4294967295', null])('saves valid card %s', async (card) => {
-    const data = { gymMemberId: 'member-id', cardNumber: card, pin: null, turnstile: 'not_sent', syncedAt: null, lastError: null };
+    const data = {
+      gymMemberId: 'member-id',
+      cardNumber: card,
+      pin: null,
+      turnstile: 'not_sent',
+      syncedAt: null,
+      lastError: null,
+    };
     vi.mocked(requestZkteco).mockResolvedValue(data);
     expect(await setZktecoMemberCard('member-id', card)).toEqual({ ok: true, data });
     expect(requestZkteco).toHaveBeenCalledWith('PUT', '/members/member-id/card', {
@@ -189,10 +196,18 @@ describe('member access cards', () => {
   });
 });
 
-
 it('lets reception read a member card without owner configuration access', async () => {
-  vi.mocked(getServerSession).mockResolvedValue({ role: 'RECEPTIONIST' } as Awaited<ReturnType<typeof getServerSession>>);
-  const data = { gymMemberId: 'member-id', cardNumber: '001234', pin: null, turnstile: 'not_sent', syncedAt: null, lastError: null };
+  vi.mocked(getServerSession).mockResolvedValue({ role: 'RECEPTIONIST' } as Awaited<
+    ReturnType<typeof getServerSession>
+  >);
+  const data = {
+    gymMemberId: 'member-id',
+    cardNumber: '001234',
+    pin: null,
+    turnstile: 'not_sent',
+    syncedAt: null,
+    lastError: null,
+  };
   vi.mocked(requestZkteco).mockResolvedValue(data);
   expect(await getZktecoMemberCard('member-id')).toEqual({ ok: true, data });
   expect(requestZkteco).toHaveBeenCalledWith('GET', '/members/member-id/card');

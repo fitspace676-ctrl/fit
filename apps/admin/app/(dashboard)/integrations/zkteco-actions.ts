@@ -148,7 +148,9 @@ export async function setZktecoMemberCard(memberId: string, cardNumber: string |
     return { ok: false, error: 'invalidCard' };
   try {
     const data = await requestZkteco<ZktecoMemberCard>(
-      'PUT', `/members/${encodeURIComponent(memberId)}/card`, parsed.data,
+      'PUT',
+      `/members/${encodeURIComponent(memberId)}/card`,
+      parsed.data,
     );
     revalidatePath(`/members/${memberId}`);
     return { ok: true, data };
@@ -164,7 +166,8 @@ export async function getZktecoMemberCard(memberId: string) {
   if (!memberId || memberId.length > 64) return { ok: false, error: 'invalid' };
   try {
     const data = await requestZkteco<ZktecoMemberCard>(
-      'GET', `/members/${encodeURIComponent(memberId)}/card`,
+      'GET',
+      `/members/${encodeURIComponent(memberId)}/card`,
     );
     return { ok: true, data };
   } catch (error) {
