@@ -24,7 +24,7 @@ export const KIND_TO_WIRE: Record<DbPaymentMethod, PaymentMethod> = {
  * they cannot disagree.
  */
 export function paymentMethodName(
-  payment: { method: DbPaymentMethod; gymPaymentMethod?: { name: string } | null },
+  payment: { method: DbPaymentMethod; gymPaymentMethod?: { name: string | null } | null },
   builtinLabel: (method: DbPaymentMethod) => string,
 ): string {
   return payment.gymPaymentMethod?.name ?? builtinLabel(payment.method);

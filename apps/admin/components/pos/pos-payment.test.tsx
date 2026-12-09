@@ -31,7 +31,8 @@ function method(
 
 const METHODS: GymPaymentMethod[] = [
   method({ id: 'pm_card', name: 'Front terminal', kind: 'card', description: 'Bank terminal' }),
-  method({ id: 'pm_cash', name: 'Cash', kind: 'cash', isSystem: true }),
+  // An unrenamed built-in: no stored text, labelled from the console's catalogue.
+  method({ id: 'pm_cash', name: null, kind: 'cash', isSystem: true }),
   method({ id: 'pm_gift', name: 'Gift card', kind: 'card', description: 'Paper voucher' }),
   method({ id: 'pm_balance', name: 'Club balance', kind: 'member_account' }),
 ];
@@ -72,7 +73,7 @@ describe('PosPayment', () => {
     const tiles = screen.getAllByRole('button', { pressed: false }).map((tile) => tile.textContent);
     expect(tiles).toEqual([
       'Front terminalBank terminal',
-      'Cash',
+      `${messages.admin.pos.payment.methods.cash}${messages.admin.pos.payment.methods.cashHint}`,
       'Gift cardPaper voucher',
       'Club balance',
     ]);
@@ -98,5 +99,25 @@ describe('PosPayment', () => {
     expect(input.gymPaymentMethodId).toBe('pm_gift');
     expect(input.receipt.paymentMethod).toBe('card');
     expect(input.receipt.paymentMethodLabel).toBe('Gift card');
+  });
+
+  it('sends no label for an unrenamed built-in, so the receipt translates it', async () => {
+    const user = userEvent.setup();
+    renderPayment();
+
+    await user.click(
+      screen.getByRole('button', { name: new RegExp(messages.admin.pos.payment.methods.cash) }),
+    );
+    await user.type(screen.getByLabelText(messages.admin.pos.payment.cashReceived), '5');
+    await user.click(screen.getByRole('button', { name: 'Complete sale' }));
+
+    await waitFor(() => expect(recordPosSaleAction).toHaveBeenCalledTimes(1));
+    const input = recordPosSaleAction.mock.calls[0]![0] as {
+      gymPaymentMethodId?: string;
+      receipt: { paymentMethod: string; paymentMethodLabel?: string };
+    };
+    expect(input.gymPaymentMethodId).toBe('pm_cash');
+    expect(input.receipt.paymentMethod).toBe('cash');
+    expect(input.receipt.paymentMethodLabel).toBeUndefined();
   });
 });

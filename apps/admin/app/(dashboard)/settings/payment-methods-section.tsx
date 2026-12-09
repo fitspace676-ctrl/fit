@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState, type KeyboardEvent } from 'react';
-import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import * as stylex from '@stylexjs/stylex';
 import {
@@ -15,6 +14,7 @@ import {
 } from '@fit/types';
 import { Button, Switch } from '@fit/ui-kit';
 import { Icon, useToast } from '@/components/ui';
+import { usePaymentMethodText } from '@/lib/use-payment-method-text';
 import {
   createPaymentMethodAction,
   deletePaymentMethodAction,
@@ -80,9 +80,21 @@ const styles = stylex.create({
     fontSize: '0.75rem',
     color: 'var(--color-text-secondary)',
   },
-  moveGroup: {
+  // The reorder / delete buttons and the on/off switch share the header line,
+  // after the label; on a narrow screen they wrap together under it.
+  rowControls: {
     display: 'flex',
+    alignItems: 'center',
     gap: '0.25rem',
+    flex: '0 0 auto',
+  },
+  // The kit Switch is a full-width row by default; here it sits inline, its
+  // visible label beside the track.
+  switchInline: {
+    width: 'auto',
+    gap: '0.5rem',
+    paddingBlock: 0,
+    marginInlineStart: '0.5rem',
   },
   iconBtn: {
     display: 'inline-flex',
@@ -228,7 +240,7 @@ const styles = stylex.create({
  */
 export function PaymentMethodsSection({ initial }: { initial: GymPaymentMethodList | null }) {
   const t = useTranslations('admin.settings.paymentMethods');
-  const router = useRouter();
+  const textOf = usePaymentMethodText();
   const { toast } = useToast();
   const [list, setList] = useState<GymPaymentMethodList | null>(initial);
   const [busy, setBusy] = useState(false);
@@ -258,7 +270,9 @@ export function PaymentMethodsSection({ initial }: { initial: GymPaymentMethodLi
       }
       setList(result.data);
       toast(message, { tone: 'success', icon: 'check' });
-      router.refresh();
+      // No `router.refresh()`: the returned list is the whole truth for this card,
+      // and re-rendering the settings page would hand the general form new props
+      // for nothing. The till and member pages read the list on their own render.
       return true;
     } finally {
       setBusy(false);
@@ -295,20 +309,25 @@ export function PaymentMethodsSection({ initial }: { initial: GymPaymentMethodLi
               // Switching off is the "remove" for a method with history: the
               // toast says what that means for the till and for past payments.
               active
-                ? t('toast.activated', { name: method.name })
-                : t('toast.deactivated', { name: method.name }),
+                ? t('toast.activated', { name: textOf(method).label })
+                : t('toast.deactivated', { name: textOf(method).label }),
             )
           }
           onSave={(patch) =>
             run(
               () => updatePaymentMethodAction(method.id, patch),
-              t('toast.saved', { name: patch.name ?? method.name }),
+              t('toast.saved', {
+                name:
+                  patch.name === undefined
+                    ? textOf(method).label
+                    : textOf({ ...method, name: patch.name }).label,
+              }),
             )
           }
           onRemove={() =>
             void run(
               () => deletePaymentMethodAction(method.id),
-              t('toast.removed', { name: method.name }),
+              t('toast.removed', { name: textOf(method).label }),
             )
           }
         />
@@ -343,7 +362,14 @@ export function PaymentMethodsSection({ initial }: { initial: GymPaymentMethodLi
   );
 }
 
-/** One method: its switch, inline name + second line, and its place in the order. */
+/**
+ * One method: a compact header (its label and kind, the reorder / delete buttons
+ * and a labelled on/off switch on one line), then its name and second line.
+ *
+ * A built-in method the gym never renamed has no stored text: its label and
+ * second line are this console's translations. Its fields start from those, and
+ * clearing the name returns a renamed built-in to the translated label.
+ */
 function MethodRow({
   method,
   busy,
@@ -362,29 +388,39 @@ function MethodRow({
   isLastActive: boolean;
   onMove: (by: -1 | 1) => void;
   onToggle: (active: boolean) => void;
-  onSave: (patch: { name?: string; description?: string | null }) => Promise<boolean>;
+  onSave: (patch: { name?: string | null; description?: string | null }) => Promise<boolean>;
   onRemove: () => void;
 }) {
   const t = useTranslations('admin.settings.paymentMethods');
-  const [name, setName] = useState(method.name);
-  const [description, setDescription] = useState(method.description ?? '');
+  const textOf = usePaymentMethodText();
+  const text = textOf(method);
+  /** What a built-in is called when the gym has not renamed it, in this console's language. */
+  const builtinLabel = textOf({ ...method, name: null }).label;
+  const shownHint = text.hint ?? '';
+
+  const [name, setName] = useState(text.label);
+  const [description, setDescription] = useState(shownHint);
   const trimmedName = name.trim();
   const trimmedDescription = description.trim();
-  const dirty =
-    trimmedName.length > 0 &&
-    (trimmedName !== method.name || trimmedDescription !== (method.description ?? ''));
+
+  // A built-in may be cleared back to its translated label; a gym's own method
+  // always needs a name.
+  const resetsName = method.isSystem && trimmedName === '';
+  const nameChanged = resetsName ? method.name !== null : trimmedName !== text.label;
+  const nameValid = resetsName || trimmedName.length > 0;
+  const descriptionChanged = trimmedDescription !== shownHint;
+  const dirty = nameValid && (nameChanged || descriptionChanged);
 
   function save(): void {
     if (!dirty || busy) return;
     void onSave({
-      ...(trimmedName !== method.name ? { name: trimmedName } : {}),
-      ...(trimmedDescription !== (method.description ?? '')
-        ? { description: trimmedDescription || null }
-        : {}),
+      ...(nameChanged ? { name: resetsName ? null : trimmedName } : {}),
+      ...(descriptionChanged ? { description: trimmedDescription || null } : {}),
     });
   }
 
-  // Enter saves this row instead of submitting the settings form around it.
+  // Enter saves this row; the section is not inside the settings form, but a
+  // stray submit of anything around it must still never be possible.
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
     if (event.key !== 'Enter') return;
     event.preventDefault();
@@ -397,17 +433,17 @@ function MethodRow({
     <div {...stylex.props(styles.row, !method.active && styles.rowOff)}>
       <div {...stylex.props(styles.rowHead)}>
         <div {...stylex.props(styles.rowTitle)}>
-          <span {...stylex.props(styles.rowName)}>{method.name}</span>
+          <span {...stylex.props(styles.rowName)}>{text.label}</span>
           <span {...stylex.props(styles.rowKind)}>
             {t('countsAs', { kind: t(`kinds.${KIND_KEY[method.kind]}.label`) })}
             {method.isSystem ? ` · ${t('builtIn')}` : ''}
           </span>
         </div>
-        <div {...stylex.props(styles.moveGroup)}>
+        <div {...stylex.props(styles.rowControls)}>
           <button
             type="button"
-            aria-label={t('moveUp', { name: method.name })}
-            title={t('moveUp', { name: method.name })}
+            aria-label={t('moveUp', { name: text.label })}
+            title={t('moveUp', { name: text.label })}
             disabled={busy || isFirst}
             onClick={() => onMove(-1)}
             {...stylex.props(styles.iconBtn)}
@@ -416,8 +452,8 @@ function MethodRow({
           </button>
           <button
             type="button"
-            aria-label={t('moveDown', { name: method.name })}
-            title={t('moveDown', { name: method.name })}
+            aria-label={t('moveDown', { name: text.label })}
+            title={t('moveDown', { name: text.label })}
             disabled={busy || isLast}
             onClick={() => onMove(1)}
             {...stylex.props(styles.iconBtn)}
@@ -427,8 +463,8 @@ function MethodRow({
           {removable ? (
             <button
               type="button"
-              aria-label={t('remove', { name: method.name })}
-              title={t('remove', { name: method.name })}
+              aria-label={t('remove', { name: text.label })}
+              title={t('remove', { name: text.label })}
               disabled={busy || isLastActive}
               onClick={onRemove}
               {...stylex.props(styles.iconBtn)}
@@ -436,15 +472,15 @@ function MethodRow({
               <Icon name="trash" {...stylex.props(styles.kitGlyph)} />
             </button>
           ) : null}
+          <Switch
+            label={t('activeShort')}
+            checked={method.active}
+            // The last method on cannot go off — the till would have nothing to offer.
+            disabled={busy || isLastActive}
+            onChange={onToggle}
+            xstyle={styles.switchInline}
+          />
         </div>
-        <Switch
-          label={t('activeLabel', { name: method.name })}
-          hideLabel
-          checked={method.active}
-          // The last method on cannot go off — the till would have nothing to offer.
-          disabled={busy || isLastActive}
-          onChange={onToggle}
-        />
       </div>
 
       <div {...stylex.props(styles.fields)}>
@@ -452,8 +488,8 @@ function MethodRow({
           type="text"
           value={name}
           maxLength={GYM_PAYMENT_METHOD_NAME_MAX}
-          aria-label={t('nameAria', { name: method.name })}
-          placeholder={t('namePlaceholder')}
+          aria-label={t('nameAria', { name: text.label })}
+          placeholder={method.isSystem ? builtinLabel : t('namePlaceholder')}
           onChange={(event) => setName(event.target.value)}
           onKeyDown={onKeyDown}
           disabled={busy}
@@ -463,7 +499,7 @@ function MethodRow({
           type="text"
           value={description}
           maxLength={GYM_PAYMENT_METHOD_DESCRIPTION_MAX}
-          aria-label={t('descriptionAria', { name: method.name })}
+          aria-label={t('descriptionAria', { name: text.label })}
           placeholder={t('descriptionPlaceholder')}
           onChange={(event) => setDescription(event.target.value)}
           onKeyDown={onKeyDown}

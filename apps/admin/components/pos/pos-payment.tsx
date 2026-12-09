@@ -28,6 +28,7 @@ import {
   usePosCart,
 } from '@/stores/pos-cart-store';
 import { useGymTimeZone } from '@/components/gym-timezone';
+import { usePaymentMethodText } from '@/lib/use-payment-method-text';
 import { createDateTimeFormat, defaultLocale } from '@fit/i18n';
 
 /** A finished sale, snapshotted at completion so the success screen survives the cart reset. */
@@ -557,6 +558,8 @@ export function PosPayment({
     dialogRef.current?.focus();
   }, []);
 
+  /** A method's label and second line in this console's language. */
+  const textOf = usePaymentMethodText();
   /** The method picked, while the gym still offers it. */
   const picked = methods.find((entry) => entry.id === methodId) ?? null;
   const methodOffered = method !== null && picked !== null;
@@ -608,8 +611,10 @@ export function PosPayment({
       discountTotal,
       total,
       paymentMethod: method,
-      // The gym's own name goes on the receipt; what it counts as is `paymentMethod`.
-      ...(picked ? { paymentMethodLabel: picked.name } : {}),
+      // A name the gym gave the method goes on the emailed receipt as written. An
+      // unrenamed built-in sends none, so the receipt labels it in its own
+      // language (the gym's), like every receipt before named methods.
+      ...(picked?.name ? { paymentMethodLabel: picked.name } : {}),
       cashTendered: tendered,
       changeDue: change,
       memberName: member?.name ?? null,
@@ -643,7 +648,7 @@ export function PosPayment({
 
     setCompleted({
       method,
-      methodLabel: picked?.name ?? method,
+      methodLabel: picked ? textOf(picked).label : method,
       total,
       tendered,
       change,
@@ -686,6 +691,7 @@ export function PosPayment({
                 // gym named it.
                 const disabled = entry.kind === 'member_account' && member === null;
                 const selected = methodId === entry.id;
+                const text = textOf(entry);
                 return (
                   <button
                     key={entry.id}
@@ -698,9 +704,9 @@ export function PosPayment({
                       selected ? styles.methodBtnSelected : styles.methodBtnIdle,
                     )}
                   >
-                    <span {...stylex.props(styles.methodLabel)}>{entry.name}</span>
-                    {entry.description ? (
-                      <span {...stylex.props(styles.methodHint)}>{entry.description}</span>
+                    <span {...stylex.props(styles.methodLabel)}>{text.label}</span>
+                    {text.hint ? (
+                      <span {...stylex.props(styles.methodHint)}>{text.hint}</span>
                     ) : null}
                   </button>
                 );

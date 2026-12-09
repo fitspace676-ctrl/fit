@@ -5,6 +5,7 @@ import {
   createGymPaymentMethodSchema,
   defaultGymPaymentMethods,
   parseBuiltinPaymentMethodId,
+  paymentMethodText,
   reorderGymPaymentMethodsSchema,
   togglesForMethods,
   updateGymPaymentMethodSchema,
@@ -13,27 +14,57 @@ import { recordPosSaleSchema } from './orders';
 
 describe('defaultGymPaymentMethods', () => {
   it('serves the built-ins in the old till order, switched on by the legacy toggles', () => {
-    const methods = defaultGymPaymentMethods(gymPaymentMethodsSchema.parse({}), 'en');
-    expect(methods.map((method) => [method.kind, method.name, method.active])).toEqual([
-      ['cash', 'Cash', true],
-      ['card', 'Card', true],
-      ['bank_transfer', 'Bank transfer', false],
-      ['member_account', 'Member account', true],
+    const methods = defaultGymPaymentMethods(gymPaymentMethodsSchema.parse({}));
+    expect(methods.map((method) => [method.kind, method.active])).toEqual([
+      ['cash', true],
+      ['card', true],
+      ['bank_transfer', false],
+      ['member_account', true],
     ]);
     expect(methods.every((method) => method.virtual && method.isSystem && !method.used)).toBe(true);
   });
 
-  it('names them in Georgian for a Georgian gym', () => {
-    const [cash] = defaultGymPaymentMethods(gymPaymentMethodsSchema.parse({}), 'ka');
-    expect(cash?.name).toBe('ნაღდი ფული');
+  it('stores no label, so each reader translates it', () => {
+    const methods = defaultGymPaymentMethods(gymPaymentMethodsSchema.parse({}));
+    expect(methods.every((method) => method.name === null && method.description === null)).toBe(
+      true,
+    );
   });
 
   it('keeps a switched-off kind switched off', () => {
-    const methods = defaultGymPaymentMethods(
-      gymPaymentMethodsSchema.parse({ acceptCash: false }),
-      'en',
-    );
+    const methods = defaultGymPaymentMethods(gymPaymentMethodsSchema.parse({ acceptCash: false }));
     expect(methods.find((method) => method.kind === 'cash')?.active).toBe(false);
+  });
+});
+
+describe('paymentMethodText', () => {
+  const builtin = (kind: string) => ({ label: `label:${kind}`, hint: `hint:${kind}` });
+
+  it("translates an unrenamed built-in in the reader's language", () => {
+    expect(
+      paymentMethodText({ name: null, kind: 'cash', description: null, isSystem: true }, builtin),
+    ).toEqual({ label: 'label:cash', hint: 'hint:cash' });
+  });
+
+  it("shows a gym's own name and second line as stored", () => {
+    expect(
+      paymentMethodText(
+        { name: 'Front terminal', kind: 'card', description: null, isSystem: true },
+        builtin,
+      ),
+    ).toEqual({ label: 'Front terminal', hint: 'hint:card' });
+    expect(
+      paymentMethodText(
+        { name: 'Gift card', kind: 'card', description: null, isSystem: false },
+        builtin,
+      ),
+    ).toEqual({ label: 'Gift card', hint: null });
+  });
+
+  it("drops a built-in's second line the gym cleared", () => {
+    expect(
+      paymentMethodText({ name: null, kind: 'card', description: '', isSystem: true }, builtin),
+    ).toEqual({ label: 'label:card', hint: null });
   });
 });
 

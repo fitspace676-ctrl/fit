@@ -3906,7 +3906,7 @@ const DETAIL_ROW_LIMIT = 5000;
  */
 function paymentLabel(
   s: ReportStrings,
-  payment: { method: string; gymPaymentMethod?: { name: string } | null },
+  payment: { method: string; gymPaymentMethod?: { name: string | null } | null },
 ): string {
   return payment.gymPaymentMethod?.name ?? paymentMethodLabel(s, payment.method);
 }
@@ -4214,7 +4214,7 @@ interface SoldLine {
     payment: {
       method: PaymentMethod;
       provider: string;
-      gymPaymentMethod?: { name: string } | null;
+      gymPaymentMethod?: { name: string | null } | null;
     } | null;
   };
   item: { label: string; amount: number; qty: number };

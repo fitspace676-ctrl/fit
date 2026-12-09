@@ -209,8 +209,9 @@ async function paymentMethodWrite(
   }
   try {
     const data = await call();
-    // The till and the member form read the list on render.
-    revalidatePath('/settings');
+    // The till reads the list on render. `/settings` is deliberately NOT
+    // revalidated: the action already returns the whole list, and re-rendering
+    // the settings page would re-render the general form around this card.
     revalidatePath('/pos');
     return { ok: true, data };
   } catch (error) {

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Card } from '@fit/ui-kit';
 import Link from 'next/link';
-import { getLocale, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 import * as stylex from '@stylexjs/stylex';
 import {
   Permission,
@@ -186,10 +186,9 @@ export default async function PosPage() {
   // set the API itself serves a gym that never edited its list.
   const paymentMethods =
     methodList?.methods ??
-    defaultGymPaymentMethods(
-      settings?.payments ?? gymPaymentMethodsSchema.parse({}),
-      (await getLocale()) === 'ka' ? 'ka' : 'en',
-    ).filter((method) => method.active);
+    defaultGymPaymentMethods(settings?.payments ?? gymPaymentMethodsSchema.parse({})).filter(
+      (method) => method.active,
+    );
 
   // Settings → Receipts: which of the two hand-overs the confirmation screen offers
   // once the sale is settled — the printed slip and the emailed copy.

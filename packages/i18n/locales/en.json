@@ -2990,7 +2990,7 @@
         "moveUp": "Move {name} up",
         "moveDown": "Move {name} down",
         "remove": "Delete {name}",
-        "activeLabel": "{name} is on at the till",
+        "activeShort": "Active",
         "nameAria": "Name of {name}",
         "descriptionAria": "Second line for {name}",
         "namePlaceholder": "Name, e.g. Front desk terminal",

@@ -10,7 +10,7 @@ type Kind = 'CASH' | 'CARD' | 'BANK_TRANSFER' | 'MEMBER_ACCOUNT';
 interface Row {
   id: string;
   gymId: string;
-  name: string;
+  name: string | null;
   kind: Kind;
   description: string | null;
   active: boolean;
@@ -35,7 +35,7 @@ function fakeDb(options: { rows?: Partial<Row>[]; settings?: unknown } = {}) {
   const rows: Row[] = (options.rows ?? []).map((row, index) => ({
     id: row.id ?? `pm_${++seq}`,
     gymId: row.gymId ?? 'gym-a',
-    name: row.name ?? `Method ${index}`,
+    name: row.name === undefined ? `Method ${index}` : row.name,
     kind: row.kind ?? 'CARD',
     description: row.description ?? null,
     active: row.active ?? true,
@@ -115,10 +115,11 @@ function setup(options: Parameters<typeof fakeDb>[0] & { role?: string } = {}) {
   return { ...db, service: new PaymentMethodsService(prisma, tenant) };
 }
 
+/** Built-in rows the gym never renamed: no stored label. */
 const BUILTINS = [
-  { name: 'Cash', kind: 'CASH', isSystem: true },
-  { name: 'Card', kind: 'CARD', isSystem: true },
-  { name: 'Member account', kind: 'MEMBER_ACCOUNT', isSystem: true },
+  { name: null, kind: 'CASH', isSystem: true },
+  { name: null, kind: 'CARD', isSystem: true },
+  { name: null, kind: 'MEMBER_ACCOUNT', isSystem: true },
 ] as const;
 
 describe('PaymentMethodsService', () => {
@@ -135,13 +136,13 @@ describe('PaymentMethodsService', () => {
     expect(rows).toHaveLength(0);
   });
 
-  it('localises the virtual defaults to the gym language', async () => {
+  it('serves the virtual defaults unnamed, for each reader to translate', async () => {
     const { service } = setup({ settings: { locale: { language: 'ka' } } });
     const { methods } = await service.list(false);
-    expect(methods.map((method) => method.name)).toEqual([
-      'ნაღდი ფული',
-      'ბარათი',
-      'წევრის ანგარიში',
+    expect(methods.map((method) => [method.name, method.description])).toEqual([
+      [null, null],
+      [null, null],
+      [null, null],
     ]);
   });
 
@@ -157,12 +158,9 @@ describe('PaymentMethodsService', () => {
     expect(list.customised).toBe(true);
     expect(rows).toHaveLength(4);
     expect(rows.every((row) => row.isSystem)).toBe(true);
-    expect(list.methods.map((method) => method.name)).toEqual([
-      'Cash',
-      'Front terminal',
-      'Bank transfer',
-      'Member account',
-    ]);
+    // Only the explicit rename stores text; the other built-ins stay unnamed.
+    expect(list.methods.map((method) => method.name)).toEqual([null, 'Front terminal', null, null]);
+    expect(rows.filter((row) => row.description !== null)).toHaveLength(0);
     // The legacy toggles follow the stored list.
     expect((gym.settings as { payments: unknown }).payments).toEqual({
       acceptCash: true,
@@ -170,6 +168,21 @@ describe('PaymentMethodsService', () => {
       acceptBankTransfer: false,
       acceptPrepaidCredits: true,
     });
+  });
+
+  it('un-renames a built-in, and keeps its cleared second line cleared', async () => {
+    const { service, rows } = setup({
+      rows: [{ id: 'pm_card', name: 'Front terminal', kind: 'CARD', isSystem: true }],
+    });
+    await service.update('pm_card', { name: null, description: null });
+    expect(rows[0]).toMatchObject({ name: null, description: '' });
+  });
+
+  it('does not let a gym-added method lose its name', async () => {
+    const { service } = setup({ rows: [...BUILTINS, { id: 'pm_gift', name: 'Gift card' }] });
+    await expect(service.update('pm_gift', { name: null })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
   });
 
   it('adds a method at the end, switched on', async () => {
@@ -184,8 +197,8 @@ describe('PaymentMethodsService', () => {
   });
 
   it('refuses a name another method already has, ignoring case', async () => {
-    const { service } = setup({ rows: [...BUILTINS] });
-    await expect(service.create({ name: 'cash', kind: 'cash' })).rejects.toBeInstanceOf(
+    const { service } = setup({ rows: [...BUILTINS, { name: 'Gift card' }] });
+    await expect(service.create({ name: 'gift CARD', kind: 'card' })).rejects.toBeInstanceOf(
       ConflictException,
     );
   });

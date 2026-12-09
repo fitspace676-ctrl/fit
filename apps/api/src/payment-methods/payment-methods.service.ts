@@ -15,7 +15,6 @@ import {
   parseBuiltinPaymentMethodId,
   Permission,
   togglesForMethods,
-  type BuiltinPaymentMethodLocale,
   type CreateGymPaymentMethodInput,
   type GymPaymentMethod,
   type GymPaymentMethodList,
@@ -154,10 +153,11 @@ export async function resolveSaleMethod(
  * (Settings → Payment methods).
  *
  * A gym that has never edited the list has no rows and is served the built-in
- * set virtually ({@link defaultGymPaymentMethods}): named in the gym's language,
- * switched on by the legacy toggles. Every write first MATERIALISES those
- * defaults as `isSystem` rows, so the first edit changes one method without
- * losing the others. After every write the legacy toggles are rewritten from the
+ * set virtually ({@link defaultGymPaymentMethods}), switched on by the legacy
+ * toggles. Every write first MATERIALISES those defaults as `isSystem` rows, so
+ * the first edit changes one method without losing the others. A built-in row
+ * stores no name or second line until the gym writes one: readers translate it
+ * into their own language (see `paymentMethodText` in `@fit/types`). After every write the legacy toggles are rewritten from the
  * stored list ({@link togglesForMethods}) so the readers of the old setting keep
  * seeing the truth.
  *
@@ -182,18 +182,14 @@ export class PaymentMethodsService {
     return gymId;
   }
 
-  /** The gym's legacy toggles + language, from its settings. */
+  /** The gym's legacy toggles, and its raw settings, from its settings row. */
   private async gymPolicy(
     db: Pick<TenantTx, 'gym'>,
     gymId: string,
-  ): Promise<{ payments: GymPaymentMethods; locale: BuiltinPaymentMethodLocale; raw: unknown }> {
+  ): Promise<{ payments: GymPaymentMethods; raw: unknown }> {
     const gym = await db.gym.findFirst({ where: { id: gymId }, select: { settings: true } });
     const parsed = gymSettingsStoredSchema.parse(gym?.settings ?? {});
-    return {
-      payments: parsed.payments,
-      locale: parsed.locale.language === 'ka' ? 'ka' : 'en',
-      raw: gym?.settings ?? {},
-    };
+    return { payments: parsed.payments, raw: gym?.settings ?? {} };
   }
 
   /**
@@ -213,7 +209,7 @@ export class PaymentMethodsService {
       methods = rows.map(toDto);
     } else {
       const policy = await this.gymPolicy(this.prisma.client, gymId);
-      methods = defaultGymPaymentMethods(policy.payments, policy.locale);
+      methods = defaultGymPaymentMethods(policy.payments);
     }
     return { methods: all ? methods : methods.filter((method) => method.active), customised };
   }
@@ -256,9 +252,17 @@ export class PaymentMethodsService {
           });
         }
       }
-      if (input.name !== undefined) {
+      if (input.name === null && !row.isSystem) {
+        // Only a built-in has a translated label to fall back to.
+        throw new BadRequestException('A payment method needs a name');
+      }
+      if (input.name) {
         this.assertUniqueName(rows, input.name, row.id);
       }
+      // On a built-in, `null` means "the translated default second line"; a
+      // cleared line is stored as `''` so it stays cleared.
+      const description =
+        input.description === null && row.isSystem ? '' : input.description;
       if (input.active === false) {
         this.assertAnotherActive(rows, row.id);
       }
@@ -266,7 +270,7 @@ export class PaymentMethodsService {
         where: { id: row.id },
         data: {
           ...(input.name !== undefined ? { name: input.name } : {}),
-          ...(input.description !== undefined ? { description: input.description } : {}),
+          ...(description !== undefined ? { description } : {}),
           ...(input.active !== undefined ? { active: input.active } : {}),
           ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
           ...(input.kind !== undefined ? { kind: KIND_TO_DB[input.kind] } : {}),
@@ -338,7 +342,7 @@ export class PaymentMethodsService {
         if (rows.length === 0) {
           const policy = await this.gymPolicy(tx, gymId);
           await tx.gymPaymentMethod.createMany({
-            data: defaultGymPaymentMethods(policy.payments, policy.locale).map((method) => ({
+            data: defaultGymPaymentMethods(policy.payments).map((method) => ({
               gymId,
               name: method.name,
               kind: KIND_TO_DB[method.kind],
@@ -401,7 +405,7 @@ export class PaymentMethodsService {
   }
 
   private assertUniqueName(rows: MethodRow[], name: string, selfId: string | null): void {
-    if (rows.some((row) => row.id !== selfId && sameName(row.name, name))) {
+    if (rows.some((row) => row.id !== selfId && row.name !== null && sameName(row.name, name))) {
       throw new ConflictException({
         message: 'Another payment method already has that name',
         code: CODES.duplicateName,

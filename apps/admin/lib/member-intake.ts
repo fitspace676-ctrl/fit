@@ -4,6 +4,7 @@ import {
   gymSettingsStoredSchema,
   startDateBounds,
   type GymMemberIntakeSettings,
+  type GymPaymentMethod,
   type GymSettings,
   type GymStartDatePolicy,
 } from '@fit/types';
@@ -36,11 +37,14 @@ export interface MemberIntakeConfig {
   paymentMethods?: MemberFormPaymentMethod[];
 }
 
-/** One payment method as the member form's picker offers it. */
-export interface MemberFormPaymentMethod {
-  id: string;
-  name: string;
-}
+/**
+ * One payment method as the member form's picker offers it. `name` is null on a
+ * built-in the gym never renamed; the form labels it in the reader's language.
+ */
+export type MemberFormPaymentMethod = Pick<
+  GymPaymentMethod,
+  'id' | 'name' | 'kind' | 'description' | 'isSystem'
+>;
 
 /**
  * The inclusive day window a membership may be scheduled to begin on.

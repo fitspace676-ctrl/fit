@@ -12,10 +12,15 @@ import { paymentMethodSchema, type PaymentMethod } from './orders';
 // integration that groups by kind keeps working unchanged.
 //
 // A gym that has never edited the list has no rows. The API then serves the
-// built-in set as VIRTUAL methods (ids `builtin:<kind>`), named in the gym's
-// language and switched on/off by the legacy Settings → Payments toggles; the
-// first edit writes them as real `isSystem` rows. Online payments are not part of
-// this list.
+// built-in set as VIRTUAL methods (ids `builtin:<kind>`), switched on/off by the
+// legacy Settings → Payments toggles; the first edit writes them as real
+// `isSystem` rows. Online payments are not part of this list.
+//
+// A built-in method carries NO stored label until the gym renames it: `name` is
+// null and every reader translates it into its own reader's language — the admin
+// and the till from their i18n catalogue (`admin.pos.payment.methods`), reports
+// and receipts from their own string tables. Only an explicit rename stores text.
+// See {@link paymentMethodText}.
 
 /** Longest name a gym may give a payment method. */
 export const GYM_PAYMENT_METHOD_NAME_MAX = 40;
@@ -49,38 +54,20 @@ export function parseBuiltinPaymentMethodId(id: string): PaymentMethod | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** The languages the built-in names are written in. */
-export type BuiltinPaymentMethodLocale = 'en' | 'ka';
-
-/**
- * The built-in methods' names and second lines, in both launch languages — the
- * same words the till's fixed tiles used. The API names the virtual defaults (and
- * the rows it materialises from them) in the gym's own language with these.
- */
-export const BUILTIN_PAYMENT_METHOD_COPY: Record<
-  BuiltinPaymentMethodLocale,
-  Record<PaymentMethod, { name: string; description: string }>
-> = {
-  en: {
-    cash: { name: 'Cash', description: 'Received at the desk' },
-    card: { name: 'Card', description: 'Card terminal' },
-    bank_transfer: { name: 'Bank transfer', description: 'Transfer to the gym account' },
-    member_account: { name: 'Member account', description: 'Charged to the member account' },
-  },
-  ka: {
-    cash: { name: 'ნაღდი ფული', description: 'მიღებულია სალაროში' },
-    card: { name: 'ბარათი', description: 'საბანკო ტერმინალი' },
-    bank_transfer: { name: 'საბანკო გადარიცხვა', description: 'დარბაზის ანგარიშზე გადარიცხვა' },
-    member_account: { name: 'წევრის ანგარიში', description: 'შიდა ბალანსზე ჩამოწერა' },
-  },
-};
-
 /** One payment method as the API serves it. */
 export const gymPaymentMethodSchema = z.object({
   /** The row id, or `builtin:<kind>` for a virtual default not stored yet. */
   id: z.string().min(1),
-  name: z.string().min(1).max(GYM_PAYMENT_METHOD_NAME_MAX),
+  /**
+   * The gym's own label; `null` on a built-in method it has not renamed — show
+   * the built-in label in the reader's language ({@link paymentMethodText}).
+   */
+  name: z.string().min(1).max(GYM_PAYMENT_METHOD_NAME_MAX).nullable(),
   kind: paymentMethodSchema,
+  /**
+   * The second line. On a built-in method `null` means "the translated default
+   * second line" and `''` means "none"; on a gym-added method `null` is none.
+   */
   description: z.string().max(GYM_PAYMENT_METHOD_DESCRIPTION_MAX).nullable(),
   active: z.boolean(),
   sortOrder: z.number().int(),
@@ -152,7 +139,8 @@ export type CreateGymPaymentMethodInput = z.infer<typeof createGymPaymentMethodS
  */
 export const updateGymPaymentMethodSchema = z
   .object({
-    name: methodNameSchema.optional(),
+    /** `null` returns a built-in method to its translated label. */
+    name: methodNameSchema.nullable().optional(),
     description: methodDescriptionSchema.optional(),
     active: z.boolean().optional(),
     sortOrder: z.number().int().min(0).max(10_000).optional(),
@@ -194,20 +182,17 @@ export const GYM_PAYMENT_METHOD_ERROR_CODES = {
 
 /**
  * The virtual defaults for a gym with no stored methods: the four built-ins in
- * the till's order, named in `locale`, each switched on exactly when today's
- * Settings → Payments toggle accepts its kind — so such a gym's till looks and
- * behaves the way it did before methods became editable.
+ * the till's order, unnamed (each reader translates them), each switched on
+ * exactly when today's Settings → Payments toggle accepts its kind — so such a
+ * gym's till looks and behaves the way it did before methods became editable.
  */
-export function defaultGymPaymentMethods(
-  payments: GymPaymentMethods,
-  locale: BuiltinPaymentMethodLocale,
-): GymPaymentMethod[] {
+export function defaultGymPaymentMethods(payments: GymPaymentMethods): GymPaymentMethod[] {
   const accepted = enabledPaymentMethods(payments);
   return BUILTIN_PAYMENT_METHOD_KINDS.map((kind, index) => ({
     id: builtinPaymentMethodId(kind),
-    name: BUILTIN_PAYMENT_METHOD_COPY[locale][kind].name,
+    name: null,
     kind,
-    description: BUILTIN_PAYMENT_METHOD_COPY[locale][kind].description,
+    description: null,
     active: accepted.includes(kind),
     sortOrder: index,
     isSystem: true,
@@ -233,4 +218,28 @@ export function togglesForMethods(
     acceptBankTransfer: on('bank_transfer'),
     acceptPrepaidCredits: on('member_account'),
   };
+}
+
+/**
+ * What a method shows: its label and second line, in the reader's language.
+ *
+ * `builtin` gives the built-in label and second line for a kind from the
+ * caller's own catalogue (the admin's i18n messages, a report's string table).
+ * A gym's own name always wins; a built-in method without one is labelled by
+ * `builtin`. A built-in's `description` of `null` means its default second line,
+ * `''` means none; a gym-added method's second line is exactly what it stored.
+ */
+export function paymentMethodText(
+  method: Pick<GymPaymentMethod, 'name' | 'kind' | 'description' | 'isSystem'>,
+  builtin: (kind: PaymentMethod) => { label: string; hint: string },
+): { label: string; hint: string | null } {
+  const defaults = builtin(method.kind);
+  const label = method.name ?? defaults.label;
+  let hint: string | null;
+  if (method.description !== null) {
+    hint = method.description;
+  } else {
+    hint = method.isSystem ? defaults.hint : null;
+  }
+  return { label, hint: hint ? hint : null };
 }

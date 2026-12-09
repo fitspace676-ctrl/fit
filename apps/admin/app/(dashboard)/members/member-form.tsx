@@ -19,6 +19,7 @@ import {
   type MemberFormPaymentMethod,
   type StartDateWindow,
 } from '@/lib/member-intake';
+import { usePaymentMethodText } from '@/lib/use-payment-method-text';
 import {
   createMemberAction,
   listActivePlanOptionsAction,
@@ -316,6 +317,8 @@ export function MemberForm(props: Props) {
   const submitLabel = props.mode === 'create' ? props.submitLabel : undefined;
   const startDateWindow = props.mode === 'create' ? props.startDateWindow : undefined;
   const paymentMethodOptions = props.mode === 'create' ? props.paymentMethods : undefined;
+  // A built-in the gym never renamed is labelled in this console's language.
+  const paymentMethodTextOf = usePaymentMethodText();
 
   // In edit mode every field shows (config governs the create drawer only).
   const show = (field: keyof GymMemberIntakeSettings): boolean =>
@@ -856,11 +859,14 @@ export function MemberForm(props: Props) {
                   {paymentMethodOptions && paymentMethodOptions.length > 0 ? (
                     // The gym's own methods, by name — the value is the label the
                     // profile records, as the desk calls it.
-                    paymentMethodOptions.map((option) => (
-                      <option key={option.id} value={option.name}>
-                        {option.name}
-                      </option>
-                    ))
+                    paymentMethodOptions.map((option) => {
+                      const label = paymentMethodTextOf(option).label;
+                      return (
+                        <option key={option.id} value={label}>
+                          {label}
+                        </option>
+                      );
+                    })
                   ) : (
                     <>
                       <option value="CASH">{t('form.paymentCash')}</option>

@@ -2761,12 +2761,17 @@ model Payment {
 model GymPaymentMethod {
   id          String        @id @default(cuid())
   gymId       String
-  /// The gym's own label, 1-40 characters, unique per gym.
-  name        String
+  /// The gym's own label, 1-40 characters, unique per gym. NULL on a built-in
+  /// (`isSystem`) method the gym has not renamed: its label is then translated
+  /// on read into the viewer's language, never stored. Only an explicit rename
+  /// stores text.
+  name        String?
   /// The accounting behaviour this method inherits. Fixed once the method has
   /// been used for a payment.
   kind        PaymentMethod
-  /// Optional short second line shown under the name on the till's tile.
+  /// Optional short second line shown under the name on the till's tile. On a
+  /// built-in method NULL means "the translated default second line" and an
+  /// empty string means "no second line"; on a gym-added method NULL is none.
   description String?
   active      Boolean       @default(true)
   sortOrder   Int           @default(0)

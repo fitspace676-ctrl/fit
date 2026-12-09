@@ -2990,7 +2990,7 @@
         "moveUp": "ზემოთ გადატანა: {name}",
         "moveDown": "ქვემოთ გადატანა: {name}",
         "remove": "წაშლა: {name}",
-        "activeLabel": "{name} ჩართულია სალაროში",
+        "activeShort": "აქტიური",
         "nameAria": "სახელი: {name}",
         "descriptionAria": "მეორე ხაზი: {name}",
         "namePlaceholder": "სახელი, მაგ. მიმღების ტერმინალი",
