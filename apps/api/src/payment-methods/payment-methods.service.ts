@@ -261,8 +261,7 @@ export class PaymentMethodsService {
       }
       // On a built-in, `null` means "the translated default second line"; a
       // cleared line is stored as `''` so it stays cleared.
-      const description =
-        input.description === null && row.isSystem ? '' : input.description;
+      const description = input.description === null && row.isSystem ? '' : input.description;
       if (input.active === false) {
         this.assertAnotherActive(rows, row.id);
       }

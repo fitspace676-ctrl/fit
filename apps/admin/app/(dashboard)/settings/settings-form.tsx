@@ -1270,26 +1270,28 @@ export function SettingsForm({
 
             {section === 'reports' ? (
               <>
-                {groupReportsBySegment(reportCatalog.reports, reportCatalog.segments).map((group) => (
-                  <SectionCard
-                    key={group.segment}
-                    title={group.label}
-                    description={t(`reports.groupHints.${group.segment}`)}
-                  >
-                    <div {...stylex.props(styles.switchList)}>
-                      {group.reports.map((report) => (
-                        <SwitchRow
-                          key={report.key}
-                          name={`reports.${report.key as ReportToggle}`}
-                          label={report.name}
-                          // The purpose is what a gym decides by — "Refunds detail" alone
-                          // does not say whether it is the one they need.
-                          description={report.description}
-                        />
-                      ))}
-                    </div>
-                  </SectionCard>
-                ))}
+                {groupReportsBySegment(reportCatalog.reports, reportCatalog.segments).map(
+                  (group) => (
+                    <SectionCard
+                      key={group.segment}
+                      title={group.label}
+                      description={t(`reports.groupHints.${group.segment}`)}
+                    >
+                      <div {...stylex.props(styles.switchList)}>
+                        {group.reports.map((report) => (
+                          <SwitchRow
+                            key={report.key}
+                            name={`reports.${report.key as ReportToggle}`}
+                            label={report.name}
+                            // The purpose is what a gym decides by — "Refunds detail" alone
+                            // does not say whether it is the one they need.
+                            description={report.description}
+                          />
+                        ))}
+                      </div>
+                    </SectionCard>
+                  ),
+                )}
               </>
             ) : null}
 

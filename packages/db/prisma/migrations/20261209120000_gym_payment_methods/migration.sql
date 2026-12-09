@@ -7,7 +7,7 @@
 CREATE TABLE "gym_payment_methods" (
     "id" TEXT NOT NULL,
     "gymId" TEXT NOT NULL,
-    "name" TEXT NOT NULL,
+    "name" TEXT,
     "kind" "PaymentMethod" NOT NULL,
     "description" TEXT,
     "active" BOOLEAN NOT NULL DEFAULT true,
