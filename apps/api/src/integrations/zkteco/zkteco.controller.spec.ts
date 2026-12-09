@@ -19,6 +19,7 @@ function setup() {
     openDoor: vi.fn(),
     inside: vi.fn(),
     setMemberCard: vi.fn(),
+    getMemberCard: vi.fn(),
   };
   const controller = new ZktecoController(service as unknown as ZktecoIntegrationService);
   return { service, controller };
@@ -30,6 +31,7 @@ describe('ZktecoController', () => {
     const proto = ZktecoController.prototype as unknown as Record<string, object>;
     const own: [string, Permission[] | undefined][] = [
       ['openDoor', [Permission.MemberWrite]],
+      ['getMemberCard', [Permission.MemberRead]],
       ['setMemberCard', [Permission.MemberWrite]],
       ['inside', [Permission.MemberCheckinRead]],
       ['connect', undefined],
@@ -77,6 +79,9 @@ describe('ZktecoController', () => {
     expect(service.openDoor).toHaveBeenLastCalledWith({ kind: 'gate', id: 'G1' });
     void controller.inside({ zone: 'Z1' });
     expect(service.inside).toHaveBeenCalledWith('Z1');
+    void controller.getMemberCard('m1');
+    expect(service.getMemberCard).toHaveBeenCalledWith('m1');
+    expect(() => controller.getMemberCard('')).toThrow();
     void controller.setMemberCard('m1', { cardNumber: '00123' });
     expect(service.setMemberCard).toHaveBeenCalledWith('m1', '00123');
     expect(() => controller.setMemberCard('m1', { cardNumber: '12a' })).toThrow();

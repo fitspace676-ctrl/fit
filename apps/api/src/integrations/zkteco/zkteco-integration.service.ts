@@ -18,6 +18,7 @@ import {
   type ZktecoFailureReason,
   type ZktecoInsideResponse,
   type ZktecoIntegration,
+  type ZktecoMemberCard,
   type ZktecoOpenDoorResponse,
   type ZktecoResources,
   type ZktecoSettings,
@@ -373,14 +374,49 @@ export class ZktecoIntegrationService {
     };
   }
 
+  /** Staff read: scoped to the current gym, with no integration-owner requirement. */
+  async getMemberCard(gymMemberId: string): Promise<ZktecoMemberCard> {
+    const gymId = this.tenant.gymId;
+    const member = await this.prisma.client.gymMember.findFirst({
+      where: { id: gymMemberId, gymId, role: Role.MEMBER },
+      select: { id: true, accessCardNumber: true },
+    });
+    if (!member) {
+      throw new NotFoundException({ message: 'Member not found', code: 'MEMBER_NOT_FOUND' });
+    }
+    const [identity, integration] = await Promise.all([
+      this.prisma.client.zktecoMember.findFirst({ where: { gymId, gymMemberId } }),
+      this.row(gymId),
+    ]);
+    const { options } = readStored(integration?.settings);
+    // settle() clears dirty on failure too; a newer pending write takes precedence.
+    const turnstile = !options.syncMembers
+      ? 'sync_off'
+      : !identity || !member.accessCardNumber
+        ? 'not_sent'
+        : identity.dirty
+          ? 'pending'
+          : identity.lastError
+            ? 'failed'
+            : 'synced';
+    return {
+      gymMemberId: member.id,
+      cardNumber: member.accessCardNumber ?? null,
+      pin: identity?.pin ?? null,
+      turnstile,
+      syncedAt: identity?.syncedAt?.toISOString() ?? null,
+      lastError: identity?.lastError ?? null,
+    };
+  }
+
   /** Staff: set or clear a member's access card; the next sync carries it to the turnstile. */
   async setMemberCard(
     gymMemberId: string,
     cardNumber: string | null,
-  ): Promise<{ gymMemberId: string; cardNumber: string | null }> {
+  ): Promise<ZktecoMemberCard> {
     const gymId = this.tenant.gymId;
     const member = await this.prisma.client.gymMember.findFirst({
-      where: { id: gymMemberId, role: Role.MEMBER },
+      where: { id: gymMemberId, gymId, role: Role.MEMBER },
       select: { id: true },
     });
     if (!member) {
@@ -404,7 +440,7 @@ export class ZktecoIntegrationService {
       where: { gymId, gymMemberId: member.id },
       data: { dirty: true },
     });
-    return { gymMemberId: member.id, cardNumber };
+    return this.getMemberCard(member.id);
   }
 
   private row(gymId: string): Promise<IntegrationRecord | null> {

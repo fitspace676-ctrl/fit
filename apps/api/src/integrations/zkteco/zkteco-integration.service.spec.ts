@@ -64,6 +64,7 @@ function setup(role = 'OWNER') {
     zktecoMember: {
       updateMany: vi.fn().mockResolvedValue({ count: 3 }),
       findMany: vi.fn().mockResolvedValue([]),
+      findFirst: vi.fn().mockResolvedValue(null),
       count: vi.fn().mockResolvedValue(0),
     },
     zktecoSyncState: {
@@ -73,7 +74,7 @@ function setup(role = 'OWNER') {
     auditLog: { create: vi.fn().mockResolvedValue({}) },
     location: { findMany: vi.fn().mockResolvedValue([{ id: 'loc-1' }]) },
     gymMember: {
-      findFirst: vi.fn().mockResolvedValue({ id: 'm1' }),
+      findFirst: vi.fn().mockResolvedValue({ id: 'm1', accessCardNumber: '123' }),
       update: vi.fn().mockResolvedValue({}),
     },
   };
@@ -337,6 +338,7 @@ describe('ZktecoIntegrationService reception actions', () => {
     expect(await ctx.service.setMemberCard('m1', '123')).toEqual({
       gymMemberId: 'm1',
       cardNumber: '123',
+      pin: null, turnstile: 'not_sent', syncedAt: null, lastError: null,
     });
     expect(ctx.tx.zktecoMember.updateMany).toHaveBeenCalledWith({
       where: { gymId: 'gym', gymMemberId: 'm1' },
@@ -349,5 +351,62 @@ describe('ZktecoIntegrationService reception actions', () => {
     await expect(ctx.service.setMemberCard('m1', '123')).rejects.toMatchObject({ status: 409 });
     ctx.tx.gymMember.findFirst.mockResolvedValueOnce(null);
     await expect(ctx.service.setMemberCard('nope', null)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+
+describe('member card read', () => {
+  const identity = {
+    pin: '20042', state: 'active', dirty: false,
+    syncedAt: new Date('2026-10-01T10:00:00Z'), lastError: null,
+  };
+  it.each([
+    ['synced', identity, '001234', true],
+    ['pending', { ...identity, dirty: true, lastError: 'timeout' }, '001234', true],
+    ['failed', { ...identity, lastError: 'timeout' }, '001234', true],
+    ['not_sent', null, '001234', true],
+    ['not_sent', identity, null, true],
+    ['sync_off', { ...identity, dirty: true }, '001234', false],
+    ['sync_off', null, null, false],
+  ] as const)('reports %s with the sync precedence', async (turnstile, record, cardNumber, syncMembers) => {
+    const c = setup('RECEPTIONIST');
+    c.db.gymMember.findFirst.mockResolvedValue({ id: 'm1', accessCardNumber: cardNumber });
+    c.db.zktecoMember.findFirst.mockResolvedValue(record);
+    c.integration.findUnique.mockResolvedValue(row({
+      connection: zkbioConnection, options: { ...DEFAULT_ZKTECO_SETTINGS, syncMembers },
+    }));
+    expect(await c.service.getMemberCard('m1')).toEqual({
+      gymMemberId: 'm1', cardNumber, turnstile,
+      pin: record?.pin ?? null,
+      syncedAt: record?.syncedAt.toISOString() ?? null,
+      lastError: record?.lastError ?? null,
+    });
+    expect(c.db.zktecoMember.findFirst).toHaveBeenCalledWith({ where: { gymId: 'gym', gymMemberId: 'm1' } });
+  });
+  it.each(['009876', null])('returns the refreshed card after writing %s', async (cardNumber) => {
+    ctx.db.gymMember.findFirst
+      .mockResolvedValueOnce({ id: 'm1' })
+      .mockResolvedValueOnce({ id: 'm1', accessCardNumber: cardNumber });
+    ctx.db.zktecoMember.findFirst.mockResolvedValue({ ...identity, dirty: true });
+    expect(await ctx.service.setMemberCard('m1', cardNumber)).toEqual({
+      gymMemberId: 'm1', cardNumber, pin: identity.pin,
+      turnstile: cardNumber ? 'pending' : 'not_sent',
+      syncedAt: identity.syncedAt.toISOString(), lastError: null,
+    });
+    expect(ctx.db.gymMember.update).toHaveBeenCalledWith({
+      where: { id: 'm1' }, data: { accessCardNumber: cardNumber },
+    });
+  });
+  it('returns 404 for a member in another gym before reading identity or settings', async () => {
+    ctx.db.gymMember.findFirst.mockImplementation(async ({ where }) =>
+      where.gymId === 'other-gym' ? { id: 'foreign', accessCardNumber: '5551234' } : null,
+    );
+    await expect(ctx.service.getMemberCard('foreign')).rejects.toMatchObject({ status: 404 });
+    expect(ctx.db.gymMember.findFirst).toHaveBeenCalledWith({
+      where: { id: 'foreign', gymId: 'gym', role: 'MEMBER' },
+      select: { id: true, accessCardNumber: true },
+    });
+    expect(ctx.db.zktecoMember.findFirst).not.toHaveBeenCalled();
+    expect(ctx.integration.findUnique).not.toHaveBeenCalled();
   });
 });
