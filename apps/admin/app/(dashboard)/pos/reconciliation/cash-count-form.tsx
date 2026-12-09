@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { Card } from '@fit/ui-kit';
 import * as stylex from '@stylexjs/stylex';
 import { computeCashVariance } from '@fit/types';
@@ -117,6 +118,8 @@ export function CashCountForm({
   expectedCash: number;
   currency: string;
 }) {
+  const t = useTranslations('admin.posReconciliation.drawer');
+  const locale = useLocale();
   const [counted, setCounted] = useState('');
 
   const countedMinor = inputToMinor(counted);
@@ -136,23 +139,23 @@ export function CashCountForm({
 
   return (
     <Card padding="none" xstyle={styles.card}>
-      <h2 {...stylex.props(styles.heading)}>Balance the drawer</h2>
+      <h2 {...stylex.props(styles.heading)}>{t('heading')}</h2>
 
       <dl {...stylex.props(styles.row)}>
-        <dt {...stylex.props(styles.rowLabel)}>Expected cash</dt>
-        <dd {...stylex.props(styles.rowValue)}>{formatPrice(expectedCash, currency)}</dd>
+        <dt {...stylex.props(styles.rowLabel)}>{t('expectedCash')}</dt>
+        <dd {...stylex.props(styles.rowValue)}>{formatPrice(expectedCash, currency, locale)}</dd>
       </dl>
 
       <label {...stylex.props(styles.countLabel)}>
-        <span>Counted cash</span>
+        <span>{t('countedCash')}</span>
         <input
           type="number"
           min={0}
           step="0.01"
           value={counted}
           onChange={(event) => setCounted(event.target.value)}
-          placeholder="0.00"
-          aria-label="Counted cash"
+          placeholder={t('countedCashPlaceholder')}
+          aria-label={t('countedCash')}
           {...stylex.props(styles.countInput)}
         />
       </label>
@@ -161,14 +164,14 @@ export function CashCountForm({
         <dl {...stylex.props(styles.varianceRow)}>
           <dt {...stylex.props(styles.varianceLabel)}>
             {variance.status === 'balanced'
-              ? 'Balanced'
+              ? t('balanced')
               : variance.status === 'over'
-                ? 'Over'
-                : 'Short'}
+                ? t('over')
+                : t('short')}
           </dt>
           <dd {...stylex.props(styles.varianceValue, tone)}>
             {variance.variance > 0 ? '+' : ''}
-            {formatPrice(variance.variance, currency)}
+            {formatPrice(variance.variance, currency, locale)}
           </dd>
         </dl>
       ) : null}

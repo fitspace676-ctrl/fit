@@ -1312,6 +1312,161 @@
       "salesLog": "Sales log",
       "sellingAt": "Selling at"
     },
+    "posReconciliation": {
+      "meta": {
+        "title": "Cash reconciliation",
+        "description": "The gym’s end-of-day cash reconciliation: the day’s takings grouped by settlement method, with the expected cash drawer to balance against the count."
+      },
+      "title": "Cash reconciliation",
+      "subtitle": "The day’s takings grouped by how they were settled. Count the cash drawer and balance it against the expected cash below.",
+      "forbidden": "You don’t have permission to view the cash reconciliation report.",
+      "loadError": "Could not load the report ({status}): {message}",
+      "apiUnreachable": "Could not reach the FormaCore API. Check NEXT_PUBLIC_API_URL and that the API is running.",
+      "generatedAt": "Generated {timestamp}.",
+      "date": {
+        "label": "Business day",
+        "loading": "Loading…"
+      },
+      "table": {
+        "method": "Method",
+        "sales": "Sales",
+        "total": "Total",
+        "totalRow": "Total"
+      },
+      "methods": {
+        "cash": "Cash",
+        "card": "Card",
+        "bank_transfer": "Bank transfer",
+        "member_account": "Member account"
+      },
+      "drawer": {
+        "heading": "Balance the drawer",
+        "expectedCash": "Expected cash",
+        "countedCash": "Counted cash",
+        "countedCashPlaceholder": "0.00",
+        "balanced": "Balanced",
+        "over": "Over",
+        "short": "Short"
+      }
+    },
+    "posOrders": {
+      "meta": {
+        "title": "Sales log",
+        "description": "Every sale the till and the online shop have recorded: what was sold, how it was paid for, what was refunded, and when."
+      },
+      "title": "Sales log",
+      "subtitle": "Every sale the till and the shop have recorded: what was in it, how it settled, and anything refunded since. Open a sale for its full line-by-line history.",
+      "backToTill": "Back to till",
+      "forbidden": "You do not have permission to view the sales log.",
+      "loadError": "Could not load the sales log ({status}): {message}",
+      "apiUnreachable": "Could not reach the FormaCore API. Check NEXT_PUBLIC_API_URL and that the API is running.",
+      "tiles": {
+        "salesOnPage": "Sales on this page",
+        "ofMatching": "of {total, plural, one {# matching} other {# matching}}",
+        "rungUp": "Rung up",
+        "refunded": "Refunded",
+        "acrossThisPage": "across this page",
+        "net": "Net"
+      },
+      "filters": {
+        "channel": "Channel",
+        "channelOptions": {
+          "pos": "Till (POS)",
+          "online": "Online shop",
+          "all": "Both"
+        },
+        "status": "Status",
+        "statusAny": "Any",
+        "from": "From",
+        "to": "To",
+        "reset": "Reset"
+      },
+      "table": {
+        "when": "When",
+        "channel": "Channel",
+        "branch": "Branch",
+        "customer": "Customer",
+        "items": "Items",
+        "paidBy": "Paid by",
+        "total": "Total",
+        "refunded": "Refunded",
+        "status": "Status"
+      },
+      "customer": {
+        "member": "Member",
+        "walkIn": "Walk-in"
+      },
+      "channels": {
+        "POS": "POS",
+        "ONLINE": "Online"
+      },
+      "statuses": {
+        "PAID": "Paid",
+        "PENDING": "Pending",
+        "REFUNDED": "Refunded",
+        "CANCELLED": "Cancelled"
+      },
+      "paymentStatuses": {
+        "PENDING": "Pending",
+        "CAPTURED": "Captured",
+        "FAILED": "Failed",
+        "REFUNDED": "Refunded"
+      },
+      "methods": {
+        "cash": "Cash",
+        "card": "Card",
+        "bank_transfer": "Bank transfer",
+        "member_account": "Member account"
+      },
+      "empty": "No sales match these filters. Widen the dates, or switch the channel.",
+      "pager": {
+        "summary": "Page {page} of {lastPage} · {total, plural, one {# sale} other {# sales}}",
+        "previous": "Previous",
+        "next": "Next"
+      },
+      "detail": {
+        "meta": {
+          "title": "Sale",
+          "description": "One sale in full: its lines, settlement, refunds and status history."
+        },
+        "forbidden": "You do not have permission to view this sale.",
+        "loadError": "Could not load this sale ({status}): {message}",
+        "apiUnreachable": "Could not reach the FormaCore API.",
+        "backToLog": "Back to the sales log",
+        "memberSale": "Member sale",
+        "walkInSale": "Walk-in sale",
+        "items": {
+          "heading": "What was sold",
+          "line": "Line",
+          "qty": "Qty",
+          "amount": "Amount",
+          "total": "Total",
+          "netAfterRefunds": "Net after refunds"
+        },
+        "payments": {
+          "heading": "How it settled",
+          "empty": "No payment recorded. This sale is still awaiting settlement.",
+          "method": "Method",
+          "provider": "Provider",
+          "status": "Status",
+          "amount": "Amount",
+          "refunded": "Refunded"
+        },
+        "refunds": {
+          "heading": "Refunds",
+          "empty": "Nothing refunded on this sale.",
+          "when": "When",
+          "reason": "Reason",
+          "stockReturned": "Stock returned",
+          "amount": "Amount",
+          "restockedYes": "Yes",
+          "restockedNo": "No, kept off the shelf"
+        },
+        "history": {
+          "heading": "History"
+        }
+      }
+    },
     "activity": {
       "title": "Activity",
       "subtitle": "Everything happening across your gym, as it happens.",
@@ -1505,7 +1660,7 @@
         "errors": {
           "notFound": "This class no longer exists.",
           "notCancelable": "Only a scheduled class can be canceled.",
-          "notStarted": "Attendance can only be recorded once the class has started.",
+          "notStarted": "Attendance can only be recorded once the class starts.",
           "attendanceUnavailable": "Attendance can't be tracked for a canceled class.",
           "bookingNotAttendable": "That booking can no longer be marked.",
           "forbidden": "You don't have permission to manage this class.",
@@ -1518,8 +1673,7 @@
           "notBookable": "This class is no longer open for booking.",
           "alreadyBooked": "That member already has a booking for this class.",
           "subscriptionFrozen": "That member's membership is frozen. Resume it before booking.",
-          "insufficientCredits": "That member has no class credits left. Sell them a pack or subscription first.",
-          "notStarted": "Attendance can only be recorded once the class starts."
+          "insufficientCredits": "That member has no class credits left. Sell them a pack or subscription first."
         },
         "details": {
           "category": "Category",
@@ -1673,7 +1827,14 @@
         "showing": "Showing {from} to {to} of {total} members",
         "previous": "Previous",
         "next": "Next",
-        "selectRow": "Select {name}"
+        "selectRow": "Select {name}",
+        "planDetail": {
+          "monthly": "monthly",
+          "annual": "annual",
+          "paused": "paused",
+          "overdue": "overdue",
+          "ended": "ended"
+        }
       },
       "breadcrumb": {
         "label": "Breadcrumb",
@@ -1722,8 +1883,8 @@
       },
       "status": {
         "ACTIVE": "Active",
-        "INVITED": "Trial",
-        "SUSPENDED": "Expired"
+        "INVITED": "Invited",
+        "SUSPENDED": "Suspended"
       },
       "lastVisit": {
         "never": "Never",
@@ -1735,7 +1896,8 @@
       },
       "billing": {
         "paused": "paused",
-        "overdue": "overdue"
+        "overdue": "overdue",
+        "ended": "Ended {date}"
       },
       "filters": {
         "searchLabel": "Search members by name or email",
@@ -1918,7 +2080,13 @@
           "QR": "QR",
           "MANUAL": "Manual",
           "TURNSTILE": "Turnstile"
-        }
+        },
+        "nextBillingEnded": "Ended {date}",
+        "lastMembership": "Last membership",
+        "endedOn": "Ended",
+        "endedOnDate": "This membership ended {date}. No new period has started.",
+        "subEnded": "· ended: {date}",
+        "subStatusEnded": "ENDED"
       },
       "memberTabs": {
         "overview": "Overview",

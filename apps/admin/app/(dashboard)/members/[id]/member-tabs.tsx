@@ -926,7 +926,9 @@ function MembershipSummaryCard({
   const plan = member.currentPlan;
   return (
     <Card padding="none" xstyle={styles.cardTight}>
-      <h3 {...stylex.props(styles.sectionLabel)}>{t('detail.currentMembership')}</h3>
+      <h3 {...stylex.props(styles.sectionLabel)}>
+        {plan?.periodEnded ? t('detail.lastMembership') : t('detail.currentMembership')}
+      </h3>
       {plan ? (
         <>
           <div {...stylex.props(styles.planNameRow)}>
@@ -945,8 +947,9 @@ function MembershipSummaryCard({
             label={t('detail.startDate')}
             value={formatDate(plan.currentPeriodStart, locale, timeZone)}
           />
+          {/* An ended period is the day it ran out, not a term still running. */}
           <FieldRow
-            label={t('detail.currentTerm')}
+            label={plan.periodEnded ? t('detail.endedOn') : t('detail.currentTerm')}
             value={formatDate(plan.currentPeriodEnd, locale, timeZone)}
           />
         </>
@@ -1093,11 +1096,16 @@ function PreviousMembershipsCard({
                 <p {...stylex.props(styles.rowSub)}>
                   {t('detail.subStarted', { date: formatDate(sub.startedAt, locale, timeZone) })}
                   {sub.renewsAt
-                    ? t('detail.subRenews', { date: formatDate(sub.renewsAt, locale, timeZone) })
+                    ? t(sub.periodEnded ? 'detail.subEnded' : 'detail.subRenews', {
+                        date: formatDate(sub.renewsAt, locale, timeZone),
+                      })
                     : ''}
                 </p>
               </div>
-              <span {...stylex.props(styles.rowStatus)}>{sub.status}</span>
+              {/* A stale ACTIVE whose period is over reads as what it is. */}
+              <span {...stylex.props(styles.rowStatus)}>
+                {sub.periodEnded ? t('detail.subStatusEnded') : sub.status}
+              </span>
             </li>
           ))}
         </ul>
@@ -1174,7 +1182,9 @@ function CurrentPlanCard({
 
   return (
     <Card padding="none" xstyle={styles.card}>
-      <h3 {...stylex.props(styles.sectionLabel)}>{t('detail.currentPlan')}</h3>
+      <h3 {...stylex.props(styles.sectionLabel)}>
+        {plan.periodEnded ? t('detail.lastMembership') : t('detail.currentPlan')}
+      </h3>
 
       <div {...stylex.props(styles.planNameRow)}>
         <span
@@ -1195,27 +1205,37 @@ function CurrentPlanCard({
         <span {...stylex.props(styles.priceInterval)}>{perPeriod}</span>
       </div>
 
-      <div {...stylex.props(styles.periodBlock)}>
-        <div {...stylex.props(styles.periodHead)}>
-          <span>
-            {t('detail.renews', { date: formatDate(plan.currentPeriodEnd, locale, timeZone) })}
-          </span>
-          <span {...stylex.props(styles.periodDays)}>
-            {t('detail.daysLeft', { count: plan.daysRemaining })}
-          </span>
-        </div>
-        {/* Header off: the line above already states the renewal date and the
-            days left, which is more than a bare `n/m` could carry. */}
-        <Meter value={pct} max={100} label={t('detail.periodProgress')} showHeader={false} />
-      </div>
+      {/* A period that is over has nothing left to count down and nothing to
+          freeze: it says when it ended, the same fact the roster and the door act on. */}
+      {plan.periodEnded ? (
+        <p {...stylex.props(styles.mutedText)}>
+          {t('detail.endedOnDate', { date: formatDate(plan.currentPeriodEnd, locale, timeZone) })}
+        </p>
+      ) : (
+        <>
+          <div {...stylex.props(styles.periodBlock)}>
+            <div {...stylex.props(styles.periodHead)}>
+              <span>
+                {t('detail.renews', { date: formatDate(plan.currentPeriodEnd, locale, timeZone) })}
+              </span>
+              <span {...stylex.props(styles.periodDays)}>
+                {t('detail.daysLeft', { count: plan.daysRemaining })}
+              </span>
+            </div>
+            {/* Header off: the line above already states the renewal date and the
+                days left, which is more than a bare `n/m` could carry. */}
+            <Meter value={pct} max={100} label={t('detail.periodProgress')} showHeader={false} />
+          </div>
 
-      <PlanFreezeControls
-        plan={plan}
-        memberId={memberId}
-        canManageMembership={canManageMembership}
-        t={t}
-        locale={locale}
-      />
+          <PlanFreezeControls
+            plan={plan}
+            memberId={memberId}
+            canManageMembership={canManageMembership}
+            t={t}
+            locale={locale}
+          />
+        </>
+      )}
     </Card>
   );
 }

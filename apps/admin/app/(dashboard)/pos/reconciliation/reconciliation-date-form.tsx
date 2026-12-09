@@ -2,6 +2,7 @@
 
 import { useTransition } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import * as stylex from '@stylexjs/stylex';
 
 const styles = stylex.create({
@@ -65,6 +66,7 @@ const styles = stylex.create({
  * cookie says the moment someone changed the day.
  */
 export function ReconciliationDateForm({ date }: { date: string }) {
+  const t = useTranslations('admin.posReconciliation.date');
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -85,7 +87,7 @@ export function ReconciliationDateForm({ date }: { date: string }) {
     <div {...stylex.props(styles.root)}>
       <div {...stylex.props(styles.field)}>
         <label htmlFor="reconciliation-date" {...stylex.props(styles.label)}>
-          Business day
+          {t('label')}
         </label>
         <input
           id="reconciliation-date"
@@ -96,7 +98,7 @@ export function ReconciliationDateForm({ date }: { date: string }) {
           {...stylex.props(styles.input)}
         />
       </div>
-      {isPending ? <span {...stylex.props(styles.pending)}>Loading…</span> : null}
+      {isPending ? <span {...stylex.props(styles.pending)}>{t('loading')}</span> : null}
     </div>
   );
 }

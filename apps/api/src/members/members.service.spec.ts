@@ -2,7 +2,7 @@ import { activeMemberWhere } from '../common/live-membership.util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { GymMemberStatus, Role } from '@fit/db';
-import { gymMemberIntakeSettingsSchema } from '@fit/types';
+import { gymMemberIntakeSettingsSchema, listMembersQuerySchema } from '@fit/types';
 import type { CreateMemberInput, GymMemberIntakeSettings, ListMembersQuery } from '@fit/types';
 import { MembersService } from './members.service';
 import type { AutomationExecutorService } from '../automation/automation-executor.service';
@@ -422,6 +422,10 @@ describe('MembersService', () => {
     });
 
     it('projects the live plan, last visit and next billing from the joins', async () => {
+      // Pinned inside the June period below: "live" is relative to today, and an
+      // unpinned clock would read this fixture as a membership that ended.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-06-21T12:00:00.000Z'));
       const { service } = setup({
         findMany: [
           row({
@@ -461,6 +465,46 @@ describe('MembersService', () => {
       expect(member?.lastVisitAt).toBe('2026-06-20T09:30:00.000Z');
       expect(member?.nextBillingAt).toBe('2026-07-01T00:00:00.000Z');
       expect(member?.billingState).toBe('due');
+      expect(member?.kind).toBe('MEMBER');
+      vi.useRealTimers();
+    });
+
+    // The production case: a subscription still reading ACTIVE whose period ran
+    // out with nothing renewing it (billing off for the gym). Every read must
+    // call it over, the way the standing, the dashboard and the door already do.
+    it('reads an ACTIVE subscription whose period is over as ended, not as current', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-09T12:00:00.000Z'));
+      const { service } = setup({
+        findMany: [
+          row({
+            subscriptions: [
+              {
+                id: 'sub-1',
+                planId: 'plan-1',
+                status: 'ACTIVE',
+                priceAmount: 22000,
+                currency: 'GEL',
+                interval: 'MONTH',
+                intervalCount: 1,
+                currentPeriodStart: new Date('2026-11-06T08:00:00.000Z'),
+                currentPeriodEnd: new Date('2026-12-06T08:00:00.000Z'),
+                plan: { name: '07:00-00:00 1 month' },
+              },
+            ],
+            checkIns: [{ checkedInAt: new Date('2026-12-03T16:09:00.000Z') }],
+          }),
+        ],
+        count: 1,
+      });
+
+      const member = (await service.listMembers(query())).data[0];
+
+      expect(member?.kind).toBe('INACTIVE');
+      expect(member?.plan?.detail).toBe('ended');
+      expect(member?.billingState).toBe('ended');
+      expect(member?.nextBillingAt).toBe('2026-12-06T08:00:00.000Z');
+      vi.useRealTimers();
     });
 
     it('reads a frozen subscription as a paused plan + next-billing cell', async () => {
@@ -589,15 +633,27 @@ describe('MembersService', () => {
     it('maps the sort column + direction to a Prisma orderBy', async () => {
       const { service, findMany } = setup();
 
+      // Every order ends on `id`, so a page boundary inside a tie is stable.
       await service.listMembers(query({ sort: 'name', dir: 'desc' }));
-      expect(findMany.mock.calls[0]?.[0]?.orderBy).toEqual({ user: { name: 'desc' } });
+      expect(findMany.mock.calls[0]?.[0]?.orderBy).toEqual([
+        { user: { name: 'desc' } },
+        { id: 'desc' },
+      ]);
 
       await service.listMembers(query({ sort: 'status', dir: 'asc' }));
-      expect(findMany.mock.calls[1]?.[0]?.orderBy).toEqual({ status: 'asc' });
+      expect(findMany.mock.calls[1]?.[0]?.orderBy).toEqual([{ status: 'asc' }, { id: 'asc' }]);
 
       // lastVisitAt has no scalar column → stable joinedAt fallback.
       await service.listMembers(query({ sort: 'lastVisitAt', dir: 'desc' }));
-      expect(findMany.mock.calls[2]?.[0]?.orderBy).toEqual({ joinedAt: 'desc' });
+      expect(findMany.mock.calls[2]?.[0]?.orderBy).toEqual([{ joinedAt: 'desc' }, { id: 'desc' }]);
+    });
+
+    it('lists the newest registration first when no sort is asked for', async () => {
+      const { service, findMany } = setup();
+
+      await service.listMembers(listMembersQuerySchema.parse({}));
+
+      expect(findMany.mock.calls[0]?.[0]?.orderBy).toEqual([{ joinedAt: 'desc' }, { id: 'desc' }]);
     });
   });
 

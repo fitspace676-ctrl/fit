@@ -111,8 +111,10 @@ export const listMembersQuerySchema = z.object({
    * every branch, which is what the console's "All locations" sends.
    */
   locationId: z.string().min(1).optional(),
-  sort: memberSortSchema.default('name'),
-  dir: sortDirSchema.default('asc'),
+  // Newest registration first: the front desk looks for the person it just signed
+  // up, not for a name near the top of the alphabet.
+  sort: memberSortSchema.default('joinedAt'),
+  dir: sortDirSchema.default('desc'),
   // The "Frozen" tab: the same rows as `kind=FROZEN` (frozen, nothing in force),
   // kept as its own flag for links that already carry it. Arrives as the string
   // `"true"`; absent → `false` (no frozen filter).
@@ -161,7 +163,12 @@ export interface MemberPlan {
  * The kind of a member's NEXT-BILLING cell, so the table can render a date, a
  * paused/overdue chip, or an em dash without re-deriving it from the raw dates.
  */
-export type MemberBillingState = 'due' | 'paused' | 'overdue' | 'none';
+/**
+ * `ended`: the subscription still reads TRIAL / ACTIVE but its period is over and
+ * nothing renewed it (billing off for the gym, or a manual payment not yet
+ * recorded). `nextBillingAt` then carries the day it ended, not a day to come.
+ */
+export type MemberBillingState = 'due' | 'paused' | 'overdue' | 'ended' | 'none';
 
 /**
  * One member as the roster table renders it — a denormalised row, never the raw
@@ -304,6 +311,12 @@ export interface MemberSubscription {
   startedAt: string;
   /** ISO instant the subscription renews / ends, or `null` for open-ended. */
   renewsAt: string | null;
+  /**
+   * Still TRIAL / ACTIVE / PAST_DUE on paper, but its period is over and nothing
+   * renewed it, so it is not in force. The row reads "ended" rather than its stale
+   * status, and `renewsAt` is the day it ended. See {@link MemberCurrentPlan.periodEnded}.
+   */
+  periodEnded: boolean;
 }
 
 /** One class booking on a member's detail page — the member's `Booking` rows. */
@@ -393,6 +406,13 @@ export interface MemberCurrentPlan {
   currentPeriodEnd: string;
   /** Whole days from now until `currentPeriodEnd` (clamped at 0), for the bar. */
   daysRemaining: number;
+  /**
+   * The period is over and the subscription was not renewed, so it is NOT in
+   * force: the same rule the roster's standing, the dashboard and the door use.
+   * The panel shows it as the membership that ended, not as the current one.
+   * Always `false` for a frozen plan, which is paused rather than over.
+   */
+  periodEnded: boolean;
   color: string | null;
   /** ISO instant the freeze auto-resumes, or `null` when the plan is not frozen. */
   frozenUntil: string | null;

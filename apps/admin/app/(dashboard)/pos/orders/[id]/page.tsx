@@ -3,33 +3,76 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import * as stylex from '@stylexjs/stylex';
-import { Permission, roleHasPermission, type AdminOrderDetail } from '@fit/types';
+import {
+  Permission,
+  roleHasPermission,
+  type AdminOrderDetail,
+  type AdminOrderStatus,
+  type AdminPaymentStatus,
+  type OrderChannel,
+  type PaymentMethod,
+} from '@fit/types';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { getServerSession } from '@/lib/session';
 import { ApiError, fetchOrder } from '@/lib/api';
 import { Badge, Card, type BadgeTone } from '@fit/ui-kit';
 import { Icon } from '@/components/ui';
 import { formatPrice } from '../../../shop/format-price';
-import { createDateTimeFormat, defaultLocale } from '@fit/i18n';
+import { createDateTimeFormat } from '@fit/i18n';
 
-export const metadata: Metadata = {
-  title: 'Sale',
-  description: 'One sale in full: its lines, settlement, refunds and status history.',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('admin.posOrders.detail.meta');
+  return {
+    title: t('title'),
+    description: t('description'),
+  };
+}
 
 export const dynamic = 'force-dynamic';
 
-const STATUS_TONES: Record<string, BadgeTone> = {
+const STATUS_TONES: Record<AdminOrderStatus, BadgeTone> = {
   PAID: 'positive',
   PENDING: 'pending',
   REFUNDED: 'danger',
   CANCELLED: 'neutral',
 };
 
-const METHOD_LABELS: Record<string, string> = {
-  cash: 'Cash',
-  card: 'Card',
-  bank_transfer: 'Bank transfer',
-  member_account: 'Member account',
+const STATUS_LABEL_KEYS: Record<
+  AdminOrderStatus,
+  'statuses.PAID' | 'statuses.PENDING' | 'statuses.REFUNDED' | 'statuses.CANCELLED'
+> = {
+  PAID: 'statuses.PAID',
+  PENDING: 'statuses.PENDING',
+  REFUNDED: 'statuses.REFUNDED',
+  CANCELLED: 'statuses.CANCELLED',
+};
+
+const CHANNEL_LABEL_KEYS: Record<OrderChannel, 'channels.POS' | 'channels.ONLINE'> = {
+  POS: 'channels.POS',
+  ONLINE: 'channels.ONLINE',
+};
+
+const PAYMENT_STATUS_LABEL_KEYS: Record<
+  AdminPaymentStatus,
+  | 'paymentStatuses.PENDING'
+  | 'paymentStatuses.CAPTURED'
+  | 'paymentStatuses.FAILED'
+  | 'paymentStatuses.REFUNDED'
+> = {
+  PENDING: 'paymentStatuses.PENDING',
+  CAPTURED: 'paymentStatuses.CAPTURED',
+  FAILED: 'paymentStatuses.FAILED',
+  REFUNDED: 'paymentStatuses.REFUNDED',
+};
+
+const METHOD_LABEL_KEYS: Record<
+  PaymentMethod,
+  'methods.cash' | 'methods.card' | 'methods.bank_transfer' | 'methods.member_account'
+> = {
+  cash: 'methods.cash',
+  card: 'methods.card',
+  bank_transfer: 'methods.bank_transfer',
+  member_account: 'methods.member_account',
 };
 
 const styles = stylex.create({
@@ -142,16 +185,20 @@ const styles = stylex.create({
  * a disputed charge is trying to answer.
  */
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const timeZone = await getGymTimeZone();
-  const { id } = await params;
+  const [timeZone, { id }, session, locale, t] = await Promise.all([
+    getGymTimeZone(),
+    params,
+    getServerSession(),
+    getLocale(),
+    getTranslations('admin.posOrders'),
+  ]);
 
-  const session = await getServerSession();
   if (session === null || !roleHasPermission(session.role, Permission.TransactionRead)) {
     return (
       <div {...stylex.props(styles.page)}>
         <Card role="alert" padding="none" xstyle={styles.errorCard}>
           <Icon name="info" {...stylex.props(styles.errorIcon)} />
-          <span>You do not have permission to view this sale.</span>
+          <span>{t('detail.forbidden')}</span>
         </Card>
       </div>
     );
@@ -166,13 +213,13 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     }
     const message =
       error instanceof ApiError
-        ? `Could not load this sale (${error.status}): ${error.message}`
-        : 'Could not reach the FormaCore API.';
+        ? t('detail.loadError', { status: error.status, message: error.message })
+        : t('detail.apiUnreachable');
     return (
       <div {...stylex.props(styles.page)}>
         <Link href="/pos/orders" {...stylex.props(styles.backLink)}>
           <Icon name="arrowLeft" sw={2} {...stylex.props(styles.backIcon)} />
-          Back to the sales log
+          {t('detail.backToLog')}
         </Link>
         <Card role="alert" padding="none" xstyle={styles.errorCard}>
           <Icon name="info" {...stylex.props(styles.errorIcon)} />
@@ -183,46 +230,53 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   }
 
   const netPaid = order.total - order.refundedAmount;
+  const formatDateTime = (iso: string): string =>
+    createDateTimeFormat(locale, {
+      timeZone,
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(iso));
 
   return (
     <div {...stylex.props(styles.page)}>
       <Link href="/pos/orders" {...stylex.props(styles.backLink)}>
         <Icon name="arrowLeft" sw={2} {...stylex.props(styles.backIcon)} />
-        Back to the sales log
+        {t('detail.backToLog')}
       </Link>
 
       <header {...stylex.props(styles.header)}>
         <div {...stylex.props(styles.headTitles)}>
           <h1 {...stylex.props(styles.title)}>
-            {order.customerName ?? (order.memberId ? 'Member sale' : 'Walk-in sale')}
+            {order.customerName ??
+              (order.memberId ? t('detail.memberSale') : t('detail.walkInSale'))}
           </h1>
           <div {...stylex.props(styles.meta)}>
-            <Badge tone={STATUS_TONES[order.status] ?? 'neutral'} label={order.status} />
-            <Badge tone={order.channel === 'POS' ? 'accent' : 'neutral'} label={order.channel} />
-            <span {...stylex.props(styles.metaItem)}>
-              {createDateTimeFormat(defaultLocale, {
-                timeZone,
-                day: '2-digit',
-                month: '2-digit',
-                year: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-              }).format(new Date(order.createdAt))}
-            </span>
+            <Badge
+              tone={STATUS_TONES[order.status] ?? 'neutral'}
+              label={t(STATUS_LABEL_KEYS[order.status])}
+            />
+            <Badge
+              tone={order.channel === 'POS' ? 'accent' : 'neutral'}
+              label={t(CHANNEL_LABEL_KEYS[order.channel])}
+            />
+            <span {...stylex.props(styles.metaItem)}>{formatDateTime(order.createdAt)}</span>
             <span {...stylex.props(styles.metaItem, styles.mono)}>{order.id}</span>
           </div>
         </div>
       </header>
 
       <section {...stylex.props(styles.section)}>
-        <h2 {...stylex.props(styles.heading)}>What was sold</h2>
+        <h2 {...stylex.props(styles.heading)}>{t('detail.items.heading')}</h2>
         <Card padding="none" xstyle={styles.card}>
           <table {...stylex.props(styles.table)}>
             <thead>
               <tr>
-                <th {...stylex.props(styles.th)}>Line</th>
-                <th {...stylex.props(styles.th, styles.num)}>Qty</th>
-                <th {...stylex.props(styles.th, styles.num)}>Amount</th>
+                <th {...stylex.props(styles.th)}>{t('detail.items.line')}</th>
+                <th {...stylex.props(styles.th, styles.num)}>{t('detail.items.qty')}</th>
+                <th {...stylex.props(styles.th, styles.num)}>{t('detail.items.amount')}</th>
               </tr>
             </thead>
             <tbody>
@@ -233,23 +287,23 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                   {/* A negative line is a discount — a promo code, typically — so it
                       reads as a credit rather than an oddly-signed charge. */}
                   <td {...stylex.props(styles.td, item.amount < 0 ? styles.credit : styles.num)}>
-                    {formatPrice(item.amount, order.currency)}
+                    {formatPrice(item.amount, order.currency, locale)}
                   </td>
                 </tr>
               ))}
               <tr {...stylex.props(styles.totalsRow)}>
-                <td {...stylex.props(styles.td)}>Total</td>
+                <td {...stylex.props(styles.td)}>{t('detail.items.total')}</td>
                 <td {...stylex.props(styles.td)} />
                 <td {...stylex.props(styles.td, styles.num)}>
-                  {formatPrice(order.total, order.currency)}
+                  {formatPrice(order.total, order.currency, locale)}
                 </td>
               </tr>
               {order.refundedAmount > 0 ? (
                 <tr {...stylex.props(styles.totalsRow)}>
-                  <td {...stylex.props(styles.td)}>Net after refunds</td>
+                  <td {...stylex.props(styles.td)}>{t('detail.items.netAfterRefunds')}</td>
                   <td {...stylex.props(styles.td)} />
                   <td {...stylex.props(styles.td, styles.num)}>
-                    {formatPrice(netPaid, order.currency)}
+                    {formatPrice(netPaid, order.currency, locale)}
                   </td>
                 </tr>
               ) : null}
@@ -259,39 +313,37 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       </section>
 
       <section {...stylex.props(styles.section)}>
-        <h2 {...stylex.props(styles.heading)}>How it settled</h2>
+        <h2 {...stylex.props(styles.heading)}>{t('detail.payments.heading')}</h2>
         <Card padding="none" xstyle={styles.card}>
           {order.payments.length === 0 ? (
-            <p {...stylex.props(styles.empty)}>
-              No payment recorded. This sale is still awaiting settlement.
-            </p>
+            <p {...stylex.props(styles.empty)}>{t('detail.payments.empty')}</p>
           ) : (
             <table {...stylex.props(styles.table)}>
               <thead>
                 <tr>
-                  <th {...stylex.props(styles.th)}>Method</th>
-                  <th {...stylex.props(styles.th)}>Provider</th>
-                  <th {...stylex.props(styles.th)}>Status</th>
-                  <th {...stylex.props(styles.th, styles.num)}>Amount</th>
-                  <th {...stylex.props(styles.th, styles.num)}>Refunded</th>
+                  <th {...stylex.props(styles.th)}>{t('detail.payments.method')}</th>
+                  <th {...stylex.props(styles.th)}>{t('detail.payments.provider')}</th>
+                  <th {...stylex.props(styles.th)}>{t('detail.payments.status')}</th>
+                  <th {...stylex.props(styles.th, styles.num)}>{t('detail.payments.amount')}</th>
+                  <th {...stylex.props(styles.th, styles.num)}>{t('detail.payments.refunded')}</th>
                 </tr>
               </thead>
               <tbody>
                 {order.payments.map((payment) => (
                   <tr key={payment.id}>
-                    <td {...stylex.props(styles.td)}>
-                      {METHOD_LABELS[payment.method] ?? payment.method}
-                    </td>
+                    <td {...stylex.props(styles.td)}>{t(METHOD_LABEL_KEYS[payment.method])}</td>
                     <td {...stylex.props(styles.td, styles.muted, styles.mono)}>
                       {payment.provider}
                     </td>
-                    <td {...stylex.props(styles.td, styles.muted)}>{payment.status}</td>
+                    <td {...stylex.props(styles.td, styles.muted)}>
+                      {t(PAYMENT_STATUS_LABEL_KEYS[payment.status])}
+                    </td>
                     <td {...stylex.props(styles.td, styles.num)}>
-                      {formatPrice(payment.amount, order.currency)}
+                      {formatPrice(payment.amount, order.currency, locale)}
                     </td>
                     <td {...stylex.props(styles.td, styles.debit)}>
                       {payment.refundedAmount > 0
-                        ? `−${formatPrice(payment.refundedAmount, order.currency)}`
+                        ? `−${formatPrice(payment.refundedAmount, order.currency, locale)}`
                         : '-'}
                     </td>
                   </tr>
@@ -303,39 +355,34 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       </section>
 
       <section {...stylex.props(styles.section)}>
-        <h2 {...stylex.props(styles.heading)}>Refunds</h2>
+        <h2 {...stylex.props(styles.heading)}>{t('detail.refunds.heading')}</h2>
         <Card padding="none" xstyle={styles.card}>
           {order.refunds.length === 0 ? (
-            <p {...stylex.props(styles.empty)}>Nothing refunded on this sale.</p>
+            <p {...stylex.props(styles.empty)}>{t('detail.refunds.empty')}</p>
           ) : (
             <table {...stylex.props(styles.table)}>
               <thead>
                 <tr>
-                  <th {...stylex.props(styles.th)}>When</th>
-                  <th {...stylex.props(styles.th)}>Reason</th>
-                  <th {...stylex.props(styles.th)}>Stock returned</th>
-                  <th {...stylex.props(styles.th, styles.num)}>Amount</th>
+                  <th {...stylex.props(styles.th)}>{t('detail.refunds.when')}</th>
+                  <th {...stylex.props(styles.th)}>{t('detail.refunds.reason')}</th>
+                  <th {...stylex.props(styles.th)}>{t('detail.refunds.stockReturned')}</th>
+                  <th {...stylex.props(styles.th, styles.num)}>{t('detail.refunds.amount')}</th>
                 </tr>
               </thead>
               <tbody>
                 {order.refunds.map((refund) => (
                   <tr key={refund.id}>
                     <td {...stylex.props(styles.td, styles.muted)}>
-                      {createDateTimeFormat(defaultLocale, {
-                        timeZone,
-                        day: '2-digit',
-                        month: '2-digit',
-                        year: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      }).format(new Date(refund.createdAt))}
+                      {formatDateTime(refund.createdAt)}
                     </td>
                     <td {...stylex.props(styles.td)}>{refund.reason}</td>
                     <td {...stylex.props(styles.td, styles.muted)}>
-                      {refund.restockItems ? 'Yes' : 'No, kept off the shelf'}
+                      {refund.restockItems
+                        ? t('detail.refunds.restockedYes')
+                        : t('detail.refunds.restockedNo')}
                     </td>
                     <td {...stylex.props(styles.td, styles.debit)}>
-                      −{formatPrice(refund.amount, order.currency)}
+                      −{formatPrice(refund.amount, order.currency, locale)}
                     </td>
                   </tr>
                 ))}
@@ -346,22 +393,16 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       </section>
 
       <section {...stylex.props(styles.section)}>
-        <h2 {...stylex.props(styles.heading)}>History</h2>
+        <h2 {...stylex.props(styles.heading)}>{t('detail.history.heading')}</h2>
         <Card padding="none">
           <div {...stylex.props(styles.timeline)}>
             {order.statusTimeline.map((entry, index) => (
               <div key={`${entry.status}-${index}`} {...stylex.props(styles.timelineRow)}>
-                <span {...stylex.props(styles.timelineWhen)}>
-                  {createDateTimeFormat(defaultLocale, {
-                    timeZone,
-                    day: '2-digit',
-                    month: '2-digit',
-                    year: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  }).format(new Date(entry.at))}
-                </span>
-                <Badge tone={STATUS_TONES[entry.status] ?? 'neutral'} label={entry.status} />
+                <span {...stylex.props(styles.timelineWhen)}>{formatDateTime(entry.at)}</span>
+                <Badge
+                  tone={STATUS_TONES[entry.status] ?? 'neutral'}
+                  label={t(STATUS_LABEL_KEYS[entry.status])}
+                />
               </div>
             ))}
           </div>
