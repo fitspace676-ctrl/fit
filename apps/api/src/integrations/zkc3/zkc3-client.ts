@@ -425,7 +425,10 @@ export class ZkC3Session {
 export class ZkC3Client {
   // Shared by clients in this process. Separate processes / other vendor clients
   // are not coordinated; their sessions can still make the panel report busy.
-  private static readonly imports = new Map<string, { abort: AbortController; done: Promise<unknown> }>();
+  private static readonly imports = new Map<
+    string,
+    { abort: AbortController; done: Promise<unknown> }
+  >();
   private static readonly doors = new Set<string>();
   private hostKey(c: ZkC3Connection): string {
     return `${c.host.toLowerCase()}:${c.port ?? 4370}`;

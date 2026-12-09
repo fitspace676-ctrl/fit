@@ -151,9 +151,8 @@ export class ZktecoEventImport {
 
     // RTLOG consumes the volatile queue. Do not acknowledge a partially
     // processed C3 batch: the next poll must repair it from the durable table.
-    const eventCursor = target.type === 'c3' && summary.failed > 0
-      ? state?.eventCursor ?? null
-      : batch.cursor;
+    const eventCursor =
+      target.type === 'c3' && summary.failed > 0 ? (state?.eventCursor ?? null) : batch.cursor;
     await db.zktecoSyncState.upsert({
       where: { gymId },
       create: {

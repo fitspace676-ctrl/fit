@@ -1,7 +1,14 @@
 import { ZkDeviceError } from '../zkdevice/zkdevice-errors';
 import { decodeTime, encodeTime } from '../zkdevice/zkdevice-protocol';
 import { ZkC3Error } from './zkc3-errors';
-import type { ZkC3Field, ZkC3Row, ZkC3Table, ZkC3Transaction, ZkC3Value, ZkWallTime } from './zkc3-types';
+import type {
+  ZkC3Field,
+  ZkC3Row,
+  ZkC3Table,
+  ZkC3Transaction,
+  ZkC3Value,
+  ZkWallTime,
+} from './zkc3-types';
 
 /**
  * Pure codec for the ZKTeco C3 / inBio panel protocol (the wire protocol behind
@@ -348,9 +355,16 @@ export function decodeRtLog(data: Buffer, timeZone: string): ZkC3Transaction[] {
     const pin = size === 16 ? row.readUInt32LE(4) : Number(textPin);
     if (!Number.isSafeInteger(pin) || pin > 0xffffffff) throw new ZkC3Error('protocol');
     const timeSecond = row.readUInt32LE(tail + 4);
-    out.push({ cardNumber: row.readUInt32LE(0), pin, verified: row[tail]!,
-      doorId: row[tail + 1]!, eventType: row[tail + 2]!, inOutState: row[tail + 3]!,
-      timeSecond, time: c3TimeToWall(timeSecond, timeZone) });
+    out.push({
+      cardNumber: row.readUInt32LE(0),
+      pin,
+      verified: row[tail]!,
+      doorId: row[tail + 1]!,
+      eventType: row[tail + 2]!,
+      inOutState: row[tail + 3]!,
+      timeSecond,
+      time: c3TimeToWall(timeSecond, timeZone),
+    });
   }
   return out;
 }

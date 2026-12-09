@@ -515,7 +515,10 @@ export class ZktecoGateway {
     const stored = parseC3Cursor(cursor);
     const key = `${target.c3.host.toLowerCase()}:${target.c3.port ?? 4370}`;
     const acknowledged = cursor !== null && this.c3ReturnedCursors.get(key) === cursor;
-    const full = !stored || !acknowledged || now.getTime() < stored.readAt ||
+    const full =
+      !stored ||
+      !acknowledged ||
+      now.getTime() < stored.readAt ||
       now.getTime() - stored.readAt >= C3_FULL_READ_MS;
     // Start from the last durable scan, not the latest RT event. Old cursors
     // retain their previous overlap semantics on the first upgraded poll.
@@ -528,11 +531,11 @@ export class ZktecoGateway {
     );
     try {
       const batch = await this.c3.withImportSession(target.c3, async (session) => {
-        const rows = full ? await session.countTransactions() : stored!.rows;
+        const rows = full || !stored ? await session.countTransactions() : stored.rows;
         const sn = (await session.serialNumber()) ?? target.c3.host;
         const records = full
           ? await session.listTransactions(timeZone, windowStart)
-          : await session.readRtLog(timeZone);
+          : await drainC3RtLog(session, timeZone);
         const nowLocal = localWallTime(now, timeZone);
         const events: TurnstileEvent[] = [];
         let skipped = 0;
@@ -559,7 +562,7 @@ export class ZktecoGateway {
         return {
           events,
           skipped,
-          cursor: `c3:${rows}:${newest ?? sinceLocal}:${full ? now.getTime() : stored!.readAt}:${randomUUID()}`,
+          cursor: `c3:${rows}:${newest ?? sinceLocal}:${full || !stored ? now.getTime() : stored.readAt}:${randomUUID()}`,
         };
       });
       this.c3ReturnedCursors.set(key, batch.cursor);
@@ -771,10 +774,31 @@ async function applyOnC3(
   }
 }
 
+/** One real-time read hands back a single record; a status record means the queue is empty. */
+export const C3_RT_DRAIN_MAX = 200;
+/**
+ * Measured on a C3-200 (AC 18.1.1.0001): each GETRTLOG answers with exactly one
+ * 16-byte record, oldest first, and a door-status record once nothing is
+ * queued. So the queue is read until it runs dry (bounded; the durable table
+ * read repairs whatever a very long queue leaves behind).
+ */
+async function drainC3RtLog(session: ZkC3Session, timeZone: string) {
+  const out = [];
+  for (let i = 0; i < C3_RT_DRAIN_MAX; i += 1) {
+    const records = await session.readRtLog(timeZone);
+    if (!records.length) break;
+    out.push(...records);
+  }
+  return out;
+}
+
 function parseC3Cursor(
   cursor: string | null,
 ): { rows: number; newest: string; readAt: number } | null {
-  const match = /^c3:(\d{1,9}):(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d):(\d{1,15})(?::[0-9a-f-]{36})?$/.exec(cursor ?? '');
+  const match =
+    /^c3:(\d{1,9}):(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d):(\d{1,15})(?::[0-9a-f-]{36})?$/.exec(
+      cursor ?? '',
+    );
   if (!match) return null;
   return { rows: Number(match[1]), newest: match[2]!, readAt: Number(match[3]) };
 }

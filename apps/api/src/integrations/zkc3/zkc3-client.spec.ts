@@ -354,10 +354,19 @@ describe('fake C3 controller', () => {
   });
   it('aborts a stalled buffered import before issuing exactly one door command', async () => {
     state.bufferChunk = 8;
-    state.transactions.push({ Cardno: 123, Pin: 201, Verified: 4, DoorID: 1,
-      EventType: 0, InOutState: 0, Time_second: 864233860 });
+    state.transactions.push({
+      Cardno: 123,
+      Pin: 201,
+      Verified: 4,
+      DoorID: 1,
+      EventType: 0,
+      InOutState: 0,
+      Time_second: 864233860,
+    });
     let reading!: () => void;
-    const started = new Promise<void>((resolve) => { reading = resolve; });
+    const started = new Promise<void>((resolve) => {
+      reading = resolve;
+    });
     override = (f) => {
       if (f.command !== C3_CMD.BUFFER_READ) return false;
       reading();
@@ -374,13 +383,17 @@ describe('fake C3 controller', () => {
     expect(state.transactions).toHaveLength(1);
     expect(commands()).not.toContain(C3_CMD.DELETE_DATA);
     override = () => false;
-    const recovered = await c.withImportSession(connection(), (s) => s.listTransactions('Asia/Tbilisi'));
+    const recovered = await c.withImportSession(connection(), (s) =>
+      s.listTransactions('Asia/Tbilisi'),
+    );
     expect(recovered).toMatchObject([{ pin: 201 }]);
   });
   it('refuses another import while a door command is in flight', async () => {
     let controlling!: () => void;
     let finish!: () => void;
-    const started = new Promise<void>((resolve) => { controlling = resolve; });
+    const started = new Promise<void>((resolve) => {
+      controlling = resolve;
+    });
     override = (f, _body, socket) => {
       if (f.command !== C3_CMD.CONTROL) return false;
       finish = () => reply(socket, C3_REPLY.OK);
@@ -390,8 +403,9 @@ describe('fake C3 controller', () => {
     const c = client();
     const door = c.openDoor(connection(), 1, 3);
     await started;
-    await expect(c.withImportSession(connection(), (s) => s.readRtLog('UTC')))
-      .rejects.toMatchObject({ reason: 'busy' });
+    await expect(
+      c.withImportSession(connection(), (s) => s.readRtLog('UTC')),
+    ).rejects.toMatchObject({ reason: 'busy' });
     finish();
     await door;
     expect(commands()).not.toContain(C3_CMD.RTLOG);

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment -- asymmetric matchers are typed any */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GymMemberStatus, SubscriptionStatus } from '@fit/db';
 import { DEFAULT_ZKTECO_C3_SETTINGS, ZKTECO_CAPABILITIES, connectZktecoSchema } from '@fit/types';
@@ -193,7 +194,11 @@ describe('ZktecoGateway with a C3 controller', () => {
   });
   it('repairs a consumed RT batch when persistence fails, even with no new timestamp', async () => {
     const first = await ctx.gateway.readEvents(c3Target, null, now);
-    const consumed = await ctx.gateway.readEvents(c3Target, first.cursor, new Date(now.getTime() + 30_000));
+    const consumed = await ctx.gateway.readEvents(
+      c3Target,
+      first.cursor,
+      new Date(now.getTime() + 30_000),
+    );
     expect(consumed.cursor).not.toBe(first.cursor);
     ctx.session.listTransactions.mockClear();
     // Caller still has first.cursor: the RT batch was not committed.
@@ -203,14 +208,27 @@ describe('ZktecoGateway with a C3 controller', () => {
   it('recovers after a partial RT failure without advancing past missing passes', async () => {
     const first = await ctx.gateway.readEvents(c3Target, null, now);
     ctx.session.readRtLog.mockRejectedValueOnce(new ZkC3Error('protocol'));
-    await expect(ctx.gateway.readEvents(c3Target, first.cursor, new Date(now.getTime() + 30_000)))
-      .rejects.toBeInstanceOf(ZktecoUnavailableError);
+    await expect(
+      ctx.gateway.readEvents(c3Target, first.cursor, new Date(now.getTime() + 30_000)),
+    ).rejects.toBeInstanceOf(ZktecoUnavailableError);
     ctx.session.listTransactions.mockClear();
-    ctx.session.listTransactions.mockResolvedValue([{
-      cardNumber: 123, pin: 201, verified: 4, doorId: 1, eventType: 0, inOutState: 0,
-      timeSecond: 864000001, time: { local: '2026-11-20T12:00:10', timeZone: 'Asia/Tbilisi' },
-    }]);
-    const repaired = await ctx.gateway.readEvents(c3Target, first.cursor, new Date(now.getTime() + 60_000));
+    ctx.session.listTransactions.mockResolvedValue([
+      {
+        cardNumber: 123,
+        pin: 201,
+        verified: 4,
+        doorId: 1,
+        eventType: 0,
+        inOutState: 0,
+        timeSecond: 864000001,
+        time: { local: '2026-11-20T12:00:10', timeZone: 'Asia/Tbilisi' },
+      },
+    ]);
+    const repaired = await ctx.gateway.readEvents(
+      c3Target,
+      first.cursor,
+      new Date(now.getTime() + 60_000),
+    );
     expect(repaired.events.map((e) => e.key)).toEqual(['c3:C3-SN:864000001:201:1']);
     expect(ctx.session.listTransactions).toHaveBeenCalledTimes(1);
   });
@@ -219,16 +237,55 @@ describe('ZktecoGateway with a C3 controller', () => {
     expect(ctx.session.listTransactions).toHaveBeenCalled();
     expect(ctx.session.readRtLog).not.toHaveBeenCalled();
   });
+  it('drains the real-time queue, one record per read, until it runs dry', async () => {
+    const first = await ctx.gateway.readEvents(c3Target, null, now);
+    const pass = (pin: number, second: number, local: string) => ({
+      cardNumber: 100 + pin,
+      pin,
+      verified: 4,
+      doorId: 1,
+      eventType: 0,
+      inOutState: 0,
+      timeSecond: second,
+      time: { local, timeZone: 'Asia/Tbilisi' },
+    });
+    ctx.session.readRtLog.mockClear();
+    ctx.session.readRtLog
+      .mockResolvedValueOnce([pass(301, 864000010, '2026-11-20T12:00:10')])
+      .mockResolvedValueOnce([pass(302, 864000020, '2026-11-20T12:00:20')]);
+    const batch = await ctx.gateway.readEvents(
+      c3Target,
+      first.cursor,
+      new Date(now.getTime() + 60_000),
+    );
+    expect(batch.events.map((e) => e.pin)).toEqual(['301', '302']);
+    expect(ctx.session.readRtLog).toHaveBeenCalledTimes(3);
+  });
   it('periodic repair stays anchored to the full scan despite newer RT events', async () => {
     const first = await ctx.gateway.readEvents(c3Target, null, now);
-    ctx.session.readRtLog.mockResolvedValue([{
-      cardNumber: 123, pin: 202, verified: 4, doorId: 1, eventType: 0, inOutState: 0,
-      timeSecond: 864000002, time: { local: '2026-11-20T12:04:00', timeZone: 'Asia/Tbilisi' },
-    }]);
-    const rt = await ctx.gateway.readEvents(c3Target, first.cursor, new Date(now.getTime() + 240_000));
+    ctx.session.readRtLog.mockResolvedValueOnce([
+      {
+        cardNumber: 123,
+        pin: 202,
+        verified: 4,
+        doorId: 1,
+        eventType: 0,
+        inOutState: 0,
+        timeSecond: 864000002,
+        time: { local: '2026-11-20T12:04:00', timeZone: 'Asia/Tbilisi' },
+      },
+    ]);
+    const rt = await ctx.gateway.readEvents(
+      c3Target,
+      first.cursor,
+      new Date(now.getTime() + 240_000),
+    );
     ctx.session.listTransactions.mockClear();
     await ctx.gateway.readEvents(c3Target, rt.cursor, new Date(now.getTime() + C3_FULL_READ_MS));
-    expect(ctx.session.listTransactions).toHaveBeenCalledWith('Asia/Tbilisi', '2026-11-20T11:50:00');
+    expect(ctx.session.listTransactions).toHaveBeenCalledWith(
+      'Asia/Tbilisi',
+      '2026-11-20T11:50:00',
+    );
   });
   it('opens the chosen door once and maps failures', async () => {
     const door2 = { kind: 'door' as const, id: '2' };

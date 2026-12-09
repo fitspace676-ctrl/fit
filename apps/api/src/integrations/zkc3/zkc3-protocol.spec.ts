@@ -157,11 +157,18 @@ describe('C3 real-time logs', () => {
   };
   it.each([16, 36])('decodes %i-byte events, omitting status records', (size) => {
     const rows = decodeRtLog(Buffer.concat([record(size), record(size, 255)]), 'Asia/Tbilisi');
-    expect(rows).toEqual([{
-      cardNumber: 12345, pin: 201, verified: 4, doorId: 2, eventType: 0, inOutState: 0,
-      timeSecond: wallToC3Time('2026-11-20T12:00:00'),
-      time: { local: '2026-11-20T12:00:00', timeZone: 'Asia/Tbilisi' },
-    }]);
+    expect(rows).toEqual([
+      {
+        cardNumber: 12345,
+        pin: 201,
+        verified: 4,
+        doorId: 2,
+        eventType: 0,
+        inOutState: 0,
+        timeSecond: wallToC3Time('2026-11-20T12:00:00'),
+        time: { local: '2026-11-20T12:00:00', timeZone: 'Asia/Tbilisi' },
+      },
+    ]);
   });
   it('rejects partial, ambiguous and nonnumeric records so catch-up can recover', () => {
     expect(decodeRtLog(Buffer.alloc(0), 'UTC')).toEqual([]);
