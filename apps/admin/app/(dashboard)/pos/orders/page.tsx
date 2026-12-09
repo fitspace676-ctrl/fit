@@ -481,7 +481,10 @@ function OrderRow({
       </td>
       <td {...stylex.props(styles.td, styles.num)}>{order.itemCount}</td>
       <td {...stylex.props(styles.td, styles.muted)}>
-        {order.paymentMethod ? t(METHOD_LABEL_KEYS[order.paymentMethod]) : '-'}
+        {/* The gym's own method name when the till recorded one, else the built-in. */}
+        {order.paymentMethod
+          ? (order.paymentMethodLabel ?? t(METHOD_LABEL_KEYS[order.paymentMethod]))
+          : '-'}
       </td>
       <td {...stylex.props(styles.td, styles.num)}>
         {formatPrice(order.total, order.currency, locale)}

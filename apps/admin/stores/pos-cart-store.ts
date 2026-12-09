@@ -79,8 +79,18 @@ export interface PosCartState {
   locationId?: string;
   /** Percentage (0–100) knocked off the post-line-discount subtotal. */
   cartDiscountPct: number;
-  /** The settlement method chosen at checkout, or `null` until one is picked (T7.3). */
+  /**
+   * The settlement KIND of the method chosen at checkout, or `null` until one is
+   * picked (T7.3). Drives the cash / member-account behaviour of the modal.
+   */
   paymentMethod: PaymentMethod | null;
+  /**
+   * The gym's own payment method that was picked (Settings → Payment methods) —
+   * its id, which may be a virtual `builtin:<kind>` while the gym is still on the
+   * built-ins. `null` while nothing is picked. Two methods may share a kind, so
+   * this, not {@link paymentMethod}, is what tells the tiles apart.
+   */
+  paymentMethodId: string | null;
   /**
    * For a `cash` sale, the amount the customer handed over, in minor units. Drives
    * the live change-due figure ({@link selectChangeDue}); irrelevant for `card` /
@@ -102,8 +112,11 @@ export interface PosCartState {
   setMember: (memberId: string | undefined) => void;
   /** Choose the branch the sale is attributed to. */
   setLocation: (locationId: string | undefined) => void;
-  /** Choose the settlement method (`null` clears the choice); resets cash tendered. */
-  setPaymentMethod: (method: PaymentMethod | null) => void;
+  /**
+   * Choose the settlement method — its kind and, when picked from the gym's list,
+   * its id (`null` clears the choice); resets cash tendered.
+   */
+  setPaymentMethod: (method: PaymentMethod | null, methodId?: string | null) => void;
   /** Set the cash amount handed over (minor units; negative / NaN coerced to zero). */
   setCashTendered: (amount: number) => void;
   /** Reset the cart to its empty initial state (items, member, discount, payment). */
@@ -179,6 +192,7 @@ export const usePosCart = create<PosCartState>((set) => ({
   locationId: undefined,
   cartDiscountPct: 0,
   paymentMethod: null,
+  paymentMethodId: null,
   cashTendered: 0,
 
   addItem: (product) =>
@@ -250,20 +264,25 @@ export const usePosCart = create<PosCartState>((set) => ({
   setLocation: (locationId) => set(() => ({ locationId })),
 
   setMember: (memberId) =>
-    set((state) => ({
-      memberId,
+    set((state) => {
       // A walk-in can't charge to a member account — drop the choice if the
       // member is detached after it was picked.
-      paymentMethod:
-        memberId === undefined && state.paymentMethod === 'member_account'
-          ? null
-          : state.paymentMethod,
-    })),
+      const drop = memberId === undefined && state.paymentMethod === 'member_account';
+      return {
+        memberId,
+        paymentMethod: drop ? null : state.paymentMethod,
+        paymentMethodId: drop ? null : state.paymentMethodId,
+      };
+    }),
 
-  setPaymentMethod: (method) =>
+  setPaymentMethod: (method, methodId = null) =>
     // Switching method always resets the tendered amount: it is only meaningful
     // for cash, and a stale value must never leak into another method's change.
-    set({ paymentMethod: method, cashTendered: 0 }),
+    set({
+      paymentMethod: method,
+      paymentMethodId: method === null ? null : methodId,
+      cashTendered: 0,
+    }),
 
   setCashTendered: (amount) =>
     set({ cashTendered: Number.isFinite(amount) && amount > 0 ? Math.round(amount) : 0 }),
@@ -276,6 +295,7 @@ export const usePosCart = create<PosCartState>((set) => ({
       memberId: undefined,
       cartDiscountPct: 0,
       paymentMethod: null,
+      paymentMethodId: null,
       cashTendered: 0,
     }),
 }));

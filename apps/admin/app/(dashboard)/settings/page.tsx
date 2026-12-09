@@ -7,6 +7,7 @@ import {
   ApiError,
   fetchGymSettings,
   fetchLocations,
+  fetchPaymentMethods,
   fetchReportCatalog,
   fetchStaff,
 } from '@/lib/api';
@@ -122,7 +123,10 @@ export default async function SettingsPage() {
     // The report catalogue is every report, hidden ones too, in the reader's
     // language — the toggles have to name what the hub names. A failed call leaves
     // the form its English fallback.
-    const [staffCountByRole, reportCatalog] = await Promise.all([
+    //
+    // Settings → Payment methods lists every method, switched-off ones too. A
+    // failed read leaves that card saying so rather than costing the page.
+    const [staffCountByRole, reportCatalog, paymentMethods] = await Promise.all([
       fetchStaff().then(
         ({ staff }) =>
           staff.reduce<Partial<Record<StaffRole, number>>>((counts, member) => {
@@ -135,6 +139,10 @@ export default async function SettingsPage() {
         (catalog) => catalog,
         () => undefined,
       ),
+      fetchPaymentMethods({ all: true }).then(
+        (list) => list,
+        () => null,
+      ),
     ]);
     return (
       <SettingsForm
@@ -142,6 +150,7 @@ export default async function SettingsPage() {
         locations={locations}
         staffCountByRole={staffCountByRole}
         reportCatalog={reportCatalog}
+        paymentMethods={paymentMethods}
       />
     );
   } catch (error) {

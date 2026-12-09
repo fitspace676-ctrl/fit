@@ -331,7 +331,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               <tbody>
                 {order.payments.map((payment) => (
                   <tr key={payment.id}>
-                    <td {...stylex.props(styles.td)}>{t(METHOD_LABEL_KEYS[payment.method])}</td>
+                    <td {...stylex.props(styles.td)}>
+                      {payment.methodLabel ?? t(METHOD_LABEL_KEYS[payment.method])}
+                    </td>
                     <td {...stylex.props(styles.td, styles.muted, styles.mono)}>
                       {payment.provider}
                     </td>

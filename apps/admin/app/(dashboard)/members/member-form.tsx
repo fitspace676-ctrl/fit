@@ -14,7 +14,11 @@ import type { Gender, GymMemberIntakeSettings, MemberIntakeField, MemberStatus }
 import { Button, Card } from '@fit/ui-kit';
 import { Icon } from '@/components/ui';
 import { useActiveLocation } from '@/components/active-location';
-import { composeName, type StartDateWindow } from '@/lib/member-intake';
+import {
+  composeName,
+  type MemberFormPaymentMethod,
+  type StartDateWindow,
+} from '@/lib/member-intake';
 import {
   createMemberAction,
   listActivePlanOptionsAction,
@@ -237,6 +241,12 @@ type Props =
        */
       startDateWindow?: StartDateWindow;
       /**
+       * The gym's active payment methods for the payment-method picker, in till
+       * order (Settings → Payment methods). Omitted, the picker offers the
+       * built-in cash / card / bank transfer as before.
+       */
+      paymentMethods?: MemberFormPaymentMethod[];
+      /**
        * Show the membership-plan / payment-method / status block. Defaults to on.
        * The POS drawer passes `false`: at the till the enrolment *is* the cart, so
        * offering it here would invite charging the member twice. Structural rather
@@ -305,6 +315,7 @@ export function MemberForm(props: Props) {
   const enrolment = props.mode === 'create' ? props.enrolment !== false : false;
   const submitLabel = props.mode === 'create' ? props.submitLabel : undefined;
   const startDateWindow = props.mode === 'create' ? props.startDateWindow : undefined;
+  const paymentMethodOptions = props.mode === 'create' ? props.paymentMethods : undefined;
 
   // In edit mode every field shows (config governs the create drawer only).
   const show = (field: keyof GymMemberIntakeSettings): boolean =>
@@ -842,9 +853,21 @@ export function MemberForm(props: Props) {
                   {...stylex.props(styles.field)}
                 >
                   <option value="">{t('form.paymentUnset')}</option>
-                  <option value="CASH">{t('form.paymentCash')}</option>
-                  <option value="CARD">{t('form.paymentCard')}</option>
-                  <option value="BANK_TRANSFER">{t('form.paymentBankTransfer')}</option>
+                  {paymentMethodOptions && paymentMethodOptions.length > 0 ? (
+                    // The gym's own methods, by name — the value is the label the
+                    // profile records, as the desk calls it.
+                    paymentMethodOptions.map((option) => (
+                      <option key={option.id} value={option.name}>
+                        {option.name}
+                      </option>
+                    ))
+                  ) : (
+                    <>
+                      <option value="CASH">{t('form.paymentCash')}</option>
+                      <option value="CARD">{t('form.paymentCard')}</option>
+                      <option value="BANK_TRANSFER">{t('form.paymentBankTransfer')}</option>
+                    </>
+                  )}
                 </select>
               </LabeledField>
             )}

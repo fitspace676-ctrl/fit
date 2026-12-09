@@ -1,17 +1,18 @@
 import type { Metadata } from 'next';
 import { Card } from '@fit/ui-kit';
 import Link from 'next/link';
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import * as stylex from '@stylexjs/stylex';
 import {
   Permission,
+  defaultGymPaymentMethods,
   gymPaymentMethodsSchema,
   gymReceiptSettingsSchema,
   roleHasPermission,
 } from '@fit/types';
 import { getServerSession } from '@/lib/session';
 import { memberIntakeConfig } from '@/lib/member-intake';
-import { fetchGymSettings } from '@/lib/api';
+import { fetchGymSettings, fetchPaymentMethods } from '@/lib/api';
 import { Icon } from '@/components/ui';
 import { PosBoard } from '@/components/pos/pos-board';
 
@@ -166,7 +167,10 @@ export default async function PosPage() {
   // One settings round trip serves the whole till. Falling back to schema defaults
   // keeps the POS usable if it fails: every payment method accepted, the add-member
   // drawer asking for the built-in fields. A dead settings call must not close the desk.
-  const settings = await fetchGymSettings().catch(() => null);
+  const [settings, methodList] = await Promise.all([
+    fetchGymSettings().catch(() => null),
+    fetchPaymentMethods().catch(() => null),
+  ]);
 
   // The till's add-member drawer hosts the roster's own form, so it needs the same
   // config-driven field visibility and start-date window (Settings → Membership) — that
@@ -175,10 +179,17 @@ export default async function PosPage() {
   // the drawer.
   const intakeConfig = canAddMember ? memberIntakeConfig(settings) : null;
 
-  // Settings → Payments: which settlement buttons the payment modal offers. The API
-  // enforces the same list when the sale is recorded, so a stale tab cannot outlive
-  // the setting.
-  const payments = settings?.payments ?? gymPaymentMethodsSchema.parse({});
+  // Settings → Payment methods: the gym's active methods, in its order, are the
+  // payment modal's tiles. The API enforces the same list when the sale is
+  // recorded, so a stale tab cannot outlive the setting. If the list cannot be
+  // read, the built-ins the gym's toggles allow keep the desk open — the same
+  // set the API itself serves a gym that never edited its list.
+  const paymentMethods =
+    methodList?.methods ??
+    defaultGymPaymentMethods(
+      settings?.payments ?? gymPaymentMethodsSchema.parse({}),
+      (await getLocale()) === 'ka' ? 'ka' : 'en',
+    ).filter((method) => method.active);
 
   // Settings → Receipts: which of the two hand-overs the confirmation screen offers
   // once the sale is settled — the printed slip and the emailed copy.
@@ -204,7 +215,7 @@ export default async function PosPage() {
           ) : null}
         </div>
       </header>
-      <PosBoard intakeConfig={intakeConfig} payments={payments} receipt={receipt} />
+      <PosBoard intakeConfig={intakeConfig} paymentMethods={paymentMethods} receipt={receipt} />
     </div>
   );
 }

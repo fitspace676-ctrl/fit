@@ -28,6 +28,18 @@ export interface StartDateWindow {
 export interface MemberIntakeConfig {
   intake: GymMemberIntakeSettings;
   startDateWindow: StartDateWindow;
+  /**
+   * The gym's active payment methods (Settings → Payment methods), for the form's
+   * payment-method picker. Absent when the page did not load them — the picker
+   * then offers the built-in methods, as before.
+   */
+  paymentMethods?: MemberFormPaymentMethod[];
+}
+
+/** One payment method as the member form's picker offers it. */
+export interface MemberFormPaymentMethod {
+  id: string;
+  name: string;
 }
 
 /**

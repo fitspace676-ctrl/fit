@@ -4,8 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import * as stylex from '@stylexjs/stylex';
 import {
-  enabledPaymentMethods,
-  type GymPaymentMethods,
+  type GymPaymentMethod,
   type GymReceiptSettings,
   type PaymentMethod,
   type PosReceipt,
@@ -34,6 +33,8 @@ import { createDateTimeFormat, defaultLocale } from '@fit/i18n';
 /** A finished sale, snapshotted at completion so the success screen survives the cart reset. */
 interface CompletedSale {
   method: PaymentMethod;
+  /** The name of the method it was settled with, as the gym calls it. */
+  methodLabel: string;
   total: number;
   tendered: number;
   change: number;
@@ -45,27 +46,6 @@ interface CompletedSale {
   /** The validated sale snapshot the receipt email is rendered from. */
   receipt: PosReceipt;
 }
-
-/**
- * Every settlement method and its copy (`admin.pos.payment.methods`), in the order
- * the till shows them. Which of them a given gym actually offers is decided by its
- * Settings → Payments toggles; this stays the full catalogue, so the confirmation
- * screen can still name the method of a sale settled before a toggle changed.
- */
-const METHODS: ReadonlyArray<{ method: PaymentMethod; labelKey: string; hintKey: string }> = [
-  { method: 'cash', labelKey: 'methods.cash', hintKey: 'methods.cashHint' },
-  { method: 'card', labelKey: 'methods.card', hintKey: 'methods.cardHint' },
-  {
-    method: 'bank_transfer',
-    labelKey: 'methods.bankTransfer',
-    hintKey: 'methods.bankTransferHint',
-  },
-  {
-    method: 'member_account',
-    labelKey: 'methods.memberAccount',
-    hintKey: 'methods.memberAccountHint',
-  },
-];
 
 /** Round-up suggestions offered as quick-tender chips, in minor units (5 / 10 / 20 / 50). */
 const QUICK_TENDER_STEPS = [500, 1000, 2000, 5000];
@@ -119,19 +99,21 @@ const styles = stylex.create({
     fontVariantNumeric: 'tabular-nums',
     color: 'var(--color-text-primary)',
   },
-  // Flex, not a fixed three-column grid: a gym that accepts only cash + card is
-  // offered two buttons, and they should share the row rather than leave the third
-  // column standing empty.
+  // Flex, not a fixed three-column grid: a gym that offers only cash + card gets
+  // two buttons sharing the row rather than an empty third column. Wrapping, with
+  // a basis of a third of the row: a gym with more than three methods gets more
+  // rows of up to three, which still fit a 390pt-wide phone.
   methodGrid: {
     display: 'flex',
+    flexWrap: 'wrap',
     gap: '0.5rem',
   },
   methodBtn: {
     display: 'flex',
     flexGrow: 1,
     flexShrink: 1,
-    flexBasis: '0%',
-    minWidth: 0,
+    flexBasis: 'calc((100% - 1rem) / 3)',
+    minWidth: '5.5rem',
     flexDirection: 'column',
     alignItems: 'center',
     gap: '0.25rem',
@@ -173,11 +155,13 @@ const styles = stylex.create({
     fontSize: '0.875rem',
     fontWeight: 600,
     color: 'var(--color-text-primary)',
+    overflowWrap: 'anywhere',
   },
   methodHint: {
     fontSize: '0.6875rem',
     lineHeight: 1.25,
     color: 'var(--color-text-secondary)',
+    overflowWrap: 'anywhere',
   },
   chargedTo: {
     margin: 0,
@@ -501,11 +485,13 @@ const styles = stylex.create({
  * to charge). Completing the sale snapshots a {@link CompletedSale} for the
  * confirmation screen, then `onCompleted` lets the board reset the cart.
  *
- * Only the methods the gym accepts are offered — `payments` is Settings → Payments,
- * resolved through {@link enabledPaymentMethods} so this screen and the API's own
- * check on the recorded sale read the same policy from the same helper. A method
- * switched off while the modal sits open is dropped from the selection rather than
- * left selected and refused at the drawer.
+ * The tiles are the gym's own active payment methods, in its order (Settings →
+ * Payment methods), each showing its name and second line. A method's KIND decides
+ * how the modal behaves — a cash-kind method asks for the amount handed over, a
+ * member-account-kind one needs an attached member — and the sale names the method
+ * so the API records it and derives the payment's kind from it. A method switched
+ * off while the modal sits open is dropped from the selection rather than left
+ * selected and refused at the drawer.
  *
  * `receipt` is Settings → Receipts: which hand-overs the confirmation screen offers
  * once the sale is settled — the printed slip, the emailed copy, both, or neither.
@@ -517,13 +503,14 @@ const styles = stylex.create({
  */
 export function PosPayment({
   member,
-  payments,
+  methods,
   receipt,
   onClose,
   onCompleted,
 }: {
   member: PosMemberRow | null;
-  payments: GymPaymentMethods;
+  /** The gym's active payment methods, in till order. */
+  methods: GymPaymentMethod[];
   receipt: GymReceiptSettings;
   onClose: () => void;
   onCompleted: () => void;
@@ -539,6 +526,7 @@ export function PosPayment({
   // Empty till → the gym's own configured currency, never a hardcoded one.
   const currency = usePosCart((state) => state.items[0]?.currency ?? gymCurrency);
   const method = usePosCart((state) => state.paymentMethod);
+  const methodId = usePosCart((state) => state.paymentMethodId);
   const cashTendered = usePosCart((state) => state.cashTendered);
   const setPaymentMethod = usePosCart((state) => state.setPaymentMethod);
   const setCashTendered = usePosCart((state) => state.setCashTendered);
@@ -569,22 +557,18 @@ export function PosPayment({
     dialogRef.current?.focus();
   }, []);
 
-  /** The settlement buttons this gym accepts, in the till's fixed display order. */
-  const offered = useMemo(() => {
-    const accepted = enabledPaymentMethods(payments);
-    return METHODS.filter((entry) => accepted.includes(entry.method));
-  }, [payments]);
-  /** A method is picked and the gym still accepts it. */
-  const methodOffered = method !== null && offered.some((entry) => entry.method === method);
+  /** The method picked, while the gym still offers it. */
+  const picked = methods.find((entry) => entry.id === methodId) ?? null;
+  const methodOffered = method !== null && picked !== null;
 
   // A method the gym has since switched off must not stay selected — the sale would
   // only be refused by the API at the drawer. Dropping it puts the operator back on
   // the (unavoidable) choice between the methods that are still accepted.
   useEffect(() => {
-    if (method !== null && !offered.some((entry) => entry.method === method)) {
+    if (method !== null && picked === null) {
       setPaymentMethod(null);
     }
-  }, [method, offered, setPaymentMethod]);
+  }, [method, picked, setPaymentMethod]);
 
   const cashShort = method === 'cash' && cashTendered < total;
   const canComplete =
@@ -624,6 +608,8 @@ export function PosPayment({
       discountTotal,
       total,
       paymentMethod: method,
+      // The gym's own name goes on the receipt; what it counts as is `paymentMethod`.
+      ...(picked ? { paymentMethodLabel: picked.name } : {}),
       cashTendered: tendered,
       changeDue: change,
       memberName: member?.name ?? null,
@@ -645,6 +631,9 @@ export function PosPayment({
       ...(planId ? { planId } : {}),
       ...(locationId ? { locationId } : {}),
       ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
+      // A stored method is named so the API records it (and derives the kind from
+      // it); a virtual built-in has no row yet, so the kind alone is sent, as before.
+      ...(picked && !picked.virtual ? { gymPaymentMethodId: picked.id } : {}),
     });
     setSaving(false);
     if (!result.ok) {
@@ -654,6 +643,7 @@ export function PosPayment({
 
     setCompleted({
       method,
+      methodLabel: picked?.name ?? method,
       total,
       tendered,
       change,
@@ -691,23 +681,27 @@ export function PosPayment({
             </div>
 
             <div {...stylex.props(styles.methodGrid)}>
-              {offered.map(({ method: value, labelKey, hintKey }) => {
-                const disabled = value === 'member_account' && member === null;
-                const selected = method === value;
+              {methods.map((entry) => {
+                // A member-account method needs an account to charge, whatever the
+                // gym named it.
+                const disabled = entry.kind === 'member_account' && member === null;
+                const selected = methodId === entry.id;
                 return (
                   <button
-                    key={value}
+                    key={entry.id}
                     type="button"
                     disabled={disabled}
                     aria-pressed={selected}
-                    onClick={() => setPaymentMethod(value)}
+                    onClick={() => setPaymentMethod(entry.kind, entry.id)}
                     {...stylex.props(
                       styles.methodBtn,
                       selected ? styles.methodBtnSelected : styles.methodBtnIdle,
                     )}
                   >
-                    <span {...stylex.props(styles.methodLabel)}>{t(labelKey)}</span>
-                    <span {...stylex.props(styles.methodHint)}>{t(hintKey)}</span>
+                    <span {...stylex.props(styles.methodLabel)}>{entry.name}</span>
+                    {entry.description ? (
+                      <span {...stylex.props(styles.methodHint)}>{entry.description}</span>
+                    ) : null}
                   </button>
                 );
               })}
@@ -841,8 +835,7 @@ function PaymentSuccess({
 }) {
   const t = useTranslations('admin.pos.payment');
   const timeZone = useGymTimeZone();
-  const labelKey = METHODS.find((entry) => entry.method === sale.method)?.labelKey;
-  const methodLabel = labelKey ? t(labelKey) : sale.method;
+  const methodLabel = sale.methodLabel;
   const summary = sale.memberName
     ? t('success.summaryMember', {
         count: sale.itemCount,

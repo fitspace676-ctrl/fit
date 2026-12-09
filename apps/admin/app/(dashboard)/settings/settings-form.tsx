@@ -16,7 +16,6 @@ import {
   STAFF_COLUMN_FIELDS,
   STAFF_SECTION_FIELDS,
   WEEKDAYS,
-  enabledPaymentMethods,
   formatInvoiceNumber,
   groupReportsBySegment,
   gymReportsSettingsSchema,
@@ -25,6 +24,7 @@ import {
   isValidDayWindow,
   isValidTimeZone,
   type AdminLocationRow,
+  type GymPaymentMethodList,
   type GymReportsSettings,
   type GymSettings,
   type GymStaffDirectorySettings,
@@ -63,6 +63,7 @@ import {
   permissionsFormSchema,
   type PermissionsFormValues,
 } from './role-permissions-panel';
+import { PaymentMethodsSection } from './payment-methods-section';
 
 /**
  * Accepted logo MIME types. Narrowed to the two raster formats `pdfkit` can embed,
@@ -733,12 +734,6 @@ interface SettingsFormValues {
   freeAccount: { enabled: boolean; name: string; description: string };
   staffDirectory: GymStaffDirectorySettings;
   reports: GymReportsSettings;
-  payments: {
-    acceptCash: boolean;
-    acceptCard: boolean;
-    acceptPrepaidCredits: boolean;
-    acceptBankTransfer: boolean;
-  };
   invoice: { prefix: string; startNumber: number; format: InvoiceNumberFormat };
   receipt: { emailEnabled: boolean; printEnabled: boolean };
   /**
@@ -751,10 +746,6 @@ interface SettingsFormValues {
 
 /** Every boolean form path — the `name`s {@link SwitchRow} may bind to. */
 type BoolFieldName =
-  | 'payments.acceptCash'
-  | 'payments.acceptCard'
-  | 'payments.acceptPrepaidCredits'
-  | 'payments.acceptBankTransfer'
   | 'receipt.emailEnabled'
   | 'receipt.printEnabled'
   | 'memberIntake.name'
@@ -823,7 +814,6 @@ function sectionForErrors(errors: FieldErrors<SettingsFormValues>): SectionKey |
   if (errors.memberIntake || errors.startDatePolicy || errors.freeAccount) return 'membership';
   if (errors.staffDirectory) return 'staff';
   if (errors.reports) return 'reports';
-  if (errors.payments) return 'payments';
   if (errors.invoice) return 'invoice';
   if (errors.receipt) return 'receipt';
   if (errors.permissions) return 'permissions';
@@ -851,6 +841,7 @@ export function SettingsForm({
   locations = [],
   staffCountByRole = null,
   reportCatalog = { reports: REPORT_CATALOG, segments: REPORT_SEGMENT_LABEL },
+  paymentMethods = null,
 }: {
   initial: GymSettings;
   /** The gym's branches, for the Locations card's inline rename. Empty is normal. */
@@ -867,6 +858,11 @@ export function SettingsForm({
    * Falls back to the English definitions when the page has none to give.
    */
   reportCatalog?: ReportCatalogResponse;
+  /**
+   * Every payment method, switched-off ones too (`GET /payment-methods?all=true`),
+   * for Settings → Payment methods; `null` when that read failed.
+   */
+  paymentMethods?: GymPaymentMethodList | null;
 }) {
   const t = useTranslations('admin.settings');
   const router = useRouter();
@@ -971,18 +967,6 @@ export function SettingsForm({
       staffDirectory: gymStaffDirectorySettingsSchema,
       // Same reasoning — the contract's own schema is the form schema.
       reports: gymReportsSettingsSchema,
-      // A till that accepts nothing cannot ring up a sale, so the last method
-      // standing may not be switched off. The API refuses the same save; checking
-      // here means the operator is told before the round trip, on the screen where
-      // the switch was just flipped.
-      payments: z
-        .object({
-          acceptCash: z.boolean(),
-          acceptCard: z.boolean(),
-          acceptPrepaidCredits: z.boolean(),
-          acceptBankTransfer: z.boolean(),
-        })
-        .refine((value) => enabledPaymentMethods(value).length > 0, t('payments.noneEnabled')),
       invoice: z.object({
         prefix: z.string().trim().max(10),
         startNumber: num({ min: 1, max: 1_000_000_000, int: true }),
@@ -1033,7 +1017,9 @@ export function SettingsForm({
       freeAccount: values.freeAccount,
       staffDirectory: values.staffDirectory,
       reports: values.reports,
-      payments: values.payments,
+      // `payments` is not sent: Settings → Payment methods saves the list method by
+      // method through its own endpoints, which keep the legacy toggles in step.
+      // Echoing the toggles loaded with this page could undo a change made there.
       invoice: values.invoice,
       receipt: values.receipt,
       // OWNER is deliberately absent. The contract normalises it to full access
@@ -1297,29 +1283,7 @@ export function SettingsForm({
 
           {section === 'payments' ? (
             <SectionCard title={t('payments.title')} description={t('payments.subtitle')}>
-              <div {...stylex.props(styles.switchList)}>
-                <SwitchRow
-                  name="payments.acceptCash"
-                  label={t('payments.acceptCashLabel')}
-                  description={t('payments.acceptCashDesc')}
-                />
-                <SwitchRow
-                  name="payments.acceptCard"
-                  label={t('payments.acceptCardLabel')}
-                  description={t('payments.acceptCardDesc')}
-                />
-                <SwitchRow
-                  name="payments.acceptPrepaidCredits"
-                  label={t('payments.acceptPrepaidLabel')}
-                  description={t('payments.acceptPrepaidDesc')}
-                />
-                <SwitchRow
-                  name="payments.acceptBankTransfer"
-                  label={t('payments.acceptBankTransferLabel')}
-                  description={t('payments.acceptBankTransferDesc')}
-                />
-              </div>
-              <PaymentsWarning />
+              <PaymentMethodsSection initial={paymentMethods} />
             </SectionCard>
           ) : null}
 
@@ -1458,12 +1422,6 @@ function toFormValues(settings: GymSettings): SettingsFormValues {
     },
     staffDirectory: settings.staffDirectory,
     reports: settings.reports,
-    payments: {
-      acceptCash: settings.payments.acceptCash,
-      acceptCard: settings.payments.acceptCard,
-      acceptPrepaidCredits: settings.payments.acceptPrepaidCredits,
-      acceptBankTransfer: settings.payments.acceptBankTransfer,
-    },
     invoice: {
       prefix: settings.invoice.prefix,
       startNumber: settings.invoice.startNumber,
@@ -2025,25 +1983,6 @@ function DayRow({ day }: { day: Weekday }) {
       {closeError ? <p {...stylex.props(styles.dayError)}>{closeError}</p> : null}
     </div>
   );
-}
-
-/**
- * The payments section's own rule: a till that accepts nothing cannot ring up a
- * sale, so the last method standing may not be switched off.
- *
- * Watched live rather than read off the submit-time zod error, because the rule
- * constrains the group and not any one switch: it must appear the moment the last
- * one goes off, and clear the moment one comes back — neither of which a
- * field-keyed error would do. The schema refuses the save regardless.
- */
-function PaymentsWarning() {
-  const t = useTranslations('admin.settings');
-  const { control } = useFormContext<SettingsFormValues>();
-  const payments = useWatch({ control, name: 'payments' });
-  if (!payments || enabledPaymentMethods(payments).length > 0) {
-    return null;
-  }
-  return <p {...stylex.props(styles.dayError)}>{t('payments.noneEnabled')}</p>;
 }
 
 /**
