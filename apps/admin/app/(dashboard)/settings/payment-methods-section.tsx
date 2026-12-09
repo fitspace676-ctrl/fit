@@ -567,9 +567,7 @@ function AddMethodForm({
               disabled={busy}
             />
             <span {...stylex.props(styles.kindText)}>
-              <span {...stylex.props(styles.kindName)}>
-                {t(`kinds.${KIND_KEY[value]}.label`)}
-              </span>
+              <span {...stylex.props(styles.kindName)}>{t(`kinds.${KIND_KEY[value]}.label`)}</span>
               <span {...stylex.props(styles.kindHint)}>{t(`kinds.${KIND_KEY[value]}.hint`)}</span>
             </span>
           </label>

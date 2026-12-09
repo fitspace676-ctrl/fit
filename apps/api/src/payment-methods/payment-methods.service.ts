@@ -374,11 +374,7 @@ export class PaymentMethodsService {
   }
 
   /** Rewrite `settings.payments` from the stored list, leaving every other setting alone. */
-  private async syncToggles(
-    tx: TenantTx,
-    gymId: string,
-    rows: MethodRow[],
-  ): Promise<void> {
+  private async syncToggles(tx: TenantTx, gymId: string, rows: MethodRow[]): Promise<void> {
     const { raw } = await this.gymPolicy(tx, gymId);
     const base = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     const payments = togglesForMethods(
@@ -386,7 +382,9 @@ export class PaymentMethodsService {
     );
     await tx.gym.update({
       where: { id: gymId },
-      data: { settings: { ...(base as Record<string, unknown>), payments } as Prisma.InputJsonValue },
+      data: {
+        settings: { ...(base as Record<string, unknown>), payments } as Prisma.InputJsonValue,
+      },
     });
   }
 

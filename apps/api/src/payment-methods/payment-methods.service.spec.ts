@@ -44,7 +44,7 @@ function fakeDb(options: { rows?: Partial<Row>[]; settings?: unknown } = {}) {
     createdAt: new Date(2026, 0, 1, 0, index),
     paymentCount: row.paymentCount ?? 0,
   }));
-  const gym = { id: 'gym-a', settings: options.settings ?? {} };
+  const gym: { id: string; settings: unknown } = { id: 'gym-a', settings: options.settings ?? {} };
 
   const matches = (row: Row, where: Where = {}) =>
     (where.id === undefined || row.id === where.id) &&
@@ -56,7 +56,11 @@ function fakeDb(options: { rows?: Partial<Row>[]; settings?: unknown } = {}) {
   const client = {
     gymPaymentMethod: {
       findMany: ({ where }: { where?: Where } = {}) =>
-        Promise.resolve(sorted().filter((row) => matches(row, where)).map(project)),
+        Promise.resolve(
+          sorted()
+            .filter((row) => matches(row, where))
+            .map(project),
+        ),
       findFirst: ({ where }: { where?: Where } = {}) =>
         Promise.resolve(rows.find((row) => matches(row, where)) ?? null),
       create: ({ data }: { data: Omit<Row, 'id' | 'createdAt' | 'paymentCount'> }) => {
@@ -170,7 +174,11 @@ describe('PaymentMethodsService', () => {
 
   it('adds a method at the end, switched on', async () => {
     const { service } = setup({ rows: [...BUILTINS] });
-    const list = await service.create({ name: 'Gift card', kind: 'card', description: 'Paper voucher' });
+    const list = await service.create({
+      name: 'Gift card',
+      kind: 'card',
+      description: 'Paper voucher',
+    });
     const added = list.methods.at(-1);
     expect(added).toMatchObject({ name: 'Gift card', kind: 'card', active: true, isSystem: false });
   });

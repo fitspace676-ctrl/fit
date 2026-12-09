@@ -69,9 +69,7 @@ describe('PosPayment', () => {
 
   it("renders the gym's own methods as tiles, in its order, with their second lines", () => {
     renderPayment();
-    const tiles = screen
-      .getAllByRole('button', { pressed: false })
-      .map((tile) => tile.textContent);
+    const tiles = screen.getAllByRole('button', { pressed: false }).map((tile) => tile.textContent);
     expect(tiles).toEqual([
       'Front terminalBank terminal',
       'Cash',

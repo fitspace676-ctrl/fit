@@ -1246,7 +1246,12 @@ export class ReportsService {
         location: { select: { name: true } },
         items: { select: { label: true, productVariantId: true, serviceId: true } },
         payment: {
-          select: { method: true, provider: true, refundedAmount: true, gymPaymentMethod: { select: { name: true } } },
+          select: {
+            method: true,
+            provider: true,
+            refundedAmount: true,
+            gymPaymentMethod: { select: { name: true } },
+          },
         },
         soldBy: {
           select: { firstName: true, lastName: true, user: { select: { name: true } } },
@@ -1369,7 +1374,9 @@ export class ReportsService {
         soldBy: {
           select: { firstName: true, lastName: true, user: { select: { name: true } } },
         },
-        payment: { select: { method: true, provider: true, gymPaymentMethod: { select: { name: true } } } },
+        payment: {
+          select: { method: true, provider: true, gymPaymentMethod: { select: { name: true } } },
+        },
         items: { select: { label: true, amount: true, qty: true, productVariantId: true } },
       },
       orderBy: { createdAt: 'asc' },
@@ -1911,7 +1918,12 @@ export class ReportsService {
             items: { select: { label: true } },
             location: { select: { name: true } },
             payment: {
-              select: { method: true, provider: true, createdAt: true, gymPaymentMethod: { select: { name: true } } },
+              select: {
+                method: true,
+                provider: true,
+                createdAt: true,
+                gymPaymentMethod: { select: { name: true } },
+              },
             },
           },
         },

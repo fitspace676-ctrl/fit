@@ -19,6 +19,8 @@ import { z } from 'zod';
 
 /** Deliberately branch-less: the thing listed is not at a branch. */
 const LOCATION_EXEMPT: Record<string, string> = {
+  listGymPaymentMethodsQuerySchema:
+    "the gym's payment methods are one list for every branch, not something a branch narrows",
   listAdminLocationsQuerySchema:
     'the branch catalogue itself — narrowing it to one branch hides the rest',
   listLocationsQuerySchema: 'the public branch picker — it is what a branch is chosen from',

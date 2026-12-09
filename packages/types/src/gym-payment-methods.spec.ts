@@ -68,10 +68,12 @@ describe('method bodies', () => {
     expect(createGymPaymentMethodSchema.parse({ name: '  Gift card ', kind: 'card' }).name).toBe(
       'Gift card',
     );
-    expect(createGymPaymentMethodSchema.safeParse({ name: 'x'.repeat(41), kind: 'card' }).success).toBe(
+    expect(
+      createGymPaymentMethodSchema.safeParse({ name: 'x'.repeat(41), kind: 'card' }).success,
+    ).toBe(false);
+    expect(createGymPaymentMethodSchema.safeParse({ name: '   ', kind: 'card' }).success).toBe(
       false,
     );
-    expect(createGymPaymentMethodSchema.safeParse({ name: '   ', kind: 'card' }).success).toBe(false);
   });
 
   it('turns an empty second line into null', () => {
