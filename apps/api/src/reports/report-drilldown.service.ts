@@ -307,6 +307,7 @@ export class ReportDrilldownService {
           amount: true,
           currency: true,
           method: true,
+          gymPaymentMethod: { select: { name: true } },
           createdAt: true,
           order: {
             select: {
@@ -357,7 +358,9 @@ export class ReportDrilldownService {
       if (grossBuckets.has(key)) {
         grossBuckets.set(key, (grossBuckets.get(key) ?? 0) + payment.amount);
       }
-      const method = methodLabel(s, payment.method);
+      // The gym's own method name when the till recorded one (Settings → Payment
+      // methods); the slices still sum to the same gross.
+      const method = payment.gymPaymentMethod?.name ?? methodLabel(s, payment.method);
       byMethod.set(method, (byMethod.get(method) ?? 0) + payment.amount);
 
       const sellerKey = payment.order?.soldById ?? UNATTRIBUTED_SELLER_KEY;
@@ -1253,6 +1256,7 @@ export class ReportDrilldownService {
         refundedAmount: true,
         currency: true,
         method: true,
+        gymPaymentMethod: { select: { name: true } },
         createdAt: true,
         order: { select: { items: { select: { label: true, amount: true } } } },
       },
@@ -1278,7 +1282,7 @@ export class ReportDrilldownService {
         overTime.set(key, (overTime.get(key) ?? 0) + net);
       }
 
-      const label = methodLabel(s, payment.method);
+      const label = payment.gymPaymentMethod?.name ?? methodLabel(s, payment.method);
       byMethod.set(label, (byMethod.get(label) ?? 0) + net);
 
       for (const item of payment.order.items) {

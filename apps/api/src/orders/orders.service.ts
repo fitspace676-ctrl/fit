@@ -23,7 +23,6 @@ import {
   encodeVariantRef,
   gymSettingsStoredSchema,
   gymPublicContact,
-  isPaymentMethodEnabled,
   ORDER_EXPORT_COLUMNS,
   orderExportCells,
   PROVIDER_REFUND_FAILED_CODE,
@@ -58,6 +57,7 @@ import { PromoRedemptionService } from '../marketing/promo-redemption.service';
 import { AutomationExecutorService } from '../automation/automation-executor.service';
 import { dispatchSaleAutomation } from './order-automation';
 import { ProviderRefundService } from '../payments/provider-refund.service';
+import { resolveSaleMethod } from '../payment-methods/payment-methods.service';
 
 /**
  * The stock position a till line sold, in the composite form order lines and the
@@ -173,14 +173,11 @@ export class OrdersService {
       throw new ForbiddenException('Tenant scope is required to record a sale');
     }
 
-    const { receipt, memberId, planId, locationId } = input;
+    const { memberId, planId, locationId } = input;
     // Ringing up a discount is its own capability (`discount:apply`), checked here
     // because it depends on the body, not the route.
     if (input.promoCode) {
       assertPermission(this.tenant.role, Permission.DiscountApply);
-    }
-    if (receipt.paymentMethod === 'member_account' && !memberId) {
-      throw new BadRequestException('A member-account sale must be attached to a member');
     }
     if (planId && !memberId) {
       // The schema already refuses this; re-asserted so a direct API caller can't
@@ -188,10 +185,12 @@ export class OrdersService {
       throw new BadRequestException('A membership sale must be attached to a member');
     }
 
-    // Settings → Payments decides what the gym accepts. The till only renders the
-    // enabled buttons, but the screen is not the boundary: a stale tab left open
-    // across the settings change, a replayed request, or a direct API call would
-    // all otherwise settle a sale by a method the gym has switched off. `Gym` is
+    // Settings → Payment methods decides what the gym accepts. The till only
+    // renders the active methods, but the screen is not the boundary: a stale tab
+    // left open across the settings change, a replayed request, or a direct API
+    // call would all otherwise settle a sale by a method the gym has switched off.
+    // A named method must be this gym's and switched on, and the sale settles as
+    // ITS kind; without one, the client's kind must still be accepted. `Gym` is
     // the tenant root (keyed by `id`, outside the tenant extension's scoped set),
     // so the row is pinned explicitly to the caller's own gym.
     const gym = await this.prisma.client.gym.findFirst({
@@ -199,10 +198,16 @@ export class OrdersService {
       select: { settings: true },
     });
     const { payments } = gymSettingsStoredSchema.parse(gym?.settings ?? {});
-    if (!isPaymentMethodEnabled(payments, receipt.paymentMethod)) {
-      throw new BadRequestException(
-        `This gym does not accept ${receipt.paymentMethod} payments — check Settings → Payments`,
-      );
+    const settled = await resolveSaleMethod(this.prisma.client, gymId, payments, {
+      kind: input.receipt.paymentMethod,
+      gymPaymentMethodId: input.gymPaymentMethodId,
+    });
+    const receipt = { ...input.receipt, paymentMethod: settled.kind };
+
+    // Checked on the DERIVED kind, so a gym's own member-account method ("Gift
+    // balance") keeps every rule the built-in one has.
+    if (receipt.paymentMethod === 'member_account' && !memberId) {
+      throw new BadRequestException('A member-account sale must be attached to a member');
     }
 
     // Enrol first — see the note above on why this precedes the payment.
@@ -350,6 +355,9 @@ export class OrdersService {
           // branch with takings its own order does not claim.
           locationId: locationId ?? null,
           method: TO_DB_METHOD[receipt.paymentMethod],
+          // The gym's own method the operator picked, when there was one — its kind
+          // is what `method` above was derived from.
+          gymPaymentMethodId: settled.gymPaymentMethodId,
           // Cash / card-at-desk / member-account settlements never flow through a
           // payment provider; mark the channel so it is distinct from the online
           // wizard's `"stub"` charges (T8.8 replaces stub with a real gateway).
@@ -522,6 +530,7 @@ export class OrdersService {
             currency: true,
             status: true,
             method: true,
+            gymPaymentMethod: { select: { name: true } },
             provider: true,
             refundedAmount: true,
             createdAt: true,
@@ -562,6 +571,7 @@ export class OrdersService {
               currency: order.payment.currency,
               status: order.payment.status,
               method: TO_WIRE_METHOD[order.payment.method],
+              methodLabel: order.payment.gymPaymentMethod?.name ?? null,
               provider: order.payment.provider,
               refundedAmount: order.payment.refundedAmount,
               createdAt: order.payment.createdAt.toISOString(),
@@ -863,7 +873,14 @@ const ORDER_ROW_SELECT = {
   customerName: true,
   createdAt: true,
   location: { select: { name: true } },
-  payment: { select: { provider: true, method: true, refundedAmount: true } },
+  payment: {
+    select: {
+      provider: true,
+      method: true,
+      refundedAmount: true,
+      gymPaymentMethod: { select: { name: true } },
+    },
+  },
   _count: { select: { items: true } },
 } satisfies Prisma.OrderSelect;
 
@@ -921,6 +938,7 @@ function toOrderRow(row: OrderRowRecord): AdminOrderRow {
     memberId: row.memberId,
     customerName: row.customerName,
     paymentMethod: row.payment ? TO_WIRE_METHOD[row.payment.method] : null,
+    paymentMethodLabel: row.payment?.gymPaymentMethod?.name ?? null,
     itemCount: row._count.items,
     // Null when the order has no branch — the column is nullable and the relation
     // is `onDelete: SetNull`, so a retired branch un-attributes its past sales.

@@ -465,9 +465,11 @@ export const REPORT_DEFINITIONS: Record<ReportKey, ReportDefinition> = {
     key: 'sales-by-payment-method',
     segment: 'sales',
     name: 'Sales by payment method',
-    description: 'How sales were settled - cash, card, or a member account.',
+    description:
+      "How sales were settled, under the gym's own payment method names, with the kind each one counts as (cash, card, bank transfer, member account).",
     columns: [
       { key: 'method', label: 'Method', type: 'text' },
+      { key: 'kind', label: 'Kind', type: 'text' },
       { key: 'orders', label: 'Orders', type: 'number' },
       { key: 'gross', label: 'Gross', type: 'money' },
       { key: 'refunded', label: 'Refunded', type: 'money' },
@@ -756,6 +758,7 @@ export const REPORT_DEFINITIONS: Record<ReportKey, ReportDefinition> = {
       "How revenue was collected - cash, card at the till, online, bank transfer, any other method - per branch, net of refunds, with each method's share of the total.",
     columns: [
       { key: 'method', label: 'Payment method', type: 'text' },
+      { key: 'kind', label: 'Kind', type: 'text' },
       { key: 'payments', label: 'Payments', type: 'number' },
       { key: 'revenue', label: 'Revenue', type: 'money' },
       { key: 'share', label: 'Share of revenue', type: 'percent' },

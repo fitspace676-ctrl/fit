@@ -50,6 +50,7 @@ function setup() {
   const trainerFindMany = vi.fn().mockResolvedValue([]);
   const productStockFindMany = vi.fn().mockResolvedValue([]);
   const gymFindFirst = vi.fn(() => Promise.resolve(gymRow));
+  const gymPaymentMethodFindMany = vi.fn().mockResolvedValue([]);
 
   const client = {
     payment: { groupBy: paymentGroupBy, findFirst: paymentFindFirst, findMany: paymentFindMany },
@@ -74,6 +75,7 @@ function setup() {
     trainer: { findMany: trainerFindMany },
     productStock: { findMany: productStockFindMany },
     gym: { findFirst: gymFindFirst },
+    gymPaymentMethod: { findMany: gymPaymentMethodFindMany },
   };
   const prisma = { client } as unknown as TenantPrismaService;
   // The check-in log still pins the gym by hand — redundant since Stage 3 put
@@ -113,6 +115,7 @@ function setup() {
     trainerFindMany,
     productStockFindMany,
     gymFindFirst,
+    gymPaymentMethodFindMany,
   };
 }
 
@@ -1386,12 +1389,107 @@ describe('ReportsService', () => {
 
       // 10 + 15 + 30 + 40 + 5 = 100_000 net.
       expect(result.rows).toEqual([
-        { method: 'Bank transfer', payments: 1, revenue: 40_000, share: 40, location: 'Saburtalo' },
-        { method: 'Online', payments: 1, revenue: 30_000, share: 30, location: '' },
-        { method: 'Card / POS', payments: 1, revenue: 15_000, share: 15, location: 'Vake' },
-        { method: 'Cash', payments: 1, revenue: 10_000, share: 10, location: 'Vake' },
-        { method: 'Other', payments: 1, revenue: 5_000, share: 5, location: 'Vake' },
+        {
+          method: 'Bank transfer',
+          kind: 'Bank transfer',
+          payments: 1,
+          revenue: 40_000,
+          share: 40,
+          location: 'Saburtalo',
+        },
+        { method: 'Online', kind: 'Online', payments: 1, revenue: 30_000, share: 30, location: '' },
+        {
+          method: 'Card / POS',
+          kind: 'Card / POS',
+          payments: 1,
+          revenue: 15_000,
+          share: 15,
+          location: 'Vake',
+        },
+        { method: 'Cash', kind: 'Cash', payments: 1, revenue: 10_000, share: 10, location: 'Vake' },
+        { method: 'Other', kind: 'Other', payments: 1, revenue: 5_000, share: 5, location: 'Vake' },
       ]);
+    });
+
+    it("revenue by payment method: names the gym's own methods, totals unchanged", async () => {
+      const { service, paymentFindMany } = setup();
+      paymentFindMany.mockResolvedValue([
+        {
+          amount: 6_000,
+          refundedAmount: 0,
+          method: 'CARD',
+          provider: 'pos',
+          gymPaymentMethod: { name: 'Front terminal' },
+          order: { location: null },
+        },
+        {
+          amount: 4_000,
+          refundedAmount: 1_000,
+          method: 'CARD',
+          provider: 'pos',
+          gymPaymentMethod: null,
+          order: { location: null },
+        },
+      ]);
+
+      const result = await service.runReport('revenue-by-payment-method', { range: 'mtd' });
+
+      expect(result.rows).toEqual([
+        {
+          method: 'Front terminal',
+          kind: 'Card / POS',
+          payments: 1,
+          revenue: 6_000,
+          share: 66.7,
+          location: '',
+        },
+        {
+          method: 'Card / POS',
+          kind: 'Card / POS',
+          payments: 1,
+          revenue: 3_000,
+          share: 33.3,
+          location: '',
+        },
+      ]);
+    });
+
+    it("sales by payment method: groups by the gym's label, keeps the kind and the totals", async () => {
+      const { service, paymentGroupBy, gymPaymentMethodFindMany } = setup();
+      paymentGroupBy.mockResolvedValue([
+        {
+          method: 'CASH',
+          gymPaymentMethodId: null,
+          _sum: { amount: 1_000, refundedAmount: 0 },
+          _count: { _all: 1 },
+        },
+        {
+          method: 'CASH',
+          gymPaymentMethodId: 'pm_cash',
+          _sum: { amount: 2_000, refundedAmount: 0 },
+          _count: { _all: 2 },
+        },
+        {
+          method: 'CARD',
+          gymPaymentMethodId: 'pm_gift',
+          _sum: { amount: 5_000, refundedAmount: 500 },
+          _count: { _all: 3 },
+        },
+      ]);
+      gymPaymentMethodFindMany.mockResolvedValue([
+        // A system method keeps the built-in name: it merges with the unnamed cash.
+        { id: 'pm_cash', name: 'Cash' },
+        { id: 'pm_gift', name: 'Gift card' },
+      ]);
+
+      const result = await service.runReport('sales-by-payment-method', { range: 'mtd' });
+
+      expect(result.rows).toEqual([
+        { method: 'Gift card', kind: 'Card', orders: 3, gross: 5_000, refunded: 500, net: 4_500 },
+        { method: 'Cash', kind: 'Cash', orders: 3, gross: 3_000, refunded: 0, net: 3_000 },
+      ]);
+      const gross = result.rows.reduce((sum, row) => sum + Number(row.gross), 0);
+      expect(gross).toBe(8_000);
     });
   });
 

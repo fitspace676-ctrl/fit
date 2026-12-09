@@ -33,6 +33,7 @@ import { MembersModule } from './members/members.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { OpsModule } from './ops/ops.module';
 import { OrdersModule } from './orders/orders.module';
+import { PaymentMethodsModule } from './payment-methods/payment-methods.module';
 import { PackagePlansModule } from './packages/package-plans.module';
 import { PlatformModule } from './platform/platform.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -189,6 +190,7 @@ import { TenantMiddleware } from './common/tenant/tenant.middleware';
     NotificationsModule,
     MembersModule,
     OrdersModule,
+    PaymentMethodsModule,
     CartModule,
     StaffModule,
     AuditModule,
