@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { CheckInModule } from '../../check-in/check-in.module';
 import { SecretBox } from '../../common/crypto/secret-box';
 import { ZkbioClient } from '../zkbio/zkbio-client';
+import { ZkC3Client } from '../zkc3/zkc3-client';
 import { ZkDeviceClient } from '../zkdevice/zkdevice-client';
 import { ZktecoController } from './zkteco.controller';
 import { ZktecoEventImport } from './zkteco-event-import.service';
@@ -14,7 +15,7 @@ import { ZktecoTargets } from './zkteco-targets.service';
 
 /**
  * ZKTeco turnstiles and doors: the owner's card, membership sync, passage import
- * and the reception's "open door". The two transport clients are plain classes
+ * and the reception's "open door". The three transport clients are plain classes
  * (no Nest decorators), so they are built here with their defaults.
  */
 @Module({
@@ -23,6 +24,7 @@ import { ZktecoTargets } from './zkteco-targets.service';
   providers: [
     { provide: ZkbioClient, useFactory: () => new ZkbioClient() },
     { provide: ZkDeviceClient, useFactory: () => new ZkDeviceClient() },
+    { provide: ZkC3Client, useFactory: () => new ZkC3Client() },
     { provide: ZktecoPhotoLoader, useFactory: () => new ZktecoPhotoLoader() },
     SecretBox,
     ZktecoGateway,
