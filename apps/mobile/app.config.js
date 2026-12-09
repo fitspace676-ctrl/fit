@@ -55,6 +55,18 @@ module.exports = ({ config }) => {
           },
         ];
       }
+      if (name === 'expo-location') {
+        return [
+          name,
+          {
+            ...options,
+            locationWhenInUsePermission: String(options.locationWhenInUsePermission).replace(
+              'FormaCore',
+              variant.name,
+            ),
+          },
+        ];
+      }
       if (name === 'expo-camera') {
         return [
           name,

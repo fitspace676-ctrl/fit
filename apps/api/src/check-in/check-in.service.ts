@@ -117,11 +117,13 @@ export class CheckInService {
       data: {
         gymId: this.tenant.gymId,
         gymMemberId: member.id,
-        method: internal.turnstile
-          ? CheckInMethod.TURNSTILE
-          : input.method === 'QR'
-            ? CheckInMethod.QR
-            : CheckInMethod.MANUAL,
+        method: internal.appDoor
+          ? CheckInMethod.APP_DOOR
+          : internal.turnstile
+            ? CheckInMethod.TURNSTILE
+            : input.method === 'QR'
+              ? CheckInMethod.QR
+              : CheckInMethod.MANUAL,
         locationId,
         // A turnstile passage keeps the moment the gate saw it, not the moment
         // the import job got to it.
@@ -394,12 +396,14 @@ export class CheckInService {
  * carries either.
  */
 export interface InternalCheckInOptions {
+  appDoor?: boolean;
   turnstile?: boolean;
   checkedInAt?: Date;
 }
 
 /** The activity feed's one-line "how", shared with `ActivityService`'s projection. */
 export function methodDetail(method: CheckInMethod): string {
+  if (method === CheckInMethod.APP_DOOR) return 'Mobile app';
   if (method === CheckInMethod.QR) return 'QR scan';
   if (method === CheckInMethod.TURNSTILE) return 'Turnstile';
   return 'Front desk';

@@ -88,16 +88,18 @@ export function FeatureCard({
     <Card padding="none" clip xstyle={styles.card}>
       {/* The illustrations intentionally keep a light canvas in both themes.
           Inset rounded panels separate that canvas from the card surface. */}
-      <div {...stylex.props(styles.illustrationPanel)}>
-        <Image
-          src={`${basePath}/app-settings/${feature}.webp`}
-          alt={illustrationAlt}
-          width={640}
-          height={400}
-          sizes="(min-width: 1280px) 33vw, (min-width: 768px) 50vw, 100vw"
-          {...stylex.props(styles.illustration, !checked && styles.illustrationOff)}
-        />
-      </div>
+      {feature !== 'doorOpening' ? (
+        <div {...stylex.props(styles.illustrationPanel)}>
+          <Image
+            src={`${basePath}/app-settings/${feature}.webp`}
+            alt={illustrationAlt}
+            width={640}
+            height={400}
+            sizes="(min-width: 1280px) 33vw, (min-width: 768px) 50vw, 100vw"
+            {...stylex.props(styles.illustration, !checked && styles.illustrationOff)}
+          />
+        </div>
+      ) : null}
       <div {...stylex.props(styles.content)}>
         <div {...stylex.props(styles.heading)}>
           <h3 {...stylex.props(styles.title)}>{title}</h3>

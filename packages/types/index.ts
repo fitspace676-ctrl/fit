@@ -80,3 +80,4 @@ export * from './src/booking-rules';
 export * from './src/integrations';
 export * from './src/zkteco';
 export * from './src/online-payments';
+export * from './src/me-door';

@@ -22,6 +22,9 @@ const HOURS: LocationHours = locationHoursSchema.parse({
 
 /** A location row as the service's projection selects it. */
 interface LocationRecord {
+  latitude: number | null;
+  longitude: number | null;
+  appDoorRadiusMeters: number;
   id: string;
   name: string;
   address: string;
@@ -47,6 +50,9 @@ interface WhereArgs {
 }
 
 const row = (over?: Partial<LocationRecord>): LocationRecord => ({
+  latitude: null,
+  longitude: null,
+  appDoorRadiusMeters: 100,
   id: 'l-1',
   name: 'Downtown Branch',
   address: '12 Rustaveli Ave',
@@ -113,6 +119,7 @@ const createInput = (over?: Partial<CreateLocationData>): CreateLocationData => 
   amenities: ['Sauna'],
   hours: HOURS,
   status: 'ACTIVE',
+  appDoorRadiusMeters: 100,
   ...over,
 });
 
@@ -138,6 +145,9 @@ describe('AdminLocationsService', () => {
       expect(result).toEqual({
         data: [
           {
+            latitude: null,
+            longitude: null,
+            appDoorRadiusMeters: 100,
             id: 'l-1',
             name: 'Downtown Branch',
             address: '12 Rustaveli Ave',
@@ -204,6 +214,9 @@ describe('AdminLocationsService', () => {
       const result = await service.getLocation('l-1');
 
       expect(result).toEqual({
+        latitude: null,
+        longitude: null,
+        appDoorRadiusMeters: 100,
         id: 'l-1',
         name: 'Downtown Branch',
         address: '12 Rustaveli Ave',
@@ -507,5 +520,44 @@ describe('AdminLocationsService', () => {
         code: 'LOCATION_DEFAULT_CONFLICT',
       });
     });
+  });
+});
+
+describe('AdminLocationsService app door settings', () => {
+  it('persists coordinates and radius on creation', async () => {
+    const { service, create } = setup();
+    await service.createLocation(
+      createInput({ latitude: 41.5, longitude: 44.5, appDoorRadiusMeters: 125 }),
+    );
+    expect(create.mock.calls[0]?.[0]?.data).toMatchObject({
+      latitude: 41.5,
+      longitude: 44.5,
+      appDoorRadiusMeters: 125,
+    });
+  });
+
+  it('projects configured coordinates and radius in detail and roster', async () => {
+    const settings = { latitude: 0, longitude: 0, appDoorRadiusMeters: 10 };
+    const { service } = setup({ findFirst: row(settings), findMany: [row(settings)], count: 1 });
+    expect(await service.getLocation('l-1')).toMatchObject(settings);
+    expect((await service.listLocations(query())).data[0]).toMatchObject(settings);
+  });
+
+  it('writes explicit nulls to clear coordinates and preserves omitted settings', async () => {
+    const { service, update } = setup({ findFirst: row({ latitude: 41.5, longitude: 44.5 }) });
+    await service.updateLocation(
+      'l-1',
+      updateInput({ latitude: null, longitude: null, appDoorRadiusMeters: 200 }),
+    );
+    expect(update.mock.calls[0]?.[0]?.data).toMatchObject({
+      latitude: null,
+      longitude: null,
+      appDoorRadiusMeters: 200,
+    });
+    await service.updateLocation('l-1', updateInput());
+    const data = update.mock.calls[1]?.[0]?.data;
+    expect(data?.latitude).toBeUndefined();
+    expect(data?.longitude).toBeUndefined();
+    expect(data?.appDoorRadiusMeters).toBeUndefined();
   });
 });

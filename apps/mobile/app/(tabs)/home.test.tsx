@@ -395,6 +395,13 @@ function headerTexts(nodes: readonly unknown[]): string[] {
 // 1. THE MEMBERSHIP CARD IS NOT HARDCODED.
 // ===========================================================================
 
+it('leaves door opening to the tab-level sheet', async () => {
+  const screen = renderApp(<HomeScreen />);
+  await screen.findByTestId('home-membership-block', {}, WAIT);
+  expect(screen.queryByTestId('home-door')).toBeNull();
+  expect(screen.queryByTestId('door-swipe')).toBeNull();
+});
+
 describe('the membership card', () => {
   it('renders the plan, the status and the period FROM THE PAYLOAD', async () => {
     const { findByTestId, getByText, queryByText } = renderApp(<HomeScreen />);

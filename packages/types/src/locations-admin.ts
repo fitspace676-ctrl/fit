@@ -198,6 +198,9 @@ export type ListAdminLocationsQuery = z.infer<typeof listAdminLocationsQuerySche
  * the roster formats in the staff member's local zone.
  */
 export interface AdminLocationRow {
+  latitude?: number | null;
+  longitude?: number | null;
+  appDoorRadiusMeters?: number;
   id: string;
   name: string;
   address: string;
@@ -251,6 +254,9 @@ export type GetAdminLocationResponse = AdminLocationDetail;
  * defaulted to an open 09:00–17:00 week.
  */
 const locationProfileFields = {
+  latitude: z.number().finite().min(-90).max(90).nullable().optional(),
+  longitude: z.number().finite().min(-180).max(180).nullable().optional(),
+  appDoorRadiusMeters: z.number().int().min(10).max(500).optional(),
   name: z.string().trim().min(1, 'Name is required').max(120),
   address: z.string().trim().max(300).default(''),
   phone: z
@@ -281,6 +287,7 @@ const locationProfileFields = {
  */
 export const createLocationSchema = z.object({
   ...locationProfileFields,
+  appDoorRadiusMeters: locationProfileFields.appDoorRadiusMeters.default(100),
   status: locationStatusSchema.default('ACTIVE'),
 });
 

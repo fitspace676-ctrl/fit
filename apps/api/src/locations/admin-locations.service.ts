@@ -27,6 +27,9 @@ import { assertOwnedMedia } from '../storage/media-ownership';
  * gym's own content (no cross-tenant join), so the whole row is safe to project.
  */
 const LOCATION_SELECT = {
+  latitude: true,
+  longitude: true,
+  appDoorRadiusMeters: true,
   id: true,
   name: true,
   address: true,
@@ -123,6 +126,9 @@ export class AdminLocationsService {
     const row = await this.prisma.client.location.create({
       data: {
         gymId: this.tenant.gymId,
+        latitude: input.latitude,
+        longitude: input.longitude,
+        appDoorRadiusMeters: input.appDoorRadiusMeters,
         name: input.name,
         address: input.address,
         phone: input.phone,
@@ -148,6 +154,9 @@ export class AdminLocationsService {
     await this.prisma.client.location.update({
       where: { id },
       data: {
+        latitude: input.latitude,
+        longitude: input.longitude,
+        appDoorRadiusMeters: input.appDoorRadiusMeters,
         name: input.name,
         address: input.address,
         phone: input.phone,
@@ -331,6 +340,9 @@ export class AdminLocationsService {
    */
   private toRow(row: LocationRecord): AdminLocationRow {
     return {
+      latitude: row.latitude,
+      longitude: row.longitude,
+      appDoorRadiusMeters: row.appDoorRadiusMeters,
       id: row.id,
       name: row.name,
       address: row.address,

@@ -21,7 +21,7 @@ import { z } from 'zod';
  * looking the member up and checking them in by hand; `TURNSTILE` is a passage
  * imported from the gym's ZKTeco turnstile or door controller.
  */
-export const checkInMethodSchema = z.enum(['QR', 'MANUAL', 'TURNSTILE']);
+export const checkInMethodSchema = z.enum(['QR', 'MANUAL', 'TURNSTILE', 'APP_DOOR']);
 
 /**
  * The methods the desk may record itself. `TURNSTILE` is written only by the
