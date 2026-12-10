@@ -9,9 +9,12 @@ import {
 } from '@/lib/session-cookies';
 import {
   REFRESH_TOKEN_COOKIE,
-  isNavigationRequest,
+  cookieHeaderWith,
   refreshTokens,
+  safeReturnPath,
   sessionCookies,
+  sessionKeepAliveEnabled,
+  shouldRenewInMiddleware,
   type RefreshedTokens,
 } from '@/lib/session-refresh';
 import {
@@ -135,10 +138,31 @@ function redirectTo(req: NextRequest, path: string): NextResponse {
  * so a client cannot forge the value by sending the header itself — that would
  * be a way to make the layout gate the wrong route.
  */
-function forward(req: NextRequest): NextResponse {
+function forward(req: NextRequest, refreshed: RefreshedTokens | null): NextResponse {
   const headers = new Headers(req.headers);
   headers.set(CONSOLE_PATHNAME_HEADER, req.nextUrl.pathname);
+  // A session renewed on this very request: what runs next (the page, or a
+  // server action that calls the API) must read the new access token, not the
+  // expired one the browser sent.
+  if (refreshed) headers.set('cookie', cookieHeaderWith(req.headers.get('cookie'), refreshed));
   return NextResponse.next({ request: { headers } });
+}
+
+/**
+ * Set for a few seconds when the sign-in page restores a session and sends the
+ * operator back, so that if the destination bounces them straight back here the
+ * form is shown instead of restoring again - the loop breaker.
+ */
+const RESTORE_GUARD_COOKIE = 'adminSessionRestore';
+const RESTORE_GUARD_MAX_AGE = 30;
+
+/** Log why a console request is being sent to the sign-in page (Vercel logs). */
+function logSignInBounce(req: NextRequest, reason: string): void {
+  console.warn(
+    `[admin-session] sign-in bounce: ${reason} path=${req.nextUrl.pathname} dest=${
+      req.headers.get('sec-fetch-dest') ?? '-'
+    } method=${req.method}`,
+  );
 }
 
 /**
@@ -174,6 +198,7 @@ async function signInPage(
   req: NextRequest,
   secret: string | undefined,
   hostGymSlug: string | null,
+  tenantHost: string | null,
 ): Promise<NextResponse> {
   const res = NextResponse.next();
   const token = pickSessionToken((name) => req.cookies.get(name)?.value);
@@ -184,8 +209,53 @@ async function signInPage(
   if (wrongGym) {
     clearImpersonationCookies(res);
     clearSessionCookies(res);
+    return res;
+  }
+  if (!session && !token?.impersonated && secret) {
+    const restored = await restoreSession(req, secret, hostGymSlug, tenantHost);
+    if (restored) return restored;
   }
   return res;
+}
+
+/**
+ * The last line of defence: an operator who reached the sign-in page anyway
+ * (a renewal that failed on a network blip, an old tab) but still holds a
+ * refresh token the API accepts is sent straight back to where they were, signed
+ * in, instead of being asked for a password they need not type.
+ *
+ * Only when the renewed session is staff on this host's gym, only to a return
+ * path inside the console ({@link safeReturnPath}), and never twice in a row
+ * ({@link RESTORE_GUARD_COOKIE}). Anything else renders the form as before.
+ */
+async function restoreSession(
+  req: NextRequest,
+  secret: string,
+  hostGymSlug: string | null,
+  tenantHost: string | null,
+): Promise<NextResponse | null> {
+  if (!sessionKeepAliveEnabled()) return null;
+  if (req.cookies.get(RESTORE_GUARD_COOKIE)?.value) return null;
+  const refreshToken = req.cookies.get(REFRESH_TOKEN_COOKIE)?.value;
+  if (!refreshToken) return null;
+  const pair = await refreshTokens(refreshToken, tenantHost);
+  if (!pair) {
+    logSignInBounce(req, 'restore-refresh-failed');
+    return null;
+  }
+  const renewed = await verifyAccessToken(pair.accessToken, secret);
+  if (!renewed || isTenantMismatch(renewed.gymSlug, hostGymSlug)) return null;
+  const target =
+    safeReturnPath(req.nextUrl.searchParams.get('from'), BASE_PATH) ?? `${BASE_PATH}/dashboard`;
+  const res = redirectTo(req, target);
+  res.cookies.set(RESTORE_GUARD_COOKIE, '1', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: RESTORE_GUARD_MAX_AGE,
+  });
+  return withRefreshed(res, pair);
 }
 
 export async function middleware(req: NextRequest): Promise<NextResponse> {
@@ -196,7 +266,7 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
   const secret = process.env.JWT_SECRET;
 
   if (pathname === '/login') {
-    return signInPage(req, secret, hostGymSlug);
+    return signInPage(req, secret, hostGymSlug, resolveTenantHost(forwardedHost, host));
   }
   if (isPublicPath(pathname)) {
     return NextResponse.next();
@@ -216,8 +286,9 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
   }
 
   // On an expired/missing access token, silently mint a new session from the
-  // refresh cookie — but only on a genuine navigation, so the API's single-use
-  // rotation never races itself into a family revocation (the logout symptom).
+  // refresh cookie — on any console request that is not a recognisable prefetch
+  // (a sidebar click and a server action are not page loads, and used to bounce
+  // to the sign-in here); see `shouldRenewInMiddleware`.
   // Impersonated sessions are excluded by construction: they are issued without
   // a refresh token, so there is nothing here to renew them with, and that is
   // deliberate — an impersonation is meant to run out.
@@ -234,8 +305,8 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
   }
 
   let refreshed: RefreshedTokens | null = null;
-  if (!session && secret && isNavigationRequest(req)) {
-    const refreshToken = req.cookies.get(REFRESH_TOKEN_COOKIE)?.value;
+  const refreshToken = req.cookies.get(REFRESH_TOKEN_COOKIE)?.value;
+  if (!session && secret && shouldRenewInMiddleware(req)) {
     if (refreshToken) {
       const pair = await refreshTokens(refreshToken, resolveTenantHost(forwardedHost, host));
       if (pair) {
@@ -260,6 +331,9 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
   //    to the *member* site's `/login`; each surface now owns its own door, so an
   //    operator who bookmarked the console stays inside it to sign in.
   if (!session) {
+    if (refreshToken && !token?.impersonated) {
+      logSignInBounce(req, shouldRenewInMiddleware(req) ? 'refresh-failed' : 'not-renewed');
+    }
     return toSignIn(req);
   }
 
@@ -284,7 +358,7 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
 
   // Staff. What this particular route requires of them is a capability question,
   // answered in `app/(dashboard)/layout.tsx` where the gym's settings are.
-  return withRefreshed(forward(req), refreshed);
+  return withRefreshed(forward(req, refreshed), refreshed);
 }
 
 export const config = {
@@ -297,8 +371,8 @@ export const config = {
   // wrong answer for a route the browser reaches by `fetch`.
   //
   // The AI-agent panel POSTs to `/admin/api/agent/chat` and reads an NDJSON
-  // stream back. A `fetch` is not a navigation (`sec-fetch-dest: empty`), so
-  // `isNavigationRequest` is false and the silent refresh below never runs for
+  // stream back. A `fetch` is not a navigation (`sec-fetch-dest: empty`), and
+  // when renewal ran on navigations only the silent refresh never ran for
   // it: the moment the short-lived access token expired, the POST was answered
   // with a 307 to the sign-in page, `fetch` followed it, and the stream parser
   // was handed a page of HTML. The agent stopped working with no visible error.

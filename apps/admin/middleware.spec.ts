@@ -141,6 +141,169 @@ describe('admin middleware — wrong-gym sessions', () => {
   });
 });
 
+describe('admin middleware — keep-alive renewal beyond page loads', () => {
+  /** A fetch that hands back a renewed pair for `downtown`. */
+  async function stubRenewal(gymSlug = 'downtown') {
+    const renewed = await accessToken({ sub: 'u1', role: 'OWNER', gymSlug });
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({ accessToken: renewed, refreshToken: 'rt2' }));
+    vi.stubGlobal('fetch', fetchMock);
+    return { renewed, fetchMock };
+  }
+
+  it('renews on a sidebar click (an RSC request, not a page load) instead of bouncing to sign-in', async () => {
+    const { renewed, fetchMock } = await stubRenewal();
+    const res = await middleware(
+      request('/trainers', 'adminRefreshToken=rt; NEXT_LOCALE=ka', { 'sec-fetch-dest': 'empty' }),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(res.headers.get('location')).toBeNull();
+    expect(
+      res.headers.getSetCookie().some((c) => c.startsWith(`adminAccessToken=${renewed}`)),
+    ).toBe(true);
+  });
+
+  it('hands the renewed token to the page or server action that runs next', async () => {
+    const { renewed } = await stubRenewal();
+    const res = await middleware(
+      new NextRequest('https://fit-admin.vercel.app/members', {
+        method: 'POST',
+        headers: {
+          host: 'fit-admin.vercel.app',
+          'x-forwarded-host': 'downtown.formacore.io',
+          'sec-fetch-dest': 'empty',
+          'next-action': 'abc123',
+          cookie: 'adminAccessToken=expired; adminRefreshToken=rt; NEXT_LOCALE=ka',
+        },
+      }),
+    );
+    expect(res.headers.get('location')).toBeNull();
+    // What Next hands the route as the request's cookies.
+    const forwarded = res.headers.get('x-middleware-request-cookie') ?? '';
+    expect(forwarded).toContain(`adminAccessToken=${renewed}`);
+    expect(forwarded).toContain('adminRefreshToken=rt2');
+    expect(forwarded).toContain('NEXT_LOCALE=ka');
+    expect(forwarded).not.toContain('adminAccessToken=expired');
+  });
+
+  it('does not spend the refresh token on a recognisable prefetch', async () => {
+    const { fetchMock } = await stubRenewal();
+    const res = await middleware(
+      request('/trainers', 'adminRefreshToken=rt', { 'next-router-prefetch': '1' }),
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(new URL(res.headers.get('location') ?? '').pathname).toBe('/admin/login');
+  });
+
+  it('goes back to page-load-only renewal when ADMIN_SESSION_KEEPALIVE is off', async () => {
+    vi.stubEnv('ADMIN_SESSION_KEEPALIVE', 'false');
+    const { fetchMock } = await stubRenewal();
+    const res = await middleware(
+      request('/trainers', 'adminRefreshToken=rt', { 'sec-fetch-dest': 'empty' }),
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(new URL(res.headers.get('location') ?? '').pathname).toBe('/admin/login');
+  });
+
+  it('still sends a session the API refuses to renew to the sign-in', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(Response.json({ code: 'X' }, { status: 401 })),
+    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const res = await middleware(request('/trainers', 'adminRefreshToken=rt'));
+    expect(new URL(res.headers.get('location') ?? '').pathname).toBe('/admin/login');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('refresh-failed'));
+    warn.mockRestore();
+  });
+});
+
+describe('admin middleware — the sign-in page restores a renewable session', () => {
+  async function stubRenewal(gymSlug = 'downtown') {
+    const renewed = await accessToken({ sub: 'u1', role: 'OWNER', gymSlug });
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({ accessToken: renewed, refreshToken: 'rt2' }));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  it('sends the operator back where they were, signed in, without a password', async () => {
+    await stubRenewal();
+    const res = await middleware(
+      request(`/login?from=${encodeURIComponent('/admin/members?page=2')}`, 'adminRefreshToken=rt'),
+    );
+    const location = new URL(res.headers.get('location') ?? '');
+    expect(location.origin).toBe('https://downtown.formacore.io');
+    expect(`${location.pathname}${location.search}`).toBe('/admin/members?page=2');
+    const cookies = res.headers.getSetCookie();
+    expect(cookies.some((c) => c.startsWith('adminRefreshToken=rt2'))).toBe(true);
+    expect(cookies.some((c) => c.startsWith('adminSessionRestore=1'))).toBe(true);
+  });
+
+  it.each([
+    'https://evil.example/steal',
+    '//evil.example/steal',
+    '/\\evil.example',
+    '/members',
+    '/admin/login?from=/admin/login',
+  ])('never follows an unsafe or looping return path (%s)', async (from) => {
+    await stubRenewal();
+    const res = await middleware(
+      request(`/login?from=${encodeURIComponent(from)}`, 'adminRefreshToken=rt'),
+    );
+    const location = new URL(res.headers.get('location') ?? '');
+    expect(location.origin).toBe('https://downtown.formacore.io');
+    expect(location.pathname.startsWith('/admin')).toBe(true);
+    expect(location.pathname).not.toBe('/admin/login');
+  });
+
+  it('shows the form instead of restoring twice in a row (loop breaker)', async () => {
+    const fetchMock = await stubRenewal();
+    const res = await middleware(
+      request('/login?from=%2Fadmin%2Fmembers', 'adminRefreshToken=rt; adminSessionRestore=1'),
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(res.headers.get('location')).toBeNull();
+  });
+
+  it('shows the form when the refresh token is no longer accepted', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 401 })),
+    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const res = await middleware(request('/login?from=%2Fadmin%2Fmembers', 'adminRefreshToken=rt'));
+    expect(res.headers.get('location')).toBeNull();
+    expect(res.headers.getSetCookie()).toEqual([]);
+    warn.mockRestore();
+  });
+
+  it('does not restore a session renewed for another gym', async () => {
+    await stubRenewal('riverside');
+    const res = await middleware(request('/login?from=%2Fadmin%2Fmembers', 'adminRefreshToken=rt'));
+    expect(res.headers.get('location')).toBeNull();
+    expect(res.headers.getSetCookie().some((c) => c.startsWith('adminRefreshToken=rt2'))).toBe(
+      false,
+    );
+  });
+
+  it('does not restore after the API refused the session for this host', async () => {
+    const fetchMock = await stubRenewal();
+    await middleware(request('/login?reason=tenant', 'adminRefreshToken=rt'));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not restore when the keep-alive is switched off', async () => {
+    vi.stubEnv('ADMIN_SESSION_KEEPALIVE', 'off');
+    const fetchMock = await stubRenewal();
+    const res = await middleware(request('/login?from=%2Fadmin%2Fmembers', 'adminRefreshToken=rt'));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(res.headers.get('location')).toBeNull();
+  });
+});
+
 describe('admin middleware — the basePath root', () => {
   it('sends staff on to /dashboard, keeping the query', async () => {
     const token = await accessToken({ sub: 'u1', role: 'OWNER', gymSlug: 'downtown' });
