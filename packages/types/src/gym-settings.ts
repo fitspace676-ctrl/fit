@@ -1146,6 +1146,20 @@ export const updateClassRulesSchema = z
 /** Validated `PATCH /gyms/class-rules` body — {@link updateClassRulesSchema}. */
 export type UpdateClassRulesInput = z.infer<typeof updateClassRulesSchema>;
 
+/**
+ * What the Add-Member form needs from the gym's settings (`GET /gyms/member-intake`):
+ * which fields to ask for, the start-date window policy and the gym's time zone
+ * that window is anchored on. Served on its own route, guarded by `MemberWrite`,
+ * because the staff who register members (receptionists, managers) do not hold
+ * the owner-only `GymManage` — without it their form silently fell back to the
+ * schema defaults and ignored Settings → Membership.
+ */
+export interface MemberIntakeSettingsResponse {
+  memberIntake: GymMemberIntakeSettings;
+  startDatePolicy: GymStartDatePolicy;
+  timezone: string;
+}
+
 /** Successful `PATCH /gyms/settings` response — the full, updated settings. */
 export type UpdateGymSettingsResponse = GymSettings;
 

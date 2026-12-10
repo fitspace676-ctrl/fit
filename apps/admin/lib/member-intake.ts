@@ -5,7 +5,7 @@ import {
   startDateBounds,
   type GymMemberIntakeSettings,
   type GymPaymentMethod,
-  type GymSettings,
+  type MemberIntakeSettingsResponse,
   type GymStartDatePolicy,
 } from '@fit/types';
 
@@ -64,7 +64,8 @@ export function gymStartDateWindow(policy: GymStartDatePolicy, timeZone: string)
 }
 
 /**
- * Project the gym's settings onto what the Add-Member form reads.
+ * Project the gym's member-intake settings (`GET /gyms/member-intake`) onto what
+ * the Add-Member form reads.
  *
  * `null` is the "settings call failed" case, and it resolves to the contract's
  * own defaults rather than to nothing: a dead settings round trip must not close
@@ -72,11 +73,13 @@ export function gymStartDateWindow(policy: GymStartDatePolicy, timeZone: string)
  * caller shares this one fallback so the roster, the standalone page and the till
  * cannot degrade differently.
  */
-export function memberIntakeConfig(settings: GymSettings | null): MemberIntakeConfig {
+export function memberIntakeConfig(
+  settings: MemberIntakeSettingsResponse | null,
+): MemberIntakeConfig {
   const defaults = gymSettingsStoredSchema.parse({});
   const intake = settings?.memberIntake ?? defaults.memberIntake;
   const policy = settings?.startDatePolicy ?? defaults.startDatePolicy;
-  const timeZone = settings?.locale.timezone ?? defaults.locale.timezone;
+  const timeZone = settings?.timezone ?? defaults.locale.timezone;
   return { intake, startDateWindow: gymStartDateWindow(policy, timeZone) };
 }
 

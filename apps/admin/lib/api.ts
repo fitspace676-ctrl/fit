@@ -51,6 +51,7 @@ import type {
   ListAuditLogQuery,
   ListAuditLogResponse,
   GetGymSettingsResponse,
+  MemberIntakeSettingsResponse,
   ClassRules,
   UpdateClassRulesInput,
   UpdateGymSettingsInput,
@@ -1908,6 +1909,19 @@ export async function fetchGymSettings(): Promise<GetGymSettingsResponse> {
     cache: 'no-store',
   });
   return unwrap<GetGymSettingsResponse>(res);
+}
+
+/**
+ * `GET /gyms/member-intake` — the Add-Member form's fields and start-date window.
+ * Readable by anyone who may create members (`MemberWrite`); `fetchGymSettings`
+ * is owner-only, so a receptionist reading it got a 403 and the default form.
+ */
+export async function fetchMemberIntake(): Promise<MemberIntakeSettingsResponse> {
+  const res = await fetch(`${apiBaseUrl()}/gyms/member-intake`, {
+    headers: await authHeaders(),
+    cache: 'no-store',
+  });
+  return unwrap<MemberIntakeSettingsResponse>(res);
 }
 
 /** `PATCH /gyms/settings` — partial update of the gym's settings; returns the full updated set. */

@@ -12,7 +12,7 @@ import {
 } from '@fit/types';
 import { getServerSession } from '@/lib/session';
 import { memberIntakeConfig } from '@/lib/member-intake';
-import { fetchGymSettings, fetchPaymentMethods } from '@/lib/api';
+import { fetchGymSettings, fetchMemberIntake, fetchPaymentMethods } from '@/lib/api';
 import { Icon } from '@/components/ui';
 import { PosBoard } from '@/components/pos/pos-board';
 
@@ -167,9 +167,12 @@ export default async function PosPage() {
   // One settings round trip serves the whole till. Falling back to schema defaults
   // keeps the POS usable if it fails: every payment method accepted, the add-member
   // drawer asking for the built-in fields. A dead settings call must not close the desk.
-  const [settings, methodList] = await Promise.all([
+  const [settings, methodList, intake] = await Promise.all([
     fetchGymSettings().catch(() => null),
     fetchPaymentMethods().catch(() => null),
+    // Read from its own route: `/gyms/settings` is owner-only, so the front desk
+    // would otherwise always get the default form, whatever the owner configured.
+    canAddMember ? fetchMemberIntake().catch(() => null) : null,
   ]);
 
   // The till's add-member drawer hosts the roster's own form, so it needs the same
@@ -177,7 +180,7 @@ export default async function PosPage() {
   // shared config is what keeps a member registered here identical to one registered
   // from the Members screen. `null` for staff who cannot create members: they never see
   // the drawer.
-  const intakeConfig = canAddMember ? memberIntakeConfig(settings) : null;
+  const intakeConfig = canAddMember ? memberIntakeConfig(intake) : null;
 
   // Settings → Payment methods: the gym's active methods, in its order, are the
   // payment modal's tiles. The API enforces the same list when the sale is
