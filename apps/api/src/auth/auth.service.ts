@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -48,6 +48,7 @@ import { buildConsoleUrl, buildMemberUrl } from '../common/console-url';
 import { assertStartDateWithinPolicy } from '../gyms/start-date-policy.util';
 import { findDefaultLocationId } from '../locations/default-location';
 import { PrismaService } from '../prisma/prisma.service';
+import { SmsService } from '../sms/sms.service';
 import { RedisService } from '../redis/redis.service';
 import { AppleOAuthService } from './apple-oauth.service';
 import { EmailService } from './email.service';
@@ -307,6 +308,7 @@ export class AuthService {
     private readonly email: EmailService,
     private readonly google: GoogleOAuthService,
     private readonly apple: AppleOAuthService,
+    private readonly sms: SmsService,
   ) {}
 
   /**
@@ -1088,6 +1090,12 @@ export class AuthService {
     locale: EmailLocale | null = null,
     tenantSlug: string | null = null,
   ): Promise<ForgotPasswordResponse> {
+    if (input.phone) {
+      await this.requestPhonePasswordReset(
+        input.phone, input.gymSlug ?? tenantSlug, locale, input.audience,
+      );
+      return { message: 'If an account exists for that address, a reset link has been sent' };
+    }
     const gymSlug = input.gymSlug ?? tenantSlug;
     const accounts = await this.prisma.client.user.findMany({
       where: { email: input.email },
@@ -1125,7 +1133,7 @@ export class AuthService {
 
       try {
         await this.email.sendPasswordResetEmail(
-          input.email,
+          input.email!,
           token,
           target.name ?? undefined,
           locale ?? DEFAULT_EMAIL_LOCALE,
@@ -1176,6 +1184,9 @@ export class AuthService {
     input: ResetPasswordInput,
     tenantSlug?: string | null,
   ): Promise<ResetPasswordResponse> {
+    if (input.phone !== undefined) {
+      return this.resetPhonePassword(input, tenantSlug);
+    }
     const key = resetKey(input.token);
     const raw = await this.redis.client.get(key);
     if (!raw) {
@@ -1224,6 +1235,119 @@ export class AuthService {
     if (!scope) {
       return { ok: true, sessionIssued: false };
     }
+    return { ...(await this.tokens.issueTokenPair(userId, scope)), sessionIssued: true };
+  }
+
+  /** The phone lookup and cap are shared with sign-in; keep only this gym's members. */
+  private async phoneResetAccounts(phone: string, gymId: string): Promise<SignInAccount[]> {
+    return (await this.findAccountsByPhone(phone)).filter(
+      (account) => account.realm === memberRealm(gymId),
+    );
+  }
+
+  private async requestPhonePasswordReset(
+    phone: string,
+    gymSlug: string | null | undefined,
+    locale: EmailLocale | null,
+    audience?: AccountAudience,
+  ): Promise<void> {
+    if (!gymSlug || audience === 'staff') return;
+    const gym = await this.prisma.client.gym.findUnique({
+      where: { slug: gymSlug },
+      select: { id: true, name: true },
+    });
+    if (!gym) return;
+    const accounts = await this.phoneResetAccounts(phone, gym.id);
+    if (!accounts.length) return;
+    try {
+      if (!(await this.sms.isEnabled(gym.id))) return;
+      const key = `phone-reset:${gym.id}:${phoneLoginKey(phone)}`;
+      // Atomic reservation: concurrent requests cannot bypass either limit.
+      const allowed = await this.redis.client.eval(`
+        if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+        if tonumber(redis.call('GET', KEYS[2]) or '0') >= 5 then return 0 end
+        redis.call('SET', KEYS[1], '1', 'EX', 60)
+        local count = redis.call('INCR', KEYS[2])
+        if count == 1 then redis.call('EXPIRE', KEYS[2], 86400) end
+        return 1
+      `, 2, `${key}:cooldown`, `${key}:daily`);
+      if (allowed !== 1) return;
+      const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+      const salt = randomBytes(16).toString('hex');
+      const hash = createHash('sha256').update(`${salt}:${code}`).digest('hex');
+      await this.redis.client.set(key, JSON.stringify({ salt, hash, attempts: 0 }), 'EX', 600);
+      const account = accounts[0]!;
+      const to = phoneLoginKey(account.phone) === phoneLoginKey(phone)
+        ? account.phone
+        : ownCredential(account)?.phone;
+      await this.sms.send(gym.id, {
+        to,
+        content: (locale ?? DEFAULT_EMAIL_LOCALE) === 'ka'
+          ? `${gym.name}: პაროლის აღდგენის კოდი ${code}. ვადა: 10 წთ.`
+          : `${gym.name}: password reset code ${code}. Valid for 10 min.`,
+        kind: 'informational',
+      });
+    } catch {
+      // Delivery/configuration failures must not reveal that the number exists.
+      this.logger.error('Failed to send phone password-reset SMS');
+    }
+  }
+
+  private async resetPhonePassword(
+    input: Extract<ResetPasswordInput, { phone: string }>,
+    tenantSlug?: string | null,
+  ): Promise<ResetPasswordResponse> {
+    const invalid = () => new BadRequestException({
+      message: 'Reset code is invalid or expired', code: 'RESET_CODE_INVALID',
+    });
+    const gymSlug = input.gymSlug ?? tenantSlug;
+    if (!gymSlug) throw invalid();
+    const gym = await this.prisma.client.gym.findUnique({
+      where: { slug: gymSlug }, select: { id: true },
+    });
+    if (!gym) throw invalid();
+    const key = `phone-reset:${gym.id}:${phoneLoginKey(input.phone)}`;
+    const raw = await this.redis.client.get(key);
+    if (!raw) throw invalid();
+    const { salt } = JSON.parse(raw) as { salt: string };
+    const hash = createHash('sha256').update(`${salt}:${input.code}`).digest('hex');
+    // Compare and consume atomically; preserve TTL after a failed attempt.
+    // Comparing the original row also prevents a race with a newly sent code.
+    const accepted = await this.redis.client.eval(`
+      local raw = redis.call('GET', KEYS[1])
+      if not raw or raw ~= ARGV[1] then return 0 end
+      local value = cjson.decode(raw)
+      if value.hash == ARGV[2] then
+        redis.call('DEL', KEYS[1])
+        return 1
+      end
+      value.attempts = value.attempts + 1
+      if value.attempts >= 5 then
+        redis.call('DEL', KEYS[1])
+      else
+        redis.call('SET', KEYS[1], cjson.encode(value), 'KEEPTTL')
+      end
+      return 0
+    `, 1, key, raw, hash);
+    if (accepted !== 1) throw invalid();
+    const accounts = await this.phoneResetAccounts(input.phone, gym.id);
+    if (!accounts.length) throw invalid();
+    const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
+    // A phone code proves no control of an email address. Only write the gym password.
+    await this.prisma.client.$transaction(async (db) => {
+      for (const account of accounts) {
+        await db.gymCredential.upsert({
+          where: { userId_gymId: { userId: account.id, gymId: gym.id } },
+          create: { userId: account.id, gymId: gym.id, passwordHash },
+          update: { passwordHash },
+        });
+      }
+    });
+    for (const account of accounts) await this.tokens.revokeAllForUser(account.id, gym.id);
+    if (tenantSlug && tenantSlug !== gymSlug) return { ok: true, sessionIssued: false };
+    const userId = accounts[0]!.id;
+    const scope = await this.resetHostScope(userId, gymSlug);
+    if (!scope) return { ok: true, sessionIssued: false };
     return { ...(await this.tokens.issueTokenPair(userId, scope)), sessionIssued: true };
   }
 

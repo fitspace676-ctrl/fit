@@ -1,3 +1,4 @@
+import type { SmsService } from '../sms/sms.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   BadRequestException,
@@ -240,7 +241,7 @@ function setup() {
   const google = { verifyIdToken } as unknown as GoogleOAuthService;
   const apple = { verifyIdToken: verifyAppleIdToken } as unknown as AppleOAuthService;
 
-  const service = new AuthService(prisma, redis, tokens, email, google, apple);
+  const service = new AuthService(prisma, redis, tokens, email, google, apple, {} as SmsService);
   return {
     service,
     findUnique,
@@ -2761,7 +2762,7 @@ function setupGym() {
   const google = {} as unknown as GoogleOAuthService;
   const apple = {} as unknown as AppleOAuthService;
 
-  const service = new AuthService(prisma, redis, tokens, email, google, apple);
+  const service = new AuthService(prisma, redis, tokens, email, google, apple, {} as SmsService);
   return {
     service,
     gymFindUnique,

@@ -1,3 +1,4 @@
+import type { SmsService } from '../sms/sms.service';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { ConflictException } from '@nestjs/common';
 import { AuthService } from './auth.service';
@@ -36,6 +37,7 @@ function makeAuthService(): AuthService {
     email,
     {} as unknown as GoogleOAuthService,
     {} as unknown as AppleOAuthService,
+    {} as SmsService,
   );
 }
 

@@ -1,3 +1,4 @@
+import type { SmsService } from '../sms/sms.service';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import * as argon2 from 'argon2';
@@ -86,6 +87,7 @@ function harness() {
     email,
     {} as unknown as GoogleOAuthService,
     {} as unknown as AppleOAuthService,
+    {} as SmsService,
   );
 
   /** The last mail of `kind` sent to `to`, popped so a second one can be awaited. */

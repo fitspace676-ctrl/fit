@@ -273,3 +273,27 @@ describe('member account recovery and destination', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('phone password recovery', () => {
+  it('sends only the phone identifier with member audience and the current gym', async () => {
+    await requestPasswordReset('+995 599 00 03 21', 'other');
+    expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body as string)).toEqual({
+      phone: '+995 599 00 03 21', audience: 'member', gymSlug: 'riverside',
+    });
+  });
+
+  it('submits the code and persists the resulting member session', async () => {
+    fetchMock.mockResolvedValueOnce(reply({ accessToken: 'a', refreshToken: 'r', sessionIssued: true }));
+    await resetPassword({ phone: '599000321', code: '012345', gymSlug: 'other' }, 'new-password');
+    expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body as string)).toEqual({
+      phone: '599000321', code: '012345', gymSlug: 'riverside', password: 'new-password',
+    });
+    expect(fetchMock.mock.calls[1]![0]).toBe('/api/session');
+  });
+
+  it('preserves the invalid code reason for translation', async () => {
+    fetchMock.mockResolvedValueOnce(reply({ message: 'Invalid code', code: 'RESET_CODE_INVALID' }, 400));
+    await expect(resetPassword({ phone: '599000321', code: '123456' }, 'new-password')).rejects.toMatchObject({ code: 'RESET_CODE_INVALID' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

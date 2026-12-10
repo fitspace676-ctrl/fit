@@ -1,3 +1,4 @@
+import type { SmsService } from '../sms/sms.service';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { ForbiddenException } from '@nestjs/common';
 import * as argon2 from 'argon2';
@@ -40,6 +41,7 @@ function makeAuthService(claims?: SessionClaims[]): AuthService {
     {} as unknown as EmailService,
     {} as unknown as GoogleOAuthService,
     {} as unknown as AppleOAuthService,
+    {} as SmsService,
   );
 }
 

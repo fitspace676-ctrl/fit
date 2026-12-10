@@ -1,3 +1,4 @@
+import type { SmsService } from '../sms/sms.service';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // Mock the frozen env singleton (deterministic WEB_URL + TTL) and stub argon2 so
@@ -147,7 +148,7 @@ function setup(opts?: {
     locationStaffDeleteMany,
     locationStaffCreateMany,
     userUpdate,
-    service: new AuthService(prisma, redis, tokens, email, google, apple),
+    service: new AuthService(prisma, redis, tokens, email, google, apple, {} as SmsService),
     staffInviteFindUnique,
     staffInviteUpdateMany,
     gymMemberUpsert,

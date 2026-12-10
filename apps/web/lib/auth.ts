@@ -251,14 +251,14 @@ export async function loginWithCredentials(
 }
 
 /**
- * Begin a password reset. POSTs the email to `POST /auth/forgot-password`; the
+ * Begin a password reset. POSTs an email or phone identifier to `POST /auth/forgot-password`; the
  * API mints a single-use reset token and emails the reset link. The response is
  * deliberately generic — it never reveals whether the address is registered — so
  * callers should surface the returned `message` as-is. Throws with the API's
  * error message on a non-2xx response.
  */
 export async function requestPasswordReset(
-  email: string,
+  identifier: string,
   gymSlug?: string,
 ): Promise<{ message: string }> {
   const targetGymSlug = currentGymSlug() || gymSlug;
@@ -267,7 +267,7 @@ export async function requestPasswordReset(
     headers: accountHeaders(),
     body: JSON.stringify({
       audience: 'member',
-      email,
+      ...loginIdentifier(identifier),
       ...(targetGymSlug ? { gymSlug: targetGymSlug } : {}),
     }),
   });
@@ -281,7 +281,7 @@ export async function requestPasswordReset(
 }
 
 /**
- * Complete a password reset. POSTs the emailed `token` plus the new `password`
+ * Complete a password reset. POSTs an emailed token or phone/SMS code and the new password
  * to `POST /auth/reset-password`, naming this page's host in `x-tenant-host`; the
  * API sets the new password and revokes all existing sessions. On a gym host it
  * issues a session bound to that gym only when the account is an active member
@@ -290,18 +290,19 @@ export async function requestPasswordReset(
  * API's error message on a non-2xx response.
  */
 export async function resetPassword(
-  token: string,
+  token: string | { phone: string; code: string; gymSlug?: string },
   password: string,
 ): Promise<ResetPasswordResponse> {
   const response = await fetch(`${API_URL}/auth/reset-password`, {
     method: 'POST',
     headers: { ...browserTenantHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token, password }),
+    body: JSON.stringify(typeof token === 'string'
+      ? { token, password }
+      : { ...token, gymSlug: currentGymSlug() || token.gymSlug, password }),
   });
 
   if (!response.ok) {
-    const detail = (await response.json().catch(() => null)) as { message?: string } | null;
-    throw new Error(detail?.message ?? `Password reset failed (${response.status})`);
+    throw await signInError(response, 'Password reset failed');
   }
 
   const result = (await response.json()) as ResetPasswordResponse;

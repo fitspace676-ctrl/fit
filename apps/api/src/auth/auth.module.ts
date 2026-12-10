@@ -1,3 +1,4 @@
+import { SmsModule } from '../sms/sms.module';
 import { Module } from '@nestjs/common';
 import { AppleOAuthService } from './apple-oauth.service';
 import { PasswordController } from './password.controller';
@@ -12,12 +13,13 @@ import { TokenService } from './token.service';
  * password reset, Google + Apple OAuth login, and refresh-token rotation.
  *
  * Depends on the globally-provided `PrismaService` and `RedisService`, so it
- * only needs to register its own providers — {@link AuthService} plus the
+ * imports SmsModule for phone reset delivery and registers {@link AuthService} plus the
  * {@link TokenService} (session issuance), {@link EmailService} (Resend
  * delivery), and the {@link GoogleOAuthService} / {@link AppleOAuthService}
  * (OAuth ID-token verification) it composes.
  */
 @Module({
+  imports: [SmsModule],
   controllers: [AuthController, PasswordController],
   providers: [AuthService, TokenService, EmailService, GoogleOAuthService, AppleOAuthService],
   exports: [AuthService, TokenService, EmailService],
