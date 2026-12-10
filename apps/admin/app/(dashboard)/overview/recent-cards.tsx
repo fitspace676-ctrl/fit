@@ -54,15 +54,10 @@ const styles = stylex.create({
     padding: 0,
     display: 'grid',
     gap: '0.5rem',
-    // Capped at 2 columns: this list now lives in the overview rail, whose
-    // track is `minmax(280px, 1fr)` from 1024px up (see `overview-view.tsx`).
-    // A 3-column step here dates from when this was a full-width card at the
-    // foot of the page — do not restore it, it packs each row into ~90-110px
-    // in the rail and crushes the avatar and both text lines.
-    gridTemplateColumns: {
-      default: '1fr',
-      '@media (min-width: 640px)': 'repeat(2, minmax(0, 1fr))',
-    },
+    // One row per line, the full width of the rail. Two columns in a
+    // `minmax(280px, 1fr)` rail clipped every name and plan to a few letters,
+    // and a hover tooltip was the only way to read them back.
+    gridTemplateColumns: '1fr',
   },
   checkInRow: {
     display: 'flex',
@@ -77,59 +72,8 @@ const styles = stylex.create({
     },
     paddingInline: '0.75rem',
     paddingBlock: '0.5rem',
-    // The anchor for the tooltip below, and the reason it can sit outside the
-    // row's own box without moving anything.
-    position: 'relative',
     textDecoration: 'none',
     color: 'inherit',
-    // The row publishes its hover so the tooltip — a CHILD — can react to it.
-    // StyleX has no descendant selectors; a custom property is how a parent's
-    // state reaches a child. Hovering anywhere on the row has to work, because
-    // the clipped name is a few pixels wide and hopeless as a target on its own.
-    //
-    // `:focus-within` rides along so the keyboard gets the same reveal when the
-    // row's link is tabbed to.
-    '--recent-tip': {
-      default: '0',
-      ':hover': '1',
-      ':focus-within': '1',
-    },
-  },
-  // A tooltip, not a reflow. The previous attempt un-clipped the text in place,
-  // which in a 130px rail column wrapped a name to one character per line and
-  // blew the row to the height of the card. This floats above the row instead:
-  // `position: absolute` keeps it out of the layout entirely, so nothing moves.
-  tip: {
-    position: 'absolute',
-    bottom: 'calc(100% + 0.25rem)',
-    left: 0,
-    zIndex: 20,
-    maxWidth: '18rem',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    borderRadius: 'var(--radius-inner)',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    // The console's own popovers use these two, and they are what makes this read
-    // as a layer ABOVE the card rather than a smudge on it: the popover surface is
-    // a shade off the card's, and the emphasized border is a shade off the card's
-    // border. An earlier attempt reached for `--color-surface`, which the theme
-    // does not define — so the bubble had NO background at all and the text sat
-    // straight on whatever it covered.
-    borderColor: 'var(--color-border-emphasized)',
-    backgroundColor: 'var(--color-background-popover)',
-    boxShadow: 'var(--shadow-high)',
-    paddingInline: '0.625rem',
-    paddingBlock: '0.4375rem',
-    fontSize: '0.75rem',
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-    opacity: 'var(--recent-tip, 0)',
-    // Inert while hidden, and never a hover target of its own.
-    pointerEvents: 'none',
-    transitionProperty: 'opacity',
-    transitionDuration: '0.12s',
   },
   avatar: {
     display: 'grid',
@@ -150,26 +94,27 @@ const styles = stylex.create({
     minWidth: 0,
     flex: 1,
   },
-  // Both text lines clip rather than wrap: a wrapping row would make the grid's
-  // rows different heights, and in the rail's narrow column it wraps to one
-  // character per line. The clip is severe — a long name comes down to a letter
-  // and an ellipsis — so the full string is shown in the floating `tip` above.
+  // The row has the rail's full width now, so the text wraps rather than clips.
+  // It breaks between words (`break-word` does not shrink the min-content
+  // width the way `anywhere` does, which wrapped names a letter per line), and
+  // nothing else sits beside the text, so the lines keep the row's width.
   alertTitle: {
     display: 'block',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
+    overflowWrap: 'break-word',
     fontSize: '0.875rem',
     fontWeight: 600,
     color: 'var(--color-text-primary)',
   },
   alertDetail: {
     display: 'block',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
+    overflowWrap: 'break-word',
     fontSize: '0.75rem',
     color: 'var(--color-text-secondary)',
+  },
+  // The member's status, under the text rather than beside it.
+  status: {
+    display: 'flex',
+    marginTop: '0.375rem',
   },
 });
 
@@ -208,13 +153,6 @@ export function RecentCheckInsBody({ data }: { data: DashboardOverviewResponse }
               {...stylex.props(styles.checkInRow)}
               title={`${row.name}: ${detail}`}
             >
-              {/*
-                Duplicates the two lines below, so `aria-hidden`: a screen reader
-                reads the row, not the tooltip that exists for a clipped one.
-              */}
-              <span {...stylex.props(styles.tip)} aria-hidden="true">
-                {row.name}: {detail}
-              </span>
               <span {...stylex.props(styles.avatar)} aria-hidden="true">
                 {initials(row.name)}
               </span>
@@ -258,20 +196,19 @@ export function RecentMembersBody({ data }: { data: DashboardOverviewResponse })
               {...stylex.props(styles.checkInRow)}
               title={`${row.name}: ${detail}`}
             >
-              <span {...stylex.props(styles.tip)} aria-hidden="true">
-                {row.name}: {detail}
-              </span>
               <span {...stylex.props(styles.avatar)} aria-hidden="true">
                 {initials(row.name)}
               </span>
               <span {...stylex.props(styles.alertMain)}>
                 <span {...stylex.props(styles.alertTitle)}>{row.name}</span>
                 <span {...stylex.props(styles.alertDetail)}>{detail}</span>
+                <span {...stylex.props(styles.status)}>
+                  <Badge
+                    variant={memberStatusVariant(row.status)}
+                    label={t(`recentMembers.status.${row.status.toLowerCase()}`)}
+                  />
+                </span>
               </span>
-              <Badge
-                variant={memberStatusVariant(row.status)}
-                label={t(`recentMembers.status.${row.status.toLowerCase()}`)}
-              />
             </Link>
           </li>
         );

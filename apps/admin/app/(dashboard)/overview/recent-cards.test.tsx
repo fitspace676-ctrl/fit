@@ -48,10 +48,8 @@ function renderBody(node: React.ReactNode) {
   );
 }
 
-// The rail is `minmax(280px, 1fr)` and each row holds an avatar, two lines and a
-// badge, so a real Georgian name ellipsises down to a letter or two. The row is
-// the only place the console says who checked in or who joined, so it has to give
-// the name back — as a tooltip that floats, and as a link that opens the person.
+// The row is the only place the console says who checked in or who joined, so it
+// shows the whole name and plan, and opens the person.
 describe('recent feeds', () => {
   it('shows the gym-local expiry date across UTC midnight', () => {
     const payload = data();
@@ -74,16 +72,13 @@ describe('recent feeds', () => {
     expect(title).toContain('Unlimited annual membership');
   });
 
-  // The floating copy is what a hover actually shows: the clipped text stays
-  // clipped, and this sits above the row instead of reflowing it.
+  // One row per line: the name is rendered whole, not as a floating copy.
   it.each([
     ['check-ins', <RecentCheckInsBody key="c" data={data()} />],
     ['members', <RecentMembersBody key="m" data={data()} />],
-  ])('renders a floating copy of the name in the %s feed', (_label, node) => {
-    const { container } = renderBody(node);
-    const tip = container.querySelector('[aria-hidden="true"]');
-    expect(container.textContent).toContain(LONG_NAME);
-    expect(tip).not.toBeNull();
+  ])('renders the whole name in the %s feed', (_label, node) => {
+    renderBody(node);
+    expect(screen.getByText(LONG_NAME)).toBeInTheDocument();
   });
 
   it('opens the member behind a check-in row', () => {
