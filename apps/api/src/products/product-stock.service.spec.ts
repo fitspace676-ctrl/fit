@@ -226,7 +226,7 @@ describe('ProductStockService.adjust', () => {
     const ctx = setup(
       { id: 'p-1', gymId: 'gym-1', variants: [], stock: 4 },
       { stock: 4, variants: [] },
-      'RECEPTIONIST',
+      'TRAINER',
     );
 
     await expect(
