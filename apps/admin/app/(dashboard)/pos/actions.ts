@@ -16,6 +16,7 @@ import {
   type SendReceiptResponse,
   type ServiceType,
 } from '@fit/types';
+import { getTranslations } from 'next-intl/server';
 import { getServerSession } from '@/lib/session';
 import {
   ApiError,
@@ -275,6 +276,11 @@ export async function recordPosSaleAction(
   try {
     return { ok: true, data: await recordPosSale(parsed.data) };
   } catch (error) {
+    // The member still holds the plan being sold; nothing was charged.
+    if (error instanceof ApiError && error.message === 'ALREADY_SUBSCRIBED') {
+      const t = await getTranslations('admin.pos.payment');
+      return { ok: false, error: t('alreadySubscribed') };
+    }
     return { ok: false, error: toMessage(error) };
   }
 }

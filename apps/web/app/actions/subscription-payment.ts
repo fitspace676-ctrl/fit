@@ -5,9 +5,9 @@ import { paymentActionSchema, type PaySubscriptionResponse } from '@fit/types';
 import { ACCESS_TOKEN_COOKIE } from '@/lib/auth-session';
 import { tenantHeaders } from '@/lib/tenant-headers';
 
-export async function paySubscriptionAction(): Promise<
-  { ok: true; data: PaySubscriptionResponse } | { ok: false; code?: string }
-> {
+export async function paySubscriptionAction(
+  subscriptionId?: string,
+): Promise<{ ok: true; data: PaySubscriptionResponse } | { ok: false; code?: string }> {
   const token = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
   if (!token) return { ok: false, code: 'UNAUTHENTICATED' };
   try {
@@ -19,7 +19,9 @@ export async function paySubscriptionAction(): Promise<
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ returnTo: 'web' }),
+      body: JSON.stringify(
+        subscriptionId ? { returnTo: 'web', subscriptionId } : { returnTo: 'web' },
+      ),
       cache: 'no-store',
     });
     const body = (await response.json()) as { payment?: unknown; code?: string };

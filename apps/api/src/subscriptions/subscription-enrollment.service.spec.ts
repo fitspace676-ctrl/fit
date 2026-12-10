@@ -89,7 +89,11 @@ function setup(overrides?: {
   const client: Record<string, unknown> = {
     gymMember: { findFirst: memberFindFirst },
     subscriptionPlan: { findFirst: planFindFirst },
-    subscription: { findFirst: subscriptionFindFirst, create: subscriptionCreate },
+    subscription: {
+      findFirst: subscriptionFindFirst,
+      create: subscriptionCreate,
+      updateMany: vi.fn(() => Promise.resolve({ count: 0 })),
+    },
     $transaction: (cb: (tx: unknown) => unknown) => cb(client),
   };
 

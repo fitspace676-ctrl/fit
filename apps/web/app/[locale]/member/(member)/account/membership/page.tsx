@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Fragment } from 'react';
 import { Badge, Banner, ButtonLink, Card, Meter, type BadgeTone } from '@/src/components/ui/kit';
 import * as stylex from '@stylexjs/stylex';
 import { getLocale, getTranslations, setRequestLocale } from 'next-intl/server';
@@ -360,7 +361,7 @@ export default async function MembershipPage({ params }: { params: Promise<{ loc
     activeLocale,
     gymId,
     timeZone,
-    { subscription, invoices },
+    { subscription, subscriptions, invoices },
     creditPacks,
     catalogue,
     bookings,
@@ -369,7 +370,7 @@ export default async function MembershipPage({ params }: { params: Promise<{ loc
     getLocale(),
     getActiveGymId(),
     getActiveGymTimezone(),
-    safe(fetchMembership(), { subscription: null, invoices: [] }),
+    safe(fetchMembership(), { subscription: null, subscriptions: [], invoices: [] }),
     safe(fetchMyCreditPacks(), []),
     safe(fetchCreditPackCatalogue(), []),
     safe(fetchMemberBookings({ scope: 'all' }), [] as MemberBookingHistoryEntry[]),
@@ -380,14 +381,10 @@ export default async function MembershipPage({ params }: { params: Promise<{ loc
   // Live membership (GET /me/subscription) is the single source of truth: plan,
   // status, billing dates and freeze allowance all come straight off the wire.
   const hasMembership = subscription !== null;
-  const planName = subscription?.planName ?? null;
-  const status = subscription?.status ?? 'EXPIRED';
-  // Only a live subscription that isn't flagged to cancel actually bills again; a
-  // pending-cancel or terminal (canceled/expired) one rides out — or is past — its
-  // paid period, so we show an "access until" date, never a future charge.
-  const terminal = status === 'CANCELED' || status === 'EXPIRED';
-  const pendingCancel = subscription?.cancelAtPeriodEnd ?? false;
-  const renewing = hasMembership && !pendingCancel && !terminal;
+  // A member may hold several plans at once: each running one gets its own block,
+  // latest-ending first. With none running, the single block shows the last one.
+  const shown = subscriptions.length > 0 ? subscriptions : [subscription];
+  const anyPastDue = shown.some((sub) => sub?.status === 'PAST_DUE');
 
   const fmtDate = (iso: string | null) =>
     iso
@@ -413,7 +410,7 @@ export default async function MembershipPage({ params }: { params: Promise<{ loc
             came with. */}
         <ChangePlanButton
           gymId={gymId}
-          currentPlanId={subscription?.planId ?? null}
+          currentPlanIds={subscriptions.flatMap((sub) => (sub.planId ? [sub.planId] : []))}
           hasMembership={hasMembership}
         />
       </div>
@@ -424,64 +421,75 @@ export default async function MembershipPage({ params }: { params: Promise<{ loc
           ink, so the single hard-stop on this screen rendered as a grey box no
           louder than the card beside it. `Banner` carries the red, and the
           `role="alert"` with it. */}
-      {status === 'PAST_DUE' ? (
+      {anyPastDue ? (
         <Banner tone="error">
           {t('pastDue.title')} - {t('pastDue.body')}
         </Banner>
       ) : null}
 
-      <RenewalPayment
-        timeZone={timeZone}
-        payment={subscription?.payment}
-        overdue={status === 'PAST_DUE'}
-      />
+      {shown.map((sub, index) => {
+        const subStatus = sub?.status ?? 'EXPIRED';
+        // Only a live subscription that isn't flagged to cancel actually bills again;
+        // a pending-cancel or terminal (canceled/expired) one rides out — or is past —
+        // its paid period, so it shows an "access until" date, never a future charge.
+        const terminal = subStatus === 'CANCELED' || subStatus === 'EXPIRED';
+        const pendingCancel = sub?.cancelAtPeriodEnd ?? false;
+        const renewing = sub !== null && !pendingCancel && !terminal;
+        return (
+          <Fragment key={sub?.id ?? index}>
+            <RenewalPayment
+              timeZone={timeZone}
+              payment={sub?.payment}
+              overdue={sub?.status === 'PAST_DUE'}
+              subscriptionId={sub?.id}
+            />
 
-      <section {...stylex.props(styles.twoCol, !subscription && styles.oneCol)}>
-        {/* Current plan */}
-        <div {...stylex.props(styles.planCard)}>
-          <div {...stylex.props(styles.planTop)}>
-            <span {...stylex.props(styles.planTile)}>
-              <Icon name="ticket" {...stylex.props(styles.planTileIcon)} sw={2.3} />
-            </span>
-            {hasMembership ? (
-              <Badge
-                tone={STATUS_TONE[status] ?? 'neutral'}
-                label={t(`status.${status}`)}
-                xstyle={styles.planBadge}
-              />
-            ) : null}
-          </div>
-          <p {...stylex.props(styles.planName)}>{planName ?? t('noPlan')}</p>
-          {subscription ? (
-            <>
-              <p {...stylex.props(styles.planPerks)}>{t('perks')}</p>
-              <div {...stylex.props(styles.planMetaRow)}>
-                <div>
-                  <p {...stylex.props(styles.metaLabel)}>
-                    {renewing ? t('nextBilling') : t('endsOn')}
-                  </p>
-                  <p {...stylex.props(styles.metaValue)}>
-                    {fmtDate(subscription.currentPeriodEnd)}
-                    {renewing
-                      ? ` · ${formatMoney(subscription.priceAmount, subscription.currency, activeLocale)}`
-                      : ''}
-                  </p>
-                  {pendingCancel ? (
-                    <p {...stylex.props(styles.metaNote)}>{t('cancelNotice')}</p>
+            <section {...stylex.props(styles.twoCol, !sub && styles.oneCol)}>
+              {/* Current plan */}
+              <div {...stylex.props(styles.planCard)}>
+                <div {...stylex.props(styles.planTop)}>
+                  <span {...stylex.props(styles.planTile)}>
+                    <Icon name="ticket" {...stylex.props(styles.planTileIcon)} sw={2.3} />
+                  </span>
+                  {sub ? (
+                    <Badge
+                      tone={STATUS_TONE[sub.status] ?? 'neutral'}
+                      label={t(`status.${sub.status}`)}
+                      xstyle={styles.planBadge}
+                    />
                   ) : null}
                 </div>
-                <div>
-                  <p {...stylex.props(styles.metaLabel)}>{t('memberSince')}</p>
-                  <p {...stylex.props(styles.metaValue)}>{fmtDate(subscription.memberSince)}</p>
-                </div>
+                <p {...stylex.props(styles.planName)}>{sub?.planName ?? t('noPlan')}</p>
+                {sub ? (
+                  <>
+                    <p {...stylex.props(styles.planPerks)}>{t('perks')}</p>
+                    <div {...stylex.props(styles.planMetaRow)}>
+                      <div>
+                        <p {...stylex.props(styles.metaLabel)}>
+                          {renewing ? t('nextBilling') : t('endsOn')}
+                        </p>
+                        <p {...stylex.props(styles.metaValue)}>
+                          {fmtDate(sub.currentPeriodEnd)}
+                          {renewing
+                            ? ` · ${formatMoney(sub.priceAmount, sub.currency, activeLocale)}`
+                            : ''}
+                        </p>
+                        {pendingCancel ? (
+                          <p {...stylex.props(styles.metaNote)}>{t('cancelNotice')}</p>
+                        ) : null}
+                      </div>
+                      <div>
+                        <p {...stylex.props(styles.metaLabel)}>{t('memberSince')}</p>
+                        <p {...stylex.props(styles.metaValue)}>{fmtDate(sub.memberSince)}</p>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <p {...stylex.props(styles.planPerks)}>{t('noPlanHint')}</p>
+                )}
               </div>
-            </>
-          ) : (
-            <p {...stylex.props(styles.planPerks)}>{t('noPlanHint')}</p>
-          )}
-        </div>
 
-        {/* The plan block is paired with the freeze card, which is the only
+              {/* The plan block is paired with the freeze card, which is the only
             other thing on this screen that is ABOUT the plan.
             A "Manage plan" rail used to sit here holding three links. All three
             are gone for different reasons: "Change plan" is now the header
@@ -490,18 +498,21 @@ export default async function MembershipPage({ params }: { params: Promise<{ loc
             copy of navigation that never leaves the screen — and being the only
             card in the right column, it existed mostly to stop the grid
             looking empty. */}
-        {subscription ? (
-          <FreezeCard
-            timeZone={timeZone}
-            id={subscription.id}
-            status={subscription.status}
-            frozenUntil={subscription.frozenUntil}
-            freezeDaysPerPeriod={subscription.freezeDaysPerPeriod}
-            freezeDaysUsed={subscription.freezeDaysUsed}
-            freezeDaysRemaining={subscription.freezeDaysRemaining}
-          />
-        ) : null}
-      </section>
+              {sub ? (
+                <FreezeCard
+                  timeZone={timeZone}
+                  id={sub.id}
+                  status={sub.status}
+                  frozenUntil={sub.frozenUntil}
+                  freezeDaysPerPeriod={sub.freezeDaysPerPeriod}
+                  freezeDaysUsed={sub.freezeDaysUsed}
+                  freezeDaysRemaining={sub.freezeDaysRemaining}
+                />
+              ) : null}
+            </section>
+          </Fragment>
+        );
+      })}
 
       {/* Metrics */}
       <section {...stylex.props(styles.metrics)}>

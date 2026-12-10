@@ -33,7 +33,7 @@ it('hides credit-pack and subscription purchase buttons when payments are disabl
   render(
     <OnlinePaymentsProvider value={{ enabled: false, provider: null }}>
       <BuyCreditsCard credits={3} catalogue={catalogue} />
-      <ChangePlanButton gymId="gym" currentPlanId={null} hasMembership={false} />
+      <ChangePlanButton gymId="gym" currentPlanIds={[]} hasMembership={false} />
     </OnlinePaymentsProvider>,
   );
   expect(screen.queryByRole('button', { name: 'buyMore' })).toBeNull();
@@ -44,7 +44,7 @@ it('retains purchase entry points when a provider is enabled', () => {
   render(
     <OnlinePaymentsProvider value={{ enabled: true, provider: 'flitt' }}>
       <BuyCreditsCard credits={3} catalogue={catalogue} />
-      <ChangePlanButton gymId="gym" currentPlanId={null} hasMembership={false} />
+      <ChangePlanButton gymId="gym" currentPlanIds={[]} hasMembership={false} />
     </OnlinePaymentsProvider>,
   );
   expect(screen.getByRole('button', { name: 'buyMore' })).toBeEnabled();

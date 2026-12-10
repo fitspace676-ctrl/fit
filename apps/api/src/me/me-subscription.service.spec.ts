@@ -39,6 +39,8 @@ function setup(
     member?: typeof MEMBER | null;
     invoices?: Array<typeof INVOICE>;
     subscription?: Record<string, unknown> | null;
+    /** The memberships still running, latest-ending first. */
+    running?: Array<Record<string, unknown>>;
   } = {},
 ) {
   const gymMemberFindFirst = vi
@@ -55,7 +57,10 @@ function setup(
     client: {
       gymMember: { findFirst: gymMemberFindFirst },
       invoice: { findMany: invoiceFindMany },
-      subscription: { findFirst: subscriptionFindFirst },
+      subscription: {
+        findFirst: subscriptionFindFirst,
+        findMany: vi.fn(() => Promise.resolve(opts.running ?? [])),
+      },
     },
   } as unknown as TenantPrismaService;
 
@@ -67,6 +72,27 @@ function setup(
 }
 
 describe('MeSubscriptionService', () => {
+  it('lists every running membership, and names the latest-ending one for older apps', async () => {
+    const { service } = setup({
+      running: [
+        baseSubscription({
+          id: 'sub-month',
+          plan: { name: 'Day monthly', freezeDaysPerPeriod: 10 },
+        }),
+        baseSubscription({
+          id: 'sub-day',
+          plan: { name: 'Evening day pass', freezeDaysPerPeriod: 0 },
+        }),
+      ],
+    });
+    const result = await service.getMySubscription();
+    expect(result.subscriptions?.map((s) => s.planName)).toEqual([
+      'Day monthly',
+      'Evening day pass',
+    ]);
+    expect(result.subscription?.id).toBe('sub-month');
+  });
+
   it('requires a member session', async () => {
     const { service } = setup({ userId: null });
     await expect(service.getMySubscription()).rejects.toBeInstanceOf(ForbiddenException);

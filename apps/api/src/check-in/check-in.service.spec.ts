@@ -74,11 +74,13 @@ function setup() {
     ),
   };
   const subscription = {
-    findFirst: vi.fn().mockResolvedValue({
-      status: 'ACTIVE',
-      currentPeriodEnd: new Date('2099-01-01T00:00:00.000Z'),
-      plan: { name: 'Unlimited' },
-    }),
+    findMany: vi.fn().mockResolvedValue([
+      {
+        status: 'ACTIVE',
+        currentPeriodEnd: new Date('2099-01-01T00:00:00.000Z'),
+        plan: { name: 'Unlimited' },
+      },
+    ]),
   };
   const prisma = {
     client: { gymMember, checkIn, location, subscription },
@@ -101,7 +103,16 @@ function setup() {
     loyalty as unknown as LoyaltyPointsService,
     automation as unknown as AutomationExecutorService,
   );
-  return { service, checkIn, gymMember, location, activityStream, loyalty, automation };
+  return {
+    service,
+    checkIn,
+    gymMember,
+    location,
+    subscription,
+    activityStream,
+    loyalty,
+    automation,
+  };
 }
 
 describe('CheckInService.recordCheckIn', () => {
@@ -372,5 +383,49 @@ describe('CheckInService.getStats', () => {
     await service.getStats({});
 
     expect(checkIn.findMany.mock.calls[0]![0].where).not.toHaveProperty('locationId');
+  });
+});
+
+// A member may hold several plans at once; the best standing decides the door.
+describe('CheckInService.getEligibility — several plans', () => {
+  const sub = (status: string, end: string, name: string) => ({
+    status,
+    currentPeriodEnd: new Date(end),
+    plan: { name },
+  });
+
+  it('lets a member in on a running plan even when another is frozen or over', async () => {
+    const ctx = setup();
+    ctx.subscription.findMany.mockResolvedValueOnce([
+      sub('FROZEN', '2099-03-01T00:00:00.000Z', 'Monthly'),
+      sub('ACTIVE', '2099-01-01T00:00:00.000Z', 'Evening day pass'),
+      sub('ACTIVE', '2000-01-01T00:00:00.000Z', 'Old weekly'),
+    ]);
+
+    const eligibility = await ctx.service.getEligibility('member-1');
+
+    expect(eligibility).toMatchObject({ status: 'ACTIVE', planName: 'Evening day pass' });
+  });
+
+  it('is FROZEN when the only plan not over is frozen', async () => {
+    const ctx = setup();
+    ctx.subscription.findMany.mockResolvedValueOnce([
+      sub('FROZEN', '2099-03-01T00:00:00.000Z', 'Monthly'),
+      sub('ACTIVE', '2000-01-01T00:00:00.000Z', 'Old weekly'),
+    ]);
+
+    expect(await ctx.service.getEligibility('member-1')).toMatchObject({
+      status: 'FROZEN',
+      planName: 'Monthly',
+    });
+  });
+
+  it('is EXPIRED when every plan is over', async () => {
+    const ctx = setup();
+    ctx.subscription.findMany.mockResolvedValueOnce([
+      sub('ACTIVE', '2000-01-01T00:00:00.000Z', 'Old weekly'),
+    ]);
+
+    expect(await ctx.service.getEligibility('member-1')).toMatchObject({ status: 'EXPIRED' });
   });
 });

@@ -249,8 +249,8 @@ export interface ChangePlanModalProps {
   onClose: () => void;
   /** The tenant whose catalogue to read, resolved from the Host on the server. */
   gymId: string | null;
-  /** The member's live plan id, so it is marked rather than offered. */
-  currentPlanId: string | null;
+  /** The member's running plans, marked rather than offered: the same plan can't be bought twice. */
+  currentPlanIds: string[];
   /** Whether the member has a plan at all — switches the verb on the button. */
   hasMembership: boolean;
 }
@@ -268,7 +268,7 @@ export function ChangePlanModal({
   open,
   onClose,
   gymId,
-  currentPlanId,
+  currentPlanIds,
   hasMembership,
 }: ChangePlanModalProps) {
   const t = useTranslations('member.membership');
@@ -312,6 +312,12 @@ export function ChangePlanModal({
     return () => controller.abort();
   }, [open, gymId, locationId]);
 
+  // Every hook runs before the early return: a hook after it changes the hook
+  // order between a closed and an open render, and React throws on opening.
+  const tPeriod = useTranslations('common.planPeriod') as unknown as Parameters<
+    typeof periodSuffix
+  >[1];
+
   if (!open) {
     return null;
   }
@@ -320,9 +326,6 @@ export function ChangePlanModal({
   const locations = catalogue?.locations ?? [];
   const picked = plans.find((plan) => plan.id === pickedId) ?? null;
 
-  const tPeriod = useTranslations('common.planPeriod') as unknown as Parameters<
-    typeof periodSuffix
-  >[1];
   const cadence = (plan: SubscriptionPlanSummary) => periodSuffix(plan, tPeriod);
 
   function submit(): void {
@@ -468,7 +471,7 @@ export function ChangePlanModal({
 
             <ul {...stylex.props(styles.plans)}>
               {plans.map((plan) => {
-                const isCurrent = plan.id === currentPlanId;
+                const isCurrent = currentPlanIds.includes(plan.id);
                 const isPicked = plan.id === pickedId;
                 return (
                   <li key={plan.id}>
@@ -524,11 +527,11 @@ export function ChangePlanModal({
  */
 export function ChangePlanButton({
   gymId,
-  currentPlanId,
+  currentPlanIds,
   hasMembership,
 }: {
   gymId: string | null;
-  currentPlanId: string | null;
+  currentPlanIds: string[];
   hasMembership: boolean;
 }) {
   const t = useTranslations('member.membership');
@@ -548,7 +551,7 @@ export function ChangePlanButton({
         open={open}
         onClose={() => setOpen(false)}
         gymId={gymId}
-        currentPlanId={currentPlanId}
+        currentPlanIds={currentPlanIds}
         hasMembership={hasMembership}
       />
     </>

@@ -1,6 +1,5 @@
 import {
   InvoiceType,
-  LIVE_SUBSCRIPTION_STATUSES,
   MS_PER_DAY,
   Prisma,
   SubscriptionStatus,
@@ -57,10 +56,32 @@ const PAYABLE_STATUSES: readonly SubscriptionStatus[] = [
   SubscriptionStatus.PAST_DUE,
 ];
 
-/** Thrown by {@link startSubscription} when the member already holds a live subscription. */
+/** Live statuses that lapse by date: everything live except FROZEN, which is paused. */
+const LAPSABLE_STATUSES = [
+  SubscriptionStatus.TRIAL,
+  SubscriptionStatus.ACTIVE,
+  SubscriptionStatus.PAST_DUE,
+] as const;
+
+/**
+ * A subscription that still holds its plan's slot at `now`: FROZEN (paused, not
+ * over), or any other live status whose period has not ended yet. A live status
+ * past its period end is over — the renewal job only moves it on when billing is
+ * enabled — and does not stop the member buying the plan again.
+ */
+export function runningSubscriptionWhere(now: Date): Prisma.SubscriptionWhereInput {
+  return {
+    OR: [
+      { status: SubscriptionStatus.FROZEN },
+      { status: { in: [...LAPSABLE_STATUSES] }, currentPeriodEnd: { gte: now } },
+    ],
+  };
+}
+
+/** Thrown by {@link startSubscription} when the member already holds this plan, still running. */
 export class AlreadySubscribedError extends Error {
   constructor() {
-    super('The member already holds a live subscription');
+    super('The member already holds a live subscription to this plan');
     this.name = 'AlreadySubscribedError';
   }
 }
@@ -73,9 +94,13 @@ export class AlreadySubscribedError extends Error {
 export interface SubscriptionStartClient extends InvoiceTxClient {
   subscription: {
     findFirst(args: {
-      where: { gymId: string; memberId: string; status: { in: SubscriptionStatus[] } };
+      where: Prisma.SubscriptionWhereInput;
       select: { id: true };
     }): Promise<{ id: string } | null>;
+    updateMany(args: {
+      where: Prisma.SubscriptionWhereInput;
+      data: { status: SubscriptionStatus };
+    }): Promise<{ count: number }>;
     create(args: {
       data: Prisma.SubscriptionUncheckedCreateInput;
       select: { id: true };
@@ -108,7 +133,7 @@ export interface StartSubscriptionInput {
 }
 
 /**
- * Create a member's subscription inside the caller's transaction: the single live
+ * Create a member's subscription inside the caller's transaction: the plan's live
  * slot is checked (and backstopped by the partial unique index — a racing insert's
  * `P2002` is mapped to the same {@link AlreadySubscribedError}), the first period
  * (or the trial) is computed from `now`, the plan's terms are snapshotted, and a
@@ -120,15 +145,29 @@ export async function startSubscription(
   invoices: Pick<InvoiceService, 'issue'>,
   input: StartSubscriptionInput,
 ): Promise<{ subscriptionId: string; invoice: IssuedInvoice | null }> {
-  const existingLive = await tx.subscription.findFirst({
-    where: {
-      gymId: input.gymId,
-      memberId: input.memberId,
-      status: { in: [...LIVE_SUBSCRIPTION_STATUSES] },
-    },
-    select: { id: true },
-  });
-  if (existingLive) throw new AlreadySubscribedError();
+  // A member may hold several memberships at once, but never two running copies
+  // of the same plan. A subscription to a deleted plan (`planId: null`) holds no
+  // plan's slot.
+  if (input.planId) {
+    const samePlan = { gymId: input.gymId, memberId: input.memberId, planId: input.planId };
+    const running = await tx.subscription.findFirst({
+      where: { ...samePlan, ...runningSubscriptionWhere(input.now) },
+      select: { id: true },
+    });
+    if (running) throw new AlreadySubscribedError();
+
+    // The same plan, bought before and now over by date but still carrying a live
+    // status — nothing moves it on while the renewal job is off. It is closed here
+    // as EXPIRED, so it stops holding the plan's slot and reads as ended everywhere.
+    await tx.subscription.updateMany({
+      where: {
+        ...samePlan,
+        status: { in: [...LAPSABLE_STATUSES] },
+        currentPeriodEnd: { lt: input.now },
+      },
+      data: { status: SubscriptionStatus.EXPIRED },
+    });
+  }
 
   const isTrial = input.trialDays > 0;
   const { currentPeriodStart, currentPeriodEnd } = isTrial

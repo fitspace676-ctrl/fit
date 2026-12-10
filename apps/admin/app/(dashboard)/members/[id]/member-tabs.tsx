@@ -548,6 +548,18 @@ const styles = stylex.create({
     fontSize: '0.75rem',
     color: 'var(--color-text-secondary)',
   },
+  // One plan inside the overview's membership card; several stack with a gap.
+  planStack: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '0.5rem',
+  },
+  planDivider: {
+    paddingTop: '0.75rem',
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+  },
   btnRow: {
     display: 'flex',
     gap: '0.5rem',
@@ -923,41 +935,60 @@ function MembershipSummaryCard({
   locale: string;
 }) {
   const timeZone = useGymTimeZone();
-  const plan = member.currentPlan;
+  const plans = shownPlans(member);
+  const first = plans[0] ?? null;
   return (
     <Card padding="none" xstyle={styles.cardTight}>
       <h3 {...stylex.props(styles.sectionLabel)}>
-        {plan?.periodEnded ? t('detail.lastMembership') : t('detail.currentMembership')}
+        {first?.periodEnded ? t('detail.lastMembership') : t('detail.currentMembership')}
       </h3>
-      {plan ? (
-        <>
-          <div {...stylex.props(styles.planNameRow)}>
-            <span
-              aria-hidden
-              {...stylex.props(styles.planDot)}
-              style={{ backgroundColor: plan.color ?? '#6257E3' }}
-            />
-            <span {...stylex.props(styles.planName)}>{plan.name}</span>
-          </div>
-          <FieldRow
-            label={t('detail.price')}
-            value={`${formatAmount(plan.priceAmount, plan.currency)}`}
-          />
-          <FieldRow
-            label={t('detail.startDate')}
-            value={formatDate(plan.currentPeriodStart, locale, timeZone)}
-          />
-          {/* An ended period is the day it ran out, not a term still running. */}
-          <FieldRow
-            label={plan.periodEnded ? t('detail.endedOn') : t('detail.currentTerm')}
-            value={formatDate(plan.currentPeriodEnd, locale, timeZone)}
-          />
-        </>
+      {first ? (
+        plans.map(
+          (plan, index) =>
+            plan && (
+              <div
+                key={plan.subscriptionId ?? index}
+                {...stylex.props(styles.planStack, index > 0 && styles.planDivider)}
+              >
+                <div {...stylex.props(styles.planNameRow)}>
+                  <span
+                    aria-hidden
+                    {...stylex.props(styles.planDot)}
+                    style={{ backgroundColor: plan.color ?? '#6257E3' }}
+                  />
+                  <span {...stylex.props(styles.planName)}>{plan.name}</span>
+                </div>
+                <FieldRow
+                  label={t('detail.price')}
+                  value={`${formatAmount(plan.priceAmount, plan.currency)}`}
+                />
+                <FieldRow
+                  label={t('detail.startDate')}
+                  value={formatDate(plan.currentPeriodStart, locale, timeZone)}
+                />
+                {/* An ended period is the day it ran out, not a term still running. */}
+                <FieldRow
+                  label={plan.periodEnded ? t('detail.endedOn') : t('detail.currentTerm')}
+                  value={formatDate(plan.currentPeriodEnd, locale, timeZone)}
+                />
+              </div>
+            ),
+        )
       ) : (
         <p {...stylex.props(styles.mutedText)}>{t('detail.noLiveSubscription')}</p>
       )}
     </Card>
   );
+}
+
+/**
+ * The plans the member page shows: every running membership when there is one
+ * (`currentPlans`, latest-ending first), otherwise the single `currentPlan` —
+ * the one that just ended, or `null` for someone who never had one.
+ */
+function shownPlans(member: MemberDetail): (MemberCurrentPlan | null)[] {
+  const running = member.currentPlans ?? [];
+  return running.length > 0 ? running : [member.currentPlan];
 }
 
 /* ------------------------------------------------------------------ */
@@ -1050,14 +1081,19 @@ function MembershipPanel({
         <BookingsCard member={member} t={t} locale={locale} />
       </div>
       <div {...stylex.props(styles.overviewSide)}>
-        <CurrentPlanCard
-          plan={member.currentPlan}
-          memberId={member.id}
-          currency={member.currency}
-          canManageMembership={canManageMembership}
-          t={t}
-          locale={locale}
-        />
+        {/* A member may hold several plans at once: one card each, latest-ending
+            first. With none running, the single card says what they last had. */}
+        {shownPlans(member).map((plan, index) => (
+          <CurrentPlanCard
+            key={plan?.subscriptionId ?? index}
+            plan={plan}
+            memberId={member.id}
+            currency={member.currency}
+            canManageMembership={canManageMembership}
+            t={t}
+            locale={locale}
+          />
+        ))}
         <CreditsCard
           memberId={member.id}
           packs={creditPacks}

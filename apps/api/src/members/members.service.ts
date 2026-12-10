@@ -85,6 +85,7 @@ import { emailFrom, MailerService } from '../mail/mailer.service';
 import { renderBrandedEmail, escapeHtml, renderEmailParagraphs } from '../mail/branded-email';
 import { resolveEmailLocale } from '../mail/email-locale';
 import { emailStrings } from '../mail/email-strings';
+import { runningSubscriptionWhere } from '../subscriptions/subscription-periods';
 import { buildMemberMergeValues } from './member-merge-values';
 
 /** A subscription is "live" (occupies the member's slot) in these states — including
@@ -1440,6 +1441,7 @@ export class MembersService {
     const since = new Date(Date.now() - ATTENDANCE_WEEKS * 7 * DAY_MS);
 
     const [
+      running,
       lifetime,
       totalVisits,
       subscriptions,
@@ -1453,6 +1455,12 @@ export class MembersService {
       notes,
       tasks,
     ] = await Promise.all([
+      // Every membership still running — a member may hold several plans at once.
+      db.subscription.findMany({
+        where: { memberId, ...runningSubscriptionWhere(new Date()) },
+        orderBy: { currentPeriodEnd: 'desc' },
+        select: LIVE_SUBSCRIPTION_SELECT,
+      }),
       // Lifetime value: SUM of CAPTURED payments on the member's orders.
       db.payment.aggregate({
         where: { status: PaymentStatus.CAPTURED, order: { memberId } },
@@ -1634,6 +1642,7 @@ export class MembersService {
       currency,
       totalVisits,
       currentPlan: this.toCurrentPlan(sub),
+      currentPlans: running.flatMap((plan) => this.toCurrentPlan(plan) ?? []),
       recentActivity: this.buildActivity(row, recentCheckIns, wireBookings, wirePayments),
       attendance8w: this.bucketAttendance(attendanceCheckIns),
       subscriptions: wireSubscriptions,

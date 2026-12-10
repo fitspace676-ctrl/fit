@@ -5,12 +5,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import {
-  LIVE_SUBSCRIPTION_STATUSES,
-  Prisma,
-  SubscriptionPlanStatus,
-  type SubscriptionInterval,
-} from '@fit/db';
+import { Prisma, SubscriptionPlanStatus, type SubscriptionInterval } from '@fit/db';
 import {
   type EnrolledSubscription,
   type EnrollSubscriptionResponse,
@@ -29,6 +24,7 @@ import {
 import {
   AlreadySubscribedError,
   MANUAL_PAY_PROVIDER,
+  runningSubscriptionWhere,
   startSubscription,
 } from './subscription-periods';
 
@@ -195,8 +191,8 @@ export class SubscriptionEnrollmentService {
    *
    * - `stub` mode: the instant enrolment, exactly as before.
    * - `flitt` mode, trial plan: the trial starts at once (provider `flitt`).
-   * - `flitt` mode, paid plan: `409 ALREADY_SUBSCRIBED` if the member holds a live
-   *   subscription; otherwise a PENDING order for the first period (the plan's
+   * - `flitt` mode, paid plan: `409 ALREADY_SUBSCRIBED` if the member still holds
+   *   this plan; otherwise a PENDING order for the first period (the plan's
    *   price, GEL only) and a Flitt checkout. Nothing is created until Flitt approves
    *   the payment — the capture runs `startSubscription` and re-checks the live slot
    *   (a member who subscribed meanwhile gets a NEEDS_REVIEW attempt, not a second
@@ -226,11 +222,11 @@ export class SubscriptionEnrollmentService {
       };
     }
 
-    const existingLive = await this.prisma.client.subscription.findFirst({
-      where: { memberId, status: { in: [...LIVE_SUBSCRIPTION_STATUSES] } },
+    const running = await this.prisma.client.subscription.findFirst({
+      where: { memberId, planId: plan.id, ...runningSubscriptionWhere(new Date()) },
       select: { id: true },
     });
-    if (existingLive) throw this.alreadySubscribed();
+    if (running) throw this.alreadySubscribed();
 
     const payments = this.payments!;
     const open = await payments.findOpenOrder(
@@ -316,12 +312,12 @@ export class SubscriptionEnrollmentService {
    *
    * Failure modes: `404 SUBSCRIPTION_PLAN_NOT_FOUND` (unknown / cross-tenant plan),
    * `409 SUBSCRIPTION_PLAN_INACTIVE` (a deactivated plan may not be enrolled on),
-   * and `409 ALREADY_SUBSCRIBED` (the member already holds a live —
-   * `ACTIVE`/`PAST_DUE`/`FROZEN` — subscription; one live membership per member per
-   * gym). The last is enforced both by the pre-check here and, as the ultimate
-   * guard against a race, by the partial unique index on
-   * `(gymId, memberId) WHERE status IN (live)` — a concurrent second enrolment
-   * hits it and is mapped to the same `409`.
+   * and `409 ALREADY_SUBSCRIBED` (the member still holds this plan — a FROZEN
+   * subscription to it, or a live one whose period has not ended; other plans may
+   * run alongside). The last is enforced both by the pre-check in
+   * `startSubscription` and, as the ultimate guard against a race, by the partial
+   * unique index on `(gymId, memberId, planId) WHERE status IN (live)` — a
+   * concurrent second enrolment hits it and is mapped to the same `409`.
    */
   private async enroll(
     memberId: string,
@@ -443,10 +439,10 @@ export class SubscriptionEnrollmentService {
     return gymId;
   }
 
-  /** `409` for a member who already holds a live subscription in this gym. */
+  /** `409` for a member who still holds the plan they are buying. */
   private alreadySubscribed(): ConflictException {
     return new ConflictException({
-      message: 'This member already has an active subscription',
+      message: 'This member already has an active subscription to this plan',
       code: 'ALREADY_SUBSCRIBED',
     });
   }

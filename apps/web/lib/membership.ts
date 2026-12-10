@@ -66,6 +66,11 @@ export interface MemberInvoice {
 
 export interface MembershipData {
   subscription: MemberSubscription | null;
+  /**
+   * Every membership still running — a member may hold several plans at once,
+   * latest-ending first. An older API sends none: then the one `subscription`.
+   */
+  subscriptions: MemberSubscription[];
   invoices: MemberInvoice[];
 }
 
@@ -150,7 +155,7 @@ function parseInvoices(raw: unknown): MemberInvoice[] {
 export async function fetchMembership({
   signal,
 }: { signal?: AbortSignal } = {}): Promise<MembershipData> {
-  const empty: MembershipData = { subscription: null, invoices: [] };
+  const empty: MembershipData = { subscription: null, subscriptions: [], invoices: [] };
   const token = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
   if (!token) {
     return empty;
@@ -177,14 +182,18 @@ export async function fetchMembership({
 
   const body = (await response.json().catch(() => null)) as {
     subscription?: unknown;
+    subscriptions?: unknown;
     invoices?: unknown;
   } | null;
   if (!body) {
     return empty;
   }
 
-  return {
-    subscription: parseSubscription(body.subscription),
-    invoices: parseInvoices(body.invoices),
-  };
+  const subscription = parseSubscription(body.subscription);
+  const subscriptions = Array.isArray(body.subscriptions)
+    ? body.subscriptions.map(parseSubscription).filter((x): x is MemberSubscription => x !== null)
+    : subscription
+      ? [subscription]
+      : [];
+  return { subscription, subscriptions, invoices: parseInvoices(body.invoices) };
 }
