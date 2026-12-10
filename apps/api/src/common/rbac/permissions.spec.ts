@@ -57,7 +57,7 @@ describe('roleHasPermission', () => {
     );
   });
 
-  it('gives RECEPTIONIST the front desk but no refunds, stock changes, or reports', () => {
+  it('gives RECEPTIONIST the front desk and the product catalogue, but no refunds or reports', () => {
     holds(
       Role.RECEPTIONIST,
       Permission.MemberRead,
@@ -74,7 +74,12 @@ describe('roleHasPermission', () => {
       Permission.TransactionRead,
       Permission.SalesHistoryRead,
       Permission.ProductRead,
+      Permission.ProductWrite,
+      Permission.ProductPricing,
       Permission.InventoryRead,
+      Permission.InventoryAdjust,
+      Permission.StocktakePerform,
+      Permission.StockMovementRead,
       Permission.BillingRead,
       Permission.BookingManage,
       Permission.ClassAttendance,
@@ -86,10 +91,6 @@ describe('roleHasPermission', () => {
     lacks(
       Role.RECEPTIONIST,
       Permission.PaymentRefund,
-      Permission.InventoryAdjust,
-      Permission.StocktakePerform,
-      Permission.ProductPricing,
-      Permission.ProductWrite,
       Permission.ClassWrite,
       Permission.TrainerScheduleManage,
       Permission.StaffManage,

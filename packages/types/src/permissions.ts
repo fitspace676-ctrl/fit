@@ -17,7 +17,7 @@
 //   MANAGER       full operational management; no gym settings, no roles &
 //                 permissions, no ownership, no FormaCore subscription
 //   RECEPTIONIST  front desk: members, memberships, POS (no refunds), bookings,
-//                 check-ins, PT bookings; no inventory changes, no reports
+//                 check-ins, PT bookings, products & stock (as a manager); no reports
 //   TRAINER       training-focused: own classes / PT sessions, workout plans,
 //                 member training profiles; no POS, no products, no money
 //   MEMBER        self-service only
@@ -307,9 +307,15 @@ export const ROLE_PERMISSIONS = {
     Permission.DiscountApply,
     Permission.TransactionRead,
     Permission.SalesHistoryRead,
-    // Products — sell and see stock, never change it or its cost
+    // Products & inventory — the full catalogue, the same as a manager: add, edit,
+    // price and deactivate products and their shelves, and count / adjust stock.
     Permission.ProductRead,
+    Permission.ProductWrite,
+    Permission.ProductPricing,
     Permission.InventoryRead,
+    Permission.InventoryAdjust,
+    Permission.StocktakePerform,
+    Permission.StockMovementRead,
     // Plans & packages — needed to sell them
     Permission.PackageRead,
     Permission.BillingRead,
