@@ -390,6 +390,20 @@ export async function fetchMembers(
   return unwrap<ListMembersResponse>(res);
 }
 
+/**
+ * `GET /members/export` — the roster as an `.xlsx` file, for the same filters the
+ * roster page uses (plus optional selected `ids`). Returned as the raw `Response`
+ * so the route handler can stream the body straight to the browser.
+ */
+export async function fetchMembersExport(
+  query: Partial<Omit<ListMembersQuery, 'page' | 'limit'>> & { ids?: string },
+): Promise<Response> {
+  return fetch(`${apiBaseUrl()}/members/export${membersQueryString(query)}`, {
+    headers: await authHeaders(),
+    cache: 'no-store',
+  });
+}
+
 /** `GET /members/:id` — one member's detail (overview + history tabs). */
 export async function fetchMember(id: string): Promise<GetMemberResponse> {
   const res = await fetch(`${apiBaseUrl()}/members/${encodeURIComponent(id)}`, {
