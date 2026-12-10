@@ -30,6 +30,9 @@ jest.mock('expo-router', () => ({
 const mockRequestPasswordReset = jest.fn<Promise<unknown>, unknown[]>();
 
 jest.mock('../../lib/auth/session', () => ({
+  // The auth layout's hooks read the live session store; only the calls under
+  // test are replaced.
+  ...jest.requireActual<object>('../../lib/auth/session'),
   requestPasswordReset: (...args: unknown[]) => mockRequestPasswordReset(...args),
   resolveGymSlug: () => 'sample-gym',
 }));
@@ -215,7 +218,6 @@ describe('forgot-password screen', () => {
   });
 });
 
-
 describe('forgot-password · SMS', () => {
   it('uses the login phone rule and opens the code step after a generic acknowledgement', async () => {
     mockRequestPasswordReset.mockResolvedValue({ message: 'generic acknowledgement' });
@@ -223,9 +225,13 @@ describe('forgot-password · SMS', () => {
     fireEvent.changeText(screen.getByTestId('forgot-email-input'), '  +995555010203  ');
     fireEvent.press(screen.getByTestId('forgot-submit'));
     await act(async () => Promise.resolve());
-    expect(mockRequestPasswordReset).toHaveBeenCalledWith({ phone: '+995555010203', gymSlug: 'sample-gym' });
+    expect(mockRequestPasswordReset).toHaveBeenCalledWith({
+      phone: '+995555010203',
+      gymSlug: 'sample-gym',
+    });
     expect(mockReplace).toHaveBeenCalledWith({
-      pathname: '/reset-password', params: { phone: '+995555010203', gymSlug: 'sample-gym' },
+      pathname: '/reset-password',
+      params: { phone: '+995555010203', gymSlug: 'sample-gym' },
     });
     expect(screen.queryByTestId('forgot-sent')).toBeNull();
   });

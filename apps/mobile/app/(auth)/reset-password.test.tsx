@@ -37,6 +37,9 @@ const mockRequestPasswordReset = jest.fn<Promise<unknown>, unknown[]>();
 const mockCompletePasswordReset = jest.fn<Promise<unknown>, unknown[]>();
 
 jest.mock('../../lib/auth/session', () => ({
+  // The auth layout's hooks read the live session store; only the calls under
+  // test are replaced.
+  ...jest.requireActual<object>('../../lib/auth/session'),
   completePasswordReset: (...args: unknown[]) => mockCompletePasswordReset(...args),
   requestPasswordReset: (...args: unknown[]) => mockRequestPasswordReset(...args),
 }));
@@ -106,9 +109,7 @@ describe('reset-password screen · no usable token', () => {
   it('renders in Georgian', () => {
     renderApp(<ResetPasswordScreen />, { locale: 'ka' });
 
-    expect(
-      screen.getByText('ბმული არასწორია ან ვადაგასულია. მოითხოვეთ ახალი.'),
-    ).toBeTruthy();
+    expect(screen.getByText('ბმული არასწორია ან ვადაგასულია. მოითხოვეთ ახალი.')).toBeTruthy();
     expect(screen.queryByText(/This reset link/)).toBeNull();
   });
 });
@@ -275,7 +276,6 @@ describe('reset-password screen · with a token', () => {
   });
 });
 
-
 describe('reset-password · SMS', () => {
   beforeEach(() => {
     mockParams.phone = '+995555010203';
@@ -296,20 +296,27 @@ describe('reset-password · SMS', () => {
     fireEvent.press(screen.getByTestId('reset-submit'));
     await act(async () => Promise.resolve());
     expect(mockCompletePasswordReset).toHaveBeenCalledWith({
-      phone: '+995555010203', gymSlug: 'sample-gym', code: '123456', password: 'invented-password',
+      phone: '+995555010203',
+      gymSlug: 'sample-gym',
+      code: '123456',
+      password: 'invented-password',
     });
     expect(mockReplace).not.toHaveBeenCalled();
     expect(a11yState(screen.getByTestId('reset-submit')).busy).toBe(true);
   });
 
   it('keeps the form and shows an invalid or expired code underneath its field', async () => {
-    mockCompletePasswordReset.mockRejectedValue(new ApiError({ status: 400, code: 'RESET_CODE_INVALID' }));
+    mockCompletePasswordReset.mockRejectedValue(
+      new ApiError({ status: 400, code: 'RESET_CODE_INVALID' }),
+    );
     renderApp(<ResetPasswordScreen />);
     fireEvent.changeText(screen.getByTestId('reset-code-input'), '123456');
     fireEvent.changeText(screen.getByTestId('reset-password-input'), 'invented-password');
     fireEvent.press(screen.getByTestId('reset-submit'));
     expect(await screen.findByText('The code is wrong or has expired.')).toBeTruthy();
-    expect(screen.getByTestId('reset-code-error')).toHaveTextContent('The code is wrong or has expired.');
+    expect(screen.getByTestId('reset-code-error')).toHaveTextContent(
+      'The code is wrong or has expired.',
+    );
     expect(screen.getByTestId('reset-password-input').props.value).toBe('invented-password');
     expect(screen.queryByTestId('reset-error')).toBeNull();
     fireEvent.changeText(screen.getByTestId('reset-code-input'), '654321');
@@ -336,20 +343,27 @@ describe('reset-password · SMS', () => {
       expect(a11yState(screen.getByTestId('reset-resend')).disabled).toBe(false);
       fireEvent.press(screen.getByTestId('reset-resend'));
       await act(async () => Promise.resolve());
-      expect(mockRequestPasswordReset).toHaveBeenCalledWith({ phone: '+995555010203', gymSlug: 'sample-gym' });
+      expect(mockRequestPasswordReset).toHaveBeenCalledWith({
+        phone: '+995555010203',
+        gymSlug: 'sample-gym',
+      });
       expect(a11yState(screen.getByTestId('reset-resend')).disabled).toBe(true);
       act(() => jest.advanceTimersByTime(59000));
       expect(a11yState(screen.getByTestId('reset-resend')).disabled).toBe(true);
       act(() => jest.advanceTimersByTime(1000));
       expect(a11yState(screen.getByTestId('reset-resend')).disabled).toBe(false);
       expect(mockRequestPasswordReset).toHaveBeenCalledTimes(1);
-    } finally { jest.useRealTimers(); }
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('honours server rate limits on resend, retaining the form', async () => {
     jest.useFakeTimers();
     try {
-      mockRequestPasswordReset.mockRejectedValue(new ApiError({ status: 429, code: 'TOO_MANY_REQUESTS', retryAfterSec: 90 }));
+      mockRequestPasswordReset.mockRejectedValue(
+        new ApiError({ status: 429, code: 'TOO_MANY_REQUESTS', retryAfterSec: 90 }),
+      );
       renderApp(<ResetPasswordScreen />);
       act(() => jest.advanceTimersByTime(60000));
       fireEvent.press(screen.getByTestId('reset-resend'));
@@ -358,7 +372,9 @@ describe('reset-password · SMS', () => {
       expect(a11yState(screen.getByTestId('reset-submit')).disabled).toBe(true);
       expect(a11yState(screen.getByTestId('reset-resend')).disabled).toBe(true);
       expect(screen.getByTestId('reset-code-input')).toBeTruthy();
-    } finally { jest.useRealTimers(); }
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('disables both actions offline', () => {
@@ -369,7 +385,9 @@ describe('reset-password · SMS', () => {
   });
 
   it('renders the code error in Georgian', async () => {
-    mockCompletePasswordReset.mockRejectedValue(new ApiError({ status: 400, code: 'RESET_CODE_INVALID' }));
+    mockCompletePasswordReset.mockRejectedValue(
+      new ApiError({ status: 400, code: 'RESET_CODE_INVALID' }),
+    );
     renderApp(<ResetPasswordScreen />, { locale: 'ka' });
     expect(screen.getByText('6-ნიშნა SMS კოდი')).toBeTruthy();
     fireEvent.changeText(screen.getByTestId('reset-code-input'), '123456');
