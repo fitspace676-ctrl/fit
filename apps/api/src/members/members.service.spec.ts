@@ -1,7 +1,7 @@
 import { activeMemberWhere } from '../common/live-membership.util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { GymMemberStatus, Role } from '@fit/db';
+import { GymMemberStatus, Prisma, Role } from '@fit/db';
 import { gymMemberIntakeSettingsSchema, listMembersQuerySchema } from '@fit/types';
 import type {
   CreateMemberInput,
@@ -221,8 +221,16 @@ function setup(overrides?: {
     Promise.resolve({ id: 'credential-1' }),
   );
 
+  const userUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+  const auditCreate = vi.fn().mockResolvedValue({});
   const client: Record<string, unknown> = {
-    user: { findUnique: userFindUnique, create: userCreate, update: userUpdate },
+    auditLog: { create: auditCreate },
+    user: {
+      findUnique: userFindUnique,
+      create: userCreate,
+      update: userUpdate,
+      updateMany: userUpdateMany,
+    },
     gymCredential: { upsert: credentialUpsert },
     gym: {
       findFirst: gymFindFirst,
@@ -304,6 +312,8 @@ function setup(overrides?: {
   Object.assign(service, { redis: { client: { set: redisSet } } });
   return {
     service,
+    userUpdateMany,
+    auditCreate,
     redisSet,
     automationDispatch,
     loyaltyAward,
@@ -968,6 +978,110 @@ describe('MembersService', () => {
   });
 
   describe('updateMember', () => {
+    const emailInput = { name: 'Example Member', phone: null, email: ' New.Member@Example.com ' };
+    function placeholderRow() {
+      const member = row();
+      member.user.email = 'imported-example@no-login.fit.local';
+      return member;
+    }
+
+    it('sets and normalises the first email, audits it and prepares an unverified credential', async () => {
+      const ctx = setup({ findFirst: placeholderRow() });
+      await ctx.service.updateMember('gm-1', emailInput);
+      expect(ctx.userFindUnique).toHaveBeenCalledWith({
+        where: { email_realm: { email: 'new.member@example.com', realm: 'gym-1:member' } },
+        select: { id: true },
+      });
+      expect(ctx.userUpdateMany).toHaveBeenCalledWith({
+        where: { id: 'u-1', realm: 'gym-1:member', email: 'imported-example@no-login.fit.local' },
+        data: { email: 'new.member@example.com', emailVerifiedAt: null },
+      });
+      /* eslint-disable @typescript-eslint/no-unsafe-assignment -- asymmetric matchers are typed any */
+      expect(ctx.credentialUpsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({ passwordHash: null, emailVerifiedAt: null }),
+          update: { name: 'Example Member', phone: null, emailVerifiedAt: null },
+        }),
+      );
+      expect(ctx.auditCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            action: 'member.email_added',
+            targetId: 'gm-1',
+            gymId: 'gym-1',
+          }),
+        }),
+      );
+      /* eslint-enable @typescript-eslint/no-unsafe-assignment */
+    });
+
+    it('rejects a real email even if the submitted address is unchanged', async () => {
+      const member = row();
+      const ctx = setup({ findFirst: member });
+      await expect(
+        ctx.service.updateMember('gm-1', { ...emailInput, email: member.user.email }),
+      ).rejects.toMatchObject({ response: { code: 'EMAIL_IMMUTABLE' } });
+      expect(ctx.userUpdateMany).not.toHaveBeenCalled();
+      expect(ctx.credentialUpsert).not.toHaveBeenCalled();
+    });
+
+    it('rejects another user in this realm without exposing account details', async () => {
+      const ctx = setup({ findFirst: placeholderRow(), userFindUnique: { id: 'other-user' } });
+      await expect(ctx.service.updateMember('gm-1', emailInput)).rejects.toMatchObject({
+        response: { code: 'EMAIL_IN_USE', message: 'Email is already in use' },
+      });
+      expect(ctx.userUpdateMany).not.toHaveBeenCalled();
+      expect(ctx.auditCreate).not.toHaveBeenCalled();
+    });
+
+    it('returns not found for another gym’s member before checking its email', async () => {
+      const ctx = setup({ findFirst: null });
+      await expect(ctx.service.updateMember('other-gym-member', emailInput)).rejects.toMatchObject({
+        response: { code: 'MEMBER_NOT_FOUND' },
+      });
+      expect(ctx.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'other-gym-member', gymId: 'gym-1', role: Role.MEMBER, deletedAt: null },
+        }),
+      );
+      expect(ctx.userFindUnique).not.toHaveBeenCalled();
+    });
+
+    it('rejects a concurrent replacement of the placeholder', async () => {
+      const ctx = setup({ findFirst: placeholderRow() });
+      ctx.userUpdateMany.mockResolvedValueOnce({ count: 0 });
+      await expect(ctx.service.updateMember('gm-1', emailInput)).rejects.toMatchObject({
+        response: { code: 'EMAIL_IMMUTABLE' },
+      });
+      expect(ctx.credentialUpsert).not.toHaveBeenCalled();
+    });
+
+    it('maps a concurrent unique constraint failure to the same conflict code', async () => {
+      const ctx = setup({ findFirst: placeholderRow() });
+      ctx.userUpdateMany.mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('duplicate', {
+          code: 'P2002',
+          clientVersion: 'test',
+        }),
+      );
+      await expect(ctx.service.updateMember('gm-1', emailInput)).rejects.toMatchObject({
+        response: { code: 'EMAIL_IN_USE' },
+      });
+    });
+
+    it.each(['invalid', 'another@no-login.fit.local', ''])(
+      'rejects invalid or synthetic email %s',
+      async (email) => {
+        const ctx = setup({ findFirst: placeholderRow() });
+        await expect(
+          ctx.service.updateMember('gm-1', { ...emailInput, email }),
+        ).rejects.toMatchObject({
+          response: { code: 'INVALID_EMAIL' },
+        });
+        expect(ctx.userUpdateMany).not.toHaveBeenCalled();
+      },
+    );
+
     it('upserts only the gym credential and returns the detail', async () => {
       const { service, findFirst, userUpdate, credentialUpsert } = setup({
         findFirst: row(),

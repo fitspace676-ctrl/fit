@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
-import { en } from '@fit/i18n';
+import { en, ka } from '@fit/i18n';
 import { gymMemberIntakeSettingsSchema, updateMemberSchema } from '@fit/types';
 import { MemberForm, type MemberFormInitial } from './member-form';
 import { createMemberAction, updateMemberAction } from './actions';
@@ -318,4 +318,69 @@ describe('MemberForm — the member’s home branch', () => {
     const [, input] = vi.mocked(updateMemberAction).mock.calls[0]!;
     expect(updateMemberSchema.parse(input).locationId).toBe('loc-riverside');
   });
+});
+
+describe('MemberForm — first sign-in email', () => {
+  afterEach(() => vi.clearAllMocks());
+
+  it('enables an empty email and sends the first address', async () => {
+    renderWithIntl(<MemberForm mode="edit" memberId="m-1" initial={{ ...existing, email: '' }} />);
+    const email = screen.getByLabelText<HTMLInputElement>(/^Email/);
+    expect(email.disabled).toBe(false);
+    expect(screen.getByText(en.admin.members.form.emailAddHint)).toBeTruthy();
+    fireEvent.change(email, { target: { value: 'first@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateMemberAction).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(updateMemberAction).mock.calls[0]![1].email).toBe('first@example.com');
+  });
+
+  it('keeps an existing email disabled and omits it from the update', async () => {
+    renderWithIntl(<MemberForm mode="edit" memberId="m-1" initial={existing} />);
+    // The design system keeps a field with a disabled message focusable for its tooltip.
+    const locked = screen.getByLabelText<HTMLInputElement>(/^Email/);
+    expect(
+      locked.disabled || locked.readOnly || locked.getAttribute('aria-disabled') === 'true',
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateMemberAction).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(updateMemberAction).mock.calls[0]![1].email).toBeUndefined();
+  });
+
+  it('allows an unrelated edit while the email stays empty', async () => {
+    renderWithIntl(<MemberForm mode="edit" memberId="m-1" initial={{ ...existing, email: '' }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateMemberAction).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(updateMemberAction).mock.calls[0]![1].email).toBeUndefined();
+  });
+
+  it.each([
+    { locale: 'en', messages: en },
+    { locale: 'ka', messages: ka },
+  ])(
+    'shows the $locale conflict beside the email and clears it on correction',
+    async ({ locale, messages }) => {
+      vi.mocked(updateMemberAction).mockResolvedValueOnce({
+        ok: false,
+        error: messages.admin.members.errors.emailInUse,
+        field: 'email',
+      });
+      render(
+        <NextIntlClientProvider locale={locale} messages={messages}>
+          <MemberForm mode="edit" memberId="m-1" initial={{ ...existing, email: '' }} />
+        </NextIntlClientProvider>,
+      );
+      const email = screen.getByRole<HTMLInputElement>('textbox', {
+        name: messages.admin.members.form.email,
+      });
+      fireEvent.change(email, { target: { value: 'taken@example.com' } });
+      fireEvent.click(
+        screen.getByRole('button', { name: messages.admin.members.form.saveChanges }),
+      );
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toBe(messages.admin.members.errors.emailInUse);
+      expect(alert.closest('[role="group"]')?.contains(email)).toBe(true);
+      fireEvent.change(email, { target: { value: 'available@example.com' } });
+      expect(screen.queryByRole('alert')).toBeNull();
+    },
+  );
 });
