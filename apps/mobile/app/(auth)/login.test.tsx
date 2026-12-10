@@ -35,14 +35,17 @@ const mockSignIn = jest.fn<Promise<unknown>, unknown[]>();
 const mockResolveGymSlug = jest.fn<string | undefined, []>(() => 'downtown');
 
 jest.mock('../../lib/auth/session', () => ({
+  ...jest.requireActual<Record<string, unknown>>('../../lib/auth/session'),
   signIn: (...args: unknown[]) => mockSignIn(...args),
   resolveGymSlug: () => mockResolveGymSlug(),
 }));
 
 let mockLoginImage: string | null = null;
+let mockLoginLogo = true;
 jest.mock('../../providers/AppFeaturesProvider', () => ({
   ...jest.requireActual<Record<string, unknown>>('../../providers/AppFeaturesProvider'),
   useAppLoginImage: () => mockLoginImage,
+  useAppLoginLogo: () => mockLoginLogo,
 }));
 
 /** A promise that never settles — the "request in flight" state. */
@@ -60,6 +63,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   onlineManager.setOnline(true);
   mockLoginImage = null;
+  mockLoginLogo = true;
 });
 
 afterEach(() => {
@@ -85,6 +89,27 @@ describe('login screen', () => {
     expect(screen.getByTestId('login-email-input')).toBeTruthy();
     expect(screen.getByTestId('login-submit')).toBeTruthy();
     expect(screen.getAllByRole('header')).toHaveLength(1);
+  });
+
+  it('leaves the logo off the photo when the gym switched it off', () => {
+    mockLoginImage = 'https://pub-test.r2.dev/gym-a/logos/logo-photo.png';
+    mockLoginLogo = false;
+    renderApp(<LoginScreen />);
+
+    expect(screen.getByTestId('login-hero-image')).toBeTruthy();
+    expect(screen.queryByTestId('login-brand')).toBeNull();
+    expect(screen.getByTestId('login-email-input')).toBeTruthy();
+  });
+
+  it('still shows the logo when the switch is off but the photo fails to load', () => {
+    mockLoginImage = 'https://pub-test.r2.dev/gym-a/logos/broken.jpg';
+    mockLoginLogo = false;
+    renderApp(<LoginScreen />);
+
+    fireEvent(screen.getByTestId('login-hero-image'), 'error');
+
+    expect(screen.queryByTestId('login-hero')).toBeNull();
+    expect(screen.getByTestId('login-brand')).toBeTruthy();
   });
 
   it('falls back to the plain screen when the photo fails to load', () => {

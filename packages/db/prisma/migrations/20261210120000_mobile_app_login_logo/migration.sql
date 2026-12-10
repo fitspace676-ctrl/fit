@@ -1,0 +1,1 @@
+ALTER TABLE "gyms" ADD COLUMN "mobileAppLoginLogo" BOOLEAN NOT NULL DEFAULT true;

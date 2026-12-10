@@ -25,6 +25,7 @@ const select = {
   mobileAppEnabled: true,
   mobileAppFeatures: true,
   mobileAppLoginImageUrl: true,
+  mobileAppLoginLogo: true,
   mobileAppPrimaryColor: true,
   settings: true,
 } as const;
@@ -33,6 +34,7 @@ interface GymRow {
   mobileAppEnabled: boolean;
   mobileAppFeatures: unknown;
   mobileAppLoginImageUrl: string | null;
+  mobileAppLoginLogo: boolean;
   mobileAppPrimaryColor: string | null;
   settings: unknown;
 }
@@ -44,6 +46,7 @@ function toSettings(gym: GymRow): MobileAppSettings {
     enabled: gym.mobileAppEnabled,
     features: resolveMobileAppFeatures(gym.mobileAppFeatures),
     ...resolveMobileAppLoginImage(gym.mobileAppEnabled, gym.mobileAppLoginImageUrl, portal),
+    loginLogo: gym.mobileAppLoginLogo,
     ...resolveMobileAppPrimaryColor(gym.mobileAppEnabled, gym.mobileAppPrimaryColor, gym.settings),
   };
 }
@@ -68,6 +71,7 @@ export class MobileAppSettingsService {
     const data = {
       ...(input.features !== undefined ? { mobileAppFeatures: input.features } : {}),
       ...(input.primaryColor !== undefined ? { mobileAppPrimaryColor: input.primaryColor } : {}),
+      ...(input.loginLogo !== undefined ? { mobileAppLoginLogo: input.loginLogo } : {}),
     };
     await this.prisma.client.gym.update({
       where: { id: this.tenant.gymId, mobileAppEnabled: true },

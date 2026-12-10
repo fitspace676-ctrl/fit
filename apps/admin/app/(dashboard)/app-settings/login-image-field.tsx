@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { Card, Switch } from '@fit/ui-kit';
 import type { MobileAppSettings } from '@fit/types';
 import { Icon } from '@/components/ui';
 import {
@@ -14,9 +14,10 @@ import {
   clearAppLoginImageAction,
   finalizeAppLoginImageAction,
   requestAppLoginImageUploadAction,
+  updateAppSettingsAction,
 } from './actions';
 
-type LoginImage = Pick<MobileAppSettings, 'loginImageUrl' | 'loginImageSource'>;
+type LoginImage = Pick<MobileAppSettings, 'loginImageUrl' | 'loginImageSource' | 'loginLogo'>;
 
 // The member portal's photo card (`member-portal-form.tsx`), framed as the phone
 // draws it: a wide band across the top of the sign-in screen.
@@ -186,6 +187,27 @@ export function LoginImageField({ initial }: { initial: LoginImage }) {
 
   const own = image.loginImageSource === 'app';
   const error = uploadError ?? removeError;
+  const [savingLogo, setSavingLogo] = useState(false);
+
+  // Saved on the spot, like the photo itself: it only means anything beside it.
+  const setLoginLogo = (checked: boolean) => {
+    void (async () => {
+      setSavingLogo(true);
+      setRemoveError(null);
+      setStatus('');
+      try {
+        const result = await updateAppSettingsAction({ loginLogo: checked });
+        if (result.ok) {
+          setImage(result.data);
+          setStatus(t('logoSaved'));
+        } else setRemoveError(result.error);
+      } catch {
+        setRemoveError(t('logoSaveError'));
+      } finally {
+        setSavingLogo(false);
+      }
+    })();
+  };
 
   return (
     <Card padding="none" xstyle={styles.card}>
@@ -259,6 +281,15 @@ export function LoginImageField({ initial }: { initial: LoginImage }) {
           <p {...stylex.props(styles.hint)}>{t('hint')}</p>
         </div>
       </div>
+      {image.loginImageUrl ? (
+        <Switch
+          label={t('logoLabel')}
+          description={t('logoHint')}
+          checked={image.loginLogo}
+          disabled={savingLogo}
+          onChange={setLoginLogo}
+        />
+      ) : null}
       {error ? (
         <p role="alert" {...stylex.props(styles.error)}>
           {error}

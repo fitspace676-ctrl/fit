@@ -20,7 +20,8 @@ const AppFeaturesContext = createContext<{
   features: MobileAppFeatures;
   ready: boolean;
   loginImageUrl: string | null;
-}>({ features: DEFAULT_MOBILE_APP_FEATURES, ready: true, loginImageUrl: null });
+  loginLogo: boolean;
+}>({ features: DEFAULT_MOBILE_APP_FEATURES, ready: true, loginImageUrl: null, loginLogo: true });
 
 export function AppFeaturesProvider({ children }: { children: ReactNode }) {
   // Re-render when hydration resolves the remembered slug. A white-label build
@@ -39,6 +40,9 @@ export function AppFeaturesProvider({ children }: { children: ReactNode }) {
   const features = settings.data?.enabled ? settings.data.features : HIDDEN_FEATURES;
   // Already resolved API-side: the app's own photo, else the member portal's.
   const loginImageUrl = settings.data?.enabled ? (settings.data.loginImageUrl ?? null) : null;
+  // Whether the logo is drawn over that photo. Only an explicit `false` hides it:
+  // an API that predates the switch, or no answer yet, keeps the logo.
+  const loginLogo = settings.data?.loginLogo !== false;
   // The accent rides the same read. Only a successful answer moves it: a failed
   // or offline read keeps the colour remembered from the last one.
   const primaryColor = settings.data
@@ -51,7 +55,7 @@ export function AppFeaturesProvider({ children }: { children: ReactNode }) {
   }, [slug, primaryColor]);
   return (
     <AppFeaturesContext.Provider
-      value={{ features, ready: !slug || !settings.isPending, loginImageUrl }}
+      value={{ features, ready: !slug || !settings.isPending, loginImageUrl, loginLogo }}
     >
       {children}
     </AppFeaturesContext.Provider>
@@ -63,6 +67,9 @@ export function useAppFeatures() {
 /** The gym's sign-in hero photo, or `null` for the plain sign-in screen. */
 export function useAppLoginImage(): string | null {
   return useContext(AppFeaturesContext).loginImageUrl;
+}
+export function useAppLoginLogo(): boolean {
+  return useContext(AppFeaturesContext).loginLogo;
 }
 export function AppFeature({
   name,

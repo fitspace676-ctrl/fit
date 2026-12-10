@@ -45,11 +45,16 @@ export const updateMobileAppSettingsSchema = z
   .object({
     features: mobileAppFeaturesSchema.optional(),
     primaryColor: mobileAppPrimaryColorSchema.optional(),
+    loginLogo: z.boolean().optional(),
   })
   .strict()
-  .refine((input) => input.features !== undefined || input.primaryColor !== undefined, {
-    message: 'Nothing to update',
-  });
+  .refine(
+    (input) =>
+      input.features !== undefined ||
+      input.primaryColor !== undefined ||
+      input.loginLogo !== undefined,
+    { message: 'Nothing to update' },
+  );
 export type UpdateMobileAppSettingsInput = z.infer<typeof updateMobileAppSettingsSchema>;
 /** Where the sign-in photograph the app shows comes from; `null` means no photo. */
 export type MobileAppLoginImageSource = 'app' | 'portal';
@@ -61,6 +66,11 @@ export interface MobileAppSettings {
   /** The sign-in hero, already resolved: the app's own photo, else the portal's. */
   loginImageUrl: string | null;
   loginImageSource: MobileAppLoginImageSource | null;
+  /**
+   * Whether the app draws the gym's logo over the sign-in photo. Off for a gym
+   * whose photo already is its logo, so the screen does not show it twice.
+   */
+  loginLogo: boolean;
   /**
    * The app's accent, already resolved: its own colour, else the member portal's,
    * else the brand's. `null` keeps the app's built-in theme.
