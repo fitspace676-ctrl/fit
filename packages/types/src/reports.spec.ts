@@ -244,6 +244,7 @@ describe('revenue reports', () => {
     expect(definition.segment).toBe('revenue');
     expect(definition.columns.map((c) => c.key)).toEqual([
       'method',
+      'kind',
       'payments',
       'revenue',
       'share',

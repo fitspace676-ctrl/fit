@@ -13,7 +13,7 @@ import { getServerSession } from '@/lib/session';
 import { getActiveGymBrand } from '@/lib/active-gym';
 import { memberIntakeConfig } from '@/lib/member-intake';
 import { getActiveLocationId } from '@/lib/active-location-server';
-import { ApiError, fetchGymSettings, fetchMembers } from '@/lib/api';
+import { ApiError, fetchGymSettings, fetchMembers, fetchPaymentMethods } from '@/lib/api';
 import { Breadcrumbs, BreadcrumbItem } from '@astryxdesign/core/Breadcrumbs';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
@@ -150,10 +150,18 @@ export default async function MembersPage({
   // staff; when it does fetch, kick it off here (before `await fetchMembers`) so it
   // overlaps with the members fetch instead of adding a serial hop. Fall back to schema
   // defaults if the settings fetch fails so the drawer still renders.
+  // The drawer's payment-method picker lists the gym's own active methods; a failed
+  // read leaves it the built-in ones.
   const intakeConfigPromise = canWrite
-    ? fetchGymSettings()
-        .then(memberIntakeConfig)
-        .catch(() => memberIntakeConfig(null))
+    ? Promise.all([
+        fetchGymSettings()
+          .then(memberIntakeConfig)
+          .catch(() => memberIntakeConfig(null)),
+        fetchPaymentMethods().then(
+          (list) => list.methods,
+          () => undefined,
+        ),
+      ]).then(([config, paymentMethods]) => ({ ...config, paymentMethods }))
     : null;
 
   let subtitle = t('list.subtitle');

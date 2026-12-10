@@ -13,6 +13,10 @@ import { cookies } from 'next/headers';
 import { getLocale } from 'next-intl/server';
 import type {
   AdminBookingBlock,
+  CreateGymPaymentMethodInput,
+  GymPaymentMethodList,
+  ReorderGymPaymentMethodsInput,
+  UpdateGymPaymentMethodInput,
   GetMeProfileResponse,
   MobileAppSettings,
   UpdateMobileAppSettingsInput,
@@ -1917,6 +1921,72 @@ export async function updateGymSettings(
     cache: 'no-store',
   });
   return unwrap<UpdateGymSettingsResponse>(res);
+}
+
+/**
+ * `GET /payment-methods` — the gym's payment methods in till order (Settings →
+ * Payment methods). Active only by default — what a till offers; `all` is the
+ * settings page's full list and needs `GymManage` API-side.
+ */
+export async function fetchPaymentMethods(
+  options: { all?: boolean } = {},
+): Promise<GymPaymentMethodList> {
+  const query = options.all ? '?all=true' : '';
+  const res = await fetch(`${apiBaseUrl()}/payment-methods${query}`, {
+    headers: await authHeaders(),
+    cache: 'no-store',
+  });
+  return unwrap<GymPaymentMethodList>(res);
+}
+
+/** `POST /payment-methods` — add a method; returns the full list. */
+export async function createPaymentMethod(
+  input: CreateGymPaymentMethodInput,
+): Promise<GymPaymentMethodList> {
+  const res = await fetch(`${apiBaseUrl()}/payment-methods`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify(input),
+    cache: 'no-store',
+  });
+  return unwrap<GymPaymentMethodList>(res);
+}
+
+/** `PATCH /payment-methods/:id` — rename, re-describe, switch on/off; returns the full list. */
+export async function updatePaymentMethod(
+  id: string,
+  input: UpdateGymPaymentMethodInput,
+): Promise<GymPaymentMethodList> {
+  const res = await fetch(`${apiBaseUrl()}/payment-methods/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify(input),
+    cache: 'no-store',
+  });
+  return unwrap<GymPaymentMethodList>(res);
+}
+
+/** `PUT /payment-methods/order` — the whole list's new order; returns the full list. */
+export async function reorderPaymentMethods(
+  input: ReorderGymPaymentMethodsInput,
+): Promise<GymPaymentMethodList> {
+  const res = await fetch(`${apiBaseUrl()}/payment-methods/order`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify(input),
+    cache: 'no-store',
+  });
+  return unwrap<GymPaymentMethodList>(res);
+}
+
+/** `DELETE /payment-methods/:id` — remove an unused method; returns the full list. */
+export async function deletePaymentMethod(id: string): Promise<GymPaymentMethodList> {
+  const res = await fetch(`${apiBaseUrl()}/payment-methods/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: await authHeaders(),
+    cache: 'no-store',
+  });
+  return unwrap<GymPaymentMethodList>(res);
 }
 
 /** `GET /gyms/class-rules` — the cancellation cutoff and no-show block rule (`ClassWrite`). */

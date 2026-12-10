@@ -2980,16 +2980,66 @@
       },
       "payments": {
         "title": "Payment methods",
-        "subtitle": "Which methods your POS and checkout accept.",
-        "acceptCashLabel": "Cash",
-        "acceptCashDesc": "Accept cash payments at the front desk.",
-        "acceptCardLabel": "Card",
-        "acceptCardDesc": "Accept card payments.",
-        "acceptPrepaidLabel": "Prepaid credits",
-        "acceptPrepaidDesc": "Let members pay from their prepaid credit balance.",
-        "acceptBankTransferLabel": "Bank transfer",
-        "acceptBankTransferDesc": "Record sales paid by transfer to the gym account. Check the transfer arrived before settling.",
-        "noneEnabled": "Keep at least one payment method on. The POS cannot settle a sale without one."
+        "subtitle": "The options staff pick when taking a payment. Rename them, add your own, switch them off or change their order."
+      },
+      "paymentMethods": {
+        "defaultsNote": "These are the built-in methods. Your first change saves them as your own list.",
+        "loadFailed": "Couldn't load your payment methods. Reload the page to try again.",
+        "countsAs": "Counts as {kind}",
+        "builtIn": "Built in",
+        "moveUp": "Move {name} up",
+        "moveDown": "Move {name} down",
+        "remove": "Delete {name}",
+        "activeShort": "Active",
+        "nameAria": "Name of {name}",
+        "descriptionAria": "Second line for {name}",
+        "namePlaceholder": "Name, e.g. Front desk terminal",
+        "descriptionPlaceholder": "Second line (optional)",
+        "save": "Save",
+        "lastActiveNote": "This is the only method switched on. Keep at least one on so the till can take payments.",
+        "offNotice": "Off: hidden from the till. Past payments and reports keep this name.",
+        "add": "Add method",
+        "nameLabel": "Name",
+        "descriptionLabel": "Second line",
+        "kindLegend": "How is this money counted?",
+        "kindFixedNote": "Once a payment is taken with this method, its type can't change.",
+        "addSubmit": "Add",
+        "cancel": "Cancel",
+        "kinds": {
+          "cash": {
+            "label": "Cash",
+            "hint": "Counted in the cash drawer at the end of the day."
+          },
+          "card": {
+            "label": "Card",
+            "hint": "Paid on a card terminal."
+          },
+          "bankTransfer": {
+            "label": "Bank transfer",
+            "hint": "Paid into the gym's bank account, outside the till."
+          },
+          "memberAccount": {
+            "label": "Member account",
+            "hint": "Charged to the member's account. The sale needs a member attached."
+          }
+        },
+        "toast": {
+          "saved": "{name} saved",
+          "added": "{name} added",
+          "activated": "{name} is on at the till",
+          "deactivated": "{name} switched off. It's hidden from the till; past payments keep its name.",
+          "removed": "{name} deleted",
+          "reordered": "Order saved"
+        },
+        "errors": {
+          "lastActive": "Keep at least one payment method on. The till can't take a payment without one.",
+          "duplicateName": "Another payment method already has this name.",
+          "kindLocked": "This method has already been used, so its type can't change. Add a new method instead.",
+          "tooMany": "You've reached the limit of payment methods. Delete one you no longer need.",
+          "inUse": "This method is built in or has payments, so it can't be deleted. Switch it off instead.",
+          "notFound": "This payment method no longer exists. Reload the page.",
+          "stale": "The list changed in the meantime. Reload the page and try again."
+        }
       },
       "invoice": {
         "title": "Invoice settings",
@@ -5552,10 +5602,23 @@
         "imported": "Events imported",
         "ignoredUnknown": "Unknown passages ignored",
         "cardNumber": "New access card number",
-        "cardHint": "Enter 1 to 10 digits, up to 4294967295. This replaces the saved number; the current number is not available here.",
+        "cardHint": "Enter 1 to 10 digits, up to 4294967295. Saving replaces the current card number.",
         "saveCard": "Save card number",
         "clearCard": "Clear saved card number",
         "cardSaved": "Access card updated.",
+        "cancel": "Cancel",
+        "currentCard": "Current access card",
+        "noCard": "No card",
+        "cardLoading": "Loading access card…",
+        "clearCardTitle": "Clear access card?",
+        "clearCardDescription": "This removes the member’s card access after the next turnstile sync. Are you sure?",
+        "cardStatus": {
+          "synced": "Turnstile: synced",
+          "pending": "Turnstile: pending sync",
+          "failed": "Turnstile: sync failed",
+          "not_sent": "Turnstile: card not sent",
+          "sync_off": "Turnstile: member sync is off"
+        },
         "errors": {
           "unauthorized": "The server or device rejected the credentials.",
           "unreachable": "Could not reach the server or device.",

@@ -630,6 +630,42 @@ describe('MembersService', () => {
       });
     });
 
+    it.each(['1234', '0012345678'])(
+      'finds an exact card or prefix %s alongside name/email',
+      async (search) => {
+        const { service, findMany } = setup();
+        await service.listMembers(query({ search, planId: 'plan-1' }));
+        const where = findMany.mock.calls[0]?.[0]?.where;
+        expect(where?.AND).toEqual(
+          expect.arrayContaining([
+            {
+              OR: [
+                {
+                  user: {
+                    OR: [
+                      { name: { contains: search, mode: 'insensitive' } },
+                      { email: { contains: search, mode: 'insensitive' } },
+                    ],
+                  },
+                },
+                { accessCardNumber: { startsWith: search } },
+              ],
+            },
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- asymmetric matcher
+            { subscriptions: { some: { planId: 'plan-1', status: { in: expect.any(Array) } } } },
+          ]),
+        );
+        expect(where?.role).toBe('MEMBER');
+        expect((where as { deletedAt?: unknown } | undefined)?.deletedAt).toBeNull();
+      },
+    );
+    it.each(['123', '12345678901', '1234x'])('does not search cards for %s', async (search) => {
+      const { service, findMany } = setup();
+      await service.listMembers(query({ search }));
+      expect(findMany.mock.calls[0]?.[0]?.where?.user).toBeDefined();
+      expect(JSON.stringify(findMany.mock.calls[0]?.[0]?.where)).not.toContain('accessCardNumber');
+    });
+
     it('maps the sort column + direction to a Prisma orderBy', async () => {
       const { service, findMany } = setup();
 

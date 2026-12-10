@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, requestZkteco, fetchLocations } from '@/lib/api';
 import { getServerSession } from '@/lib/session';
-import { changeZkteco, setZktecoMemberCard } from './zkteco-actions';
+import { changeZkteco, getZktecoMemberCard, setZktecoMemberCard } from './zkteco-actions';
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/session', () => ({ getServerSession: vi.fn() }));
@@ -158,7 +158,16 @@ describe('ZKTeco action boundary', () => {
 });
 describe('member access cards', () => {
   it.each(['1', '4294967295', null])('saves valid card %s', async (card) => {
-    expect(await setZktecoMemberCard('member-id', card)).toEqual({ ok: true });
+    const data = {
+      gymMemberId: 'member-id',
+      cardNumber: card,
+      pin: null,
+      turnstile: 'not_sent',
+      syncedAt: null,
+      lastError: null,
+    };
+    vi.mocked(requestZkteco).mockResolvedValue(data);
+    expect(await setZktecoMemberCard('member-id', card)).toEqual({ ok: true, data });
     expect(requestZkteco).toHaveBeenCalledWith('PUT', '/members/member-id/card', {
       cardNumber: card,
     });
@@ -185,4 +194,21 @@ describe('member access cards', () => {
     });
     expect(requestZkteco).not.toHaveBeenCalled();
   });
+});
+
+it('lets reception read a member card without owner configuration access', async () => {
+  vi.mocked(getServerSession).mockResolvedValue({ role: 'RECEPTIONIST' } as Awaited<
+    ReturnType<typeof getServerSession>
+  >);
+  const data = {
+    gymMemberId: 'member-id',
+    cardNumber: '001234',
+    pin: null,
+    turnstile: 'not_sent',
+    syncedAt: null,
+    lastError: null,
+  };
+  vi.mocked(requestZkteco).mockResolvedValue(data);
+  expect(await getZktecoMemberCard('member-id')).toEqual({ ok: true, data });
+  expect(requestZkteco).toHaveBeenCalledWith('GET', '/members/member-id/card');
 });

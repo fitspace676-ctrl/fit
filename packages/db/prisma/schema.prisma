@@ -420,6 +420,7 @@ model Gym {
   zktecoEvents           ZktecoEvent[]
   paymentAttempts        PaymentAttempt[]
   paymentReversals       PaymentReversal[]
+  paymentMethods         GymPaymentMethod[]
   onboarding             GymOnboarding?
   id                     String            @id @default(cuid())
   name                   String
@@ -2690,6 +2691,15 @@ model Payment {
   /// wizard's stub charge (T3.10) lands as a card sale without passing it; the POS
   /// (T7.3) sets it explicitly to the operator's choice.
   method         PaymentMethod @default(CARD)
+  /// The gym's own named payment method the operator picked ("Cash", "TBC
+  /// terminal", "Gift card"...), when the till sent one. `method` is still
+  /// written on every row — from this method's `kind` — so every report, export
+  /// and integration that groups by the enum keeps working; this column only adds
+  /// the gym's label. Null for payments recorded before named methods existed,
+  /// for online / self-service payments, and for older clients that send only the
+  /// enum. `SetNull`: a method row is never hard-deleted once used, but if it ever
+  /// were, the money must stay.
+  gymPaymentMethodId String?
   /// Payment provider key — `"stub"` for the MVP, a concrete provider once T8.8
   /// lands the real integration.
   provider       String        @default("stub")
@@ -2712,6 +2722,7 @@ model Payment {
   /// `SetNull`, never `Cascade`: closing a branch must not delete the money it
   /// took. Same stance as every other `location` relation in this schema.
   location  Location?         @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  gymPaymentMethod GymPaymentMethod? @relation(fields: [gymPaymentMethodId], references: [id], onDelete: SetNull)
   refunds   Refund[]
   attempts  PaymentAttempt[]
   reversals PaymentReversal[]
@@ -2729,7 +2740,53 @@ model Payment {
   /// range. "All locations" is the console's default state and therefore the
   /// hotter of the two paths.
   @@index([gymId, locationId, createdAt])
+  @@index([gymPaymentMethodId])
   @@map("payments")
+}
+
+/// A payment method as a gym names it at its own till (Settings → Payment
+/// methods): "Cash", "Card", "TBC terminal", "Gift card"...
+///
+/// Each row inherits its accounting behaviour from `kind`: `CASH` counts in the
+/// cash drawer, `CARD` is a terminal payment, `MEMBER_ACCOUNT` is charged to the
+/// member's account (a member must be attached), `BANK_TRANSFER` is an off-till
+/// transfer. A payment taken with a row stores BOTH the row (`gymPaymentMethodId`)
+/// and its `kind` (`Payment.method`), so reports keep their totals by kind.
+///
+/// A gym with no rows uses the built-in set, served virtually by the API; the
+/// first edit materialises them as `isSystem` rows. A row that has payments is
+/// never deleted — switching it off (`active = false`) hides it from the till
+/// while old payments and reports still name it. Online payments (Flitt) are not
+/// part of this list.
+model GymPaymentMethod {
+  id          String        @id @default(cuid())
+  gymId       String
+  /// The gym's own label, 1-40 characters, unique per gym. NULL on a built-in
+  /// (`isSystem`) method the gym has not renamed: its label is then translated
+  /// on read into the viewer's language, never stored. Only an explicit rename
+  /// stores text.
+  name        String?
+  /// The accounting behaviour this method inherits. Fixed once the method has
+  /// been used for a payment.
+  kind        PaymentMethod
+  /// Optional short second line shown under the name on the till's tile. On a
+  /// built-in method NULL means "the translated default second line" and an
+  /// empty string means "no second line"; on a gym-added method NULL is none.
+  description String?
+  active      Boolean       @default(true)
+  sortOrder   Int           @default(0)
+  /// One of the built-in methods (Cash, Card, Member account, Bank transfer),
+  /// materialised from the virtual defaults.
+  isSystem    Boolean       @default(false)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  gym      Gym       @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@unique([gymId, name])
+  @@index([gymId, sortOrder])
+  @@map("gym_payment_methods")
 }
 
 /// A shopping cart for the member-facing online shop (T7.7). A cart is keyed by

@@ -210,6 +210,12 @@ export const posReceiptSchema = z.object({
   discountTotal: z.number().int().nonnegative(),
   total: z.number().int().nonnegative(),
   paymentMethod: paymentMethodSchema,
+  /**
+   * The gym's own name for the method the sale was settled with ("TBC terminal"),
+   * printed on the receipt instead of the built-in label. Display only: what the
+   * money counts as is always `paymentMethod`. Absent from older clients.
+   */
+  paymentMethodLabel: z.string().trim().min(1).max(40).optional(),
   cashTendered: z.number().int().nonnegative(),
   changeDue: z.number().int().nonnegative(),
   memberName: z.string().trim().min(1).max(100).nullable().optional(),
@@ -288,6 +294,15 @@ export const recordPosSaleSchema = z
      * its own discount.
      */
     promoCode: z.string().trim().min(1).max(64).optional(),
+    /**
+     * The gym's own payment method the operator picked (Settings → Payment
+     * methods). When present the API checks it belongs to this gym and is
+     * switched on, and records the payment's method from ITS kind — whatever
+     * `receipt.paymentMethod` says. Absent (an older till, or a gym still on the
+     * built-in methods), the sale is settled by `receipt.paymentMethod` exactly as
+     * before.
+     */
+    gymPaymentMethodId: z.string().min(1).max(64).optional(),
   })
   .superRefine((value, ctx) => {
     if (value.planId && !value.memberId) {

@@ -12,6 +12,7 @@ import {
   type ConnectZktecoInput,
   type UpdateZktecoSettingsInput,
   type ZktecoIntegration,
+  type ZktecoMemberCard,
   type ZktecoTestResponse,
   type ZktecoResources,
   type ZktecoSyncStatus,
@@ -146,9 +147,29 @@ export async function setZktecoMemberCard(memberId: string, cardNumber: string |
   if (!parsed.success || !memberId || memberId.length > 64)
     return { ok: false, error: 'invalidCard' };
   try {
-    await requestZkteco('PUT', `/members/${encodeURIComponent(memberId)}/card`, parsed.data);
+    const data = await requestZkteco<ZktecoMemberCard>(
+      'PUT',
+      `/members/${encodeURIComponent(memberId)}/card`,
+      parsed.data,
+    );
     revalidatePath(`/members/${memberId}`);
-    return { ok: true };
+    return { ok: true, data };
+  } catch (error) {
+    return { ok: false, error: safeError(error) };
+  }
+}
+
+export async function getZktecoMemberCard(memberId: string) {
+  const session = await getServerSession();
+  if (!session || !roleHasPermission(session.role, Permission.MemberRead))
+    return { ok: false, error: 'forbidden' };
+  if (!memberId || memberId.length > 64) return { ok: false, error: 'invalid' };
+  try {
+    const data = await requestZkteco<ZktecoMemberCard>(
+      'GET',
+      `/members/${encodeURIComponent(memberId)}/card`,
+    );
+    return { ok: true, data };
   } catch (error) {
     return { ok: false, error: safeError(error) };
   }

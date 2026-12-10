@@ -172,6 +172,8 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   // return and sweep have no tenant); listed so a scoped read stays in its gym.
   'PaymentAttempt',
   'PaymentReversal',
+  // The gym's own named payment methods (Settings → Payment methods).
+  'GymPaymentMethod',
   'SubscriptionPlan',
   'Subscription',
   'Invoice',

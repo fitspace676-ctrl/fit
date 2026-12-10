@@ -16,7 +16,6 @@ import {
   STAFF_COLUMN_FIELDS,
   STAFF_SECTION_FIELDS,
   WEEKDAYS,
-  enabledPaymentMethods,
   formatInvoiceNumber,
   groupReportsBySegment,
   gymReportsSettingsSchema,
@@ -25,6 +24,7 @@ import {
   isValidDayWindow,
   isValidTimeZone,
   type AdminLocationRow,
+  type GymPaymentMethodList,
   type GymReportsSettings,
   type GymSettings,
   type GymStaffDirectorySettings,
@@ -63,6 +63,7 @@ import {
   permissionsFormSchema,
   type PermissionsFormValues,
 } from './role-permissions-panel';
+import { PaymentMethodsSection } from './payment-methods-section';
 
 /**
  * Accepted logo MIME types. Narrowed to the two raster formats `pdfkit` can embed,
@@ -135,6 +136,11 @@ const styles = stylex.create({
     flexDirection: 'column',
     gap: '1.5rem',
     paddingBottom: '6rem',
+  },
+  // The `<form>` adds no box of its own: its sections lay out in the column as
+  // they did when the whole page was the form.
+  formContents: {
+    display: 'contents',
   },
   breadcrumb: {
     display: 'flex',
@@ -733,12 +739,6 @@ interface SettingsFormValues {
   freeAccount: { enabled: boolean; name: string; description: string };
   staffDirectory: GymStaffDirectorySettings;
   reports: GymReportsSettings;
-  payments: {
-    acceptCash: boolean;
-    acceptCard: boolean;
-    acceptPrepaidCredits: boolean;
-    acceptBankTransfer: boolean;
-  };
   invoice: { prefix: string; startNumber: number; format: InvoiceNumberFormat };
   receipt: { emailEnabled: boolean; printEnabled: boolean };
   /**
@@ -751,10 +751,6 @@ interface SettingsFormValues {
 
 /** Every boolean form path — the `name`s {@link SwitchRow} may bind to. */
 type BoolFieldName =
-  | 'payments.acceptCash'
-  | 'payments.acceptCard'
-  | 'payments.acceptPrepaidCredits'
-  | 'payments.acceptBankTransfer'
   | 'receipt.emailEnabled'
   | 'receipt.printEnabled'
   | 'memberIntake.name'
@@ -823,7 +819,6 @@ function sectionForErrors(errors: FieldErrors<SettingsFormValues>): SectionKey |
   if (errors.memberIntake || errors.startDatePolicy || errors.freeAccount) return 'membership';
   if (errors.staffDirectory) return 'staff';
   if (errors.reports) return 'reports';
-  if (errors.payments) return 'payments';
   if (errors.invoice) return 'invoice';
   if (errors.receipt) return 'receipt';
   if (errors.permissions) return 'permissions';
@@ -851,6 +846,7 @@ export function SettingsForm({
   locations = [],
   staffCountByRole = null,
   reportCatalog = { reports: REPORT_CATALOG, segments: REPORT_SEGMENT_LABEL },
+  paymentMethods = null,
 }: {
   initial: GymSettings;
   /** The gym's branches, for the Locations card's inline rename. Empty is normal. */
@@ -867,6 +863,11 @@ export function SettingsForm({
    * Falls back to the English definitions when the page has none to give.
    */
   reportCatalog?: ReportCatalogResponse;
+  /**
+   * Every payment method, switched-off ones too (`GET /payment-methods?all=true`),
+   * for Settings → Payment methods; `null` when that read failed.
+   */
+  paymentMethods?: GymPaymentMethodList | null;
 }) {
   const t = useTranslations('admin.settings');
   const router = useRouter();
@@ -971,18 +972,6 @@ export function SettingsForm({
       staffDirectory: gymStaffDirectorySettingsSchema,
       // Same reasoning — the contract's own schema is the form schema.
       reports: gymReportsSettingsSchema,
-      // A till that accepts nothing cannot ring up a sale, so the last method
-      // standing may not be switched off. The API refuses the same save; checking
-      // here means the operator is told before the round trip, on the screen where
-      // the switch was just flipped.
-      payments: z
-        .object({
-          acceptCash: z.boolean(),
-          acceptCard: z.boolean(),
-          acceptPrepaidCredits: z.boolean(),
-          acceptBankTransfer: z.boolean(),
-        })
-        .refine((value) => enabledPaymentMethods(value).length > 0, t('payments.noneEnabled')),
       invoice: z.object({
         prefix: z.string().trim().max(10),
         startNumber: num({ min: 1, max: 1_000_000_000, int: true }),
@@ -1033,7 +1022,9 @@ export function SettingsForm({
       freeAccount: values.freeAccount,
       staffDirectory: values.staffDirectory,
       reports: values.reports,
-      payments: values.payments,
+      // `payments` is not sent: Settings → Payment methods saves the list method by
+      // method through its own endpoints, which keep the legacy toggles in step.
+      // Echoing the toggles loaded with this page could undo a change made there.
       invoice: values.invoice,
       receipt: values.receipt,
       // OWNER is deliberately absent. The contract normalises it to full access
@@ -1058,11 +1049,7 @@ export function SettingsForm({
   }
 
   return (
-    <Form
-      form={form}
-      onSubmit={(values) => void handleSubmit(values)}
-      {...stylex.props(styles.form)}
-    >
+    <div {...stylex.props(styles.form)}>
       <nav aria-label={t('breadcrumb.label')} {...stylex.props(styles.breadcrumb)}>
         <span>{t('breadcrumb.home')}</span>
         <Icon name="chevronRight" {...stylex.props(styles.crumbIcon)} />
@@ -1078,328 +1065,319 @@ export function SettingsForm({
         <SectionRail section={section} onSelect={setSection} />
 
         <div {...stylex.props(styles.minCol)}>
-          {section === 'general' ? (
-            <SectionCard title={t('general.title')} description={t('general.subtitle')}>
-              <div {...stylex.props(styles.stack5)}>
-                <LogoField />
-                <TextField
-                  name="brand.name"
-                  label={t('general.nameLabel')}
-                  autoComplete="off"
-                  required
-                />
-                {/* The console's colour, separate from the member portal's
-                    (Member portal > Colours). Read by every staff role. */}
-                <AccentColorField
-                  name="console.primaryColor"
-                  label={t('general.consoleColor.label')}
-                  description={t('general.consoleColor.desc')}
-                  brand={initial.brand.primaryColor}
-                  namespace="admin.settings.general.consoleColor"
-                />
-                <Controller
-                  control={form.control}
-                  name="syncMemberPortal"
-                  render={({ field }) => (
-                    <Checkbox
-                      label={t('general.consoleColor.syncLabel')}
-                      checked={field.value}
-                      onChange={(event) => field.onChange(event.target.checked)}
-                    />
-                  )}
-                />
-                <div {...stylex.props(styles.subSection)}>
-                  <p {...stylex.props(styles.legend)}>{t('general.localeLegend')}</p>
-                  <div {...stylex.props(styles.localeGrid)}>
-                    <SelectField
-                      name="locale.currency"
-                      label={t('general.currency')}
-                      options={currencyOptions.map((code) => ({ value: code, label: code }))}
-                    />
-                    <TimeZoneField options={timezoneOptions} stored={initial.locale.timezone} />
+          {/*
+            The settings form covers the sections saved by the Save bar. Payment
+            methods sit OUTSIDE it, below: they save method by method through their
+            own endpoints, so nothing in that card can submit this form or touch its
+            dirty state (which is what shows the Save bar).
+          */}
+          <Form
+            form={form}
+            onSubmit={(values) => void handleSubmit(values)}
+            {...stylex.props(styles.formContents)}
+          >
+            {section === 'general' ? (
+              <SectionCard title={t('general.title')} description={t('general.subtitle')}>
+                <div {...stylex.props(styles.stack5)}>
+                  <LogoField />
+                  <TextField
+                    name="brand.name"
+                    label={t('general.nameLabel')}
+                    autoComplete="off"
+                    required
+                  />
+                  {/* The console's colour, separate from the member portal's
+                      (Member portal > Colours). Read by every staff role. */}
+                  <AccentColorField
+                    name="console.primaryColor"
+                    label={t('general.consoleColor.label')}
+                    description={t('general.consoleColor.desc')}
+                    brand={initial.brand.primaryColor}
+                    namespace="admin.settings.general.consoleColor"
+                  />
+                  <Controller
+                    control={form.control}
+                    name="syncMemberPortal"
+                    render={({ field }) => (
+                      <Checkbox
+                        label={t('general.consoleColor.syncLabel')}
+                        checked={field.value}
+                        onChange={(event) => field.onChange(event.target.checked)}
+                      />
+                    )}
+                  />
+                  <div {...stylex.props(styles.subSection)}>
+                    <p {...stylex.props(styles.legend)}>{t('general.localeLegend')}</p>
+                    <div {...stylex.props(styles.localeGrid)}>
+                      <SelectField
+                        name="locale.currency"
+                        label={t('general.currency')}
+                        options={currencyOptions.map((code) => ({ value: code, label: code }))}
+                      />
+                      <TimeZoneField options={timezoneOptions} stored={initial.locale.timezone} />
+                    </div>
                   </div>
                 </div>
-              </div>
-            </SectionCard>
-          ) : null}
-
-          {section === 'business' ? (
-            <SectionCard title={t('business.title')} description={t('business.subtitle')}>
-              <div {...stylex.props(styles.stack4)}>
-                <TextField
-                  name="business.address"
-                  label={t('business.addressLabel')}
-                  autoComplete="off"
-                />
-                <div {...stylex.props(styles.grid2)}>
-                  <TextField
-                    name="business.phone"
-                    type="tel"
-                    label={t('business.phoneLabel')}
-                    autoComplete="off"
-                  />
-                  <TextField
-                    name="business.email"
-                    type="email"
-                    label={t('business.emailLabel')}
-                    autoComplete="off"
-                  />
-                </div>
-                <TextField
-                  name="business.website"
-                  label={t('business.websiteLabel')}
-                  placeholder={t('business.websitePlaceholder')}
-                  autoComplete="off"
-                />
-              </div>
-            </SectionCard>
-          ) : null}
-
-          {section === 'hours' ? (
-            <SectionCard title={t('hours.title')} description={t('hours.subtitle')}>
-              <div {...stylex.props(styles.stack2)}>
-                {WEEKDAYS.map((day) => (
-                  <DayRow key={day} day={day} />
-                ))}
-              </div>
-            </SectionCard>
-          ) : null}
-
-          {section === 'membership' ? (
-            <>
-              <SectionCard title={t('membership.title')} description={t('membership.subtitle')}>
-                <div {...stylex.props(styles.switchList)}>
-                  {(
-                    [
-                      'name',
-                      'surname',
-                      'email',
-                      'phone',
-                      'gender',
-                      'dateOfBirth',
-                      'startDate',
-                      'personalId',
-                      'address',
-                      'emergencyContact',
-                      'membershipPlan',
-                      'paymentMethod',
-                      'medicalNotes',
-                    ] as const
-                  ).map((field) => (
-                    <SwitchRow
-                      key={field}
-                      name={`memberIntake.${field}`}
-                      label={t(`membership.fields.${field}`)}
-                      description={
-                        field === 'name' || field === 'email'
-                          ? t('membership.requiredWarning')
-                          : undefined
-                      }
-                    />
-                  ))}
-                </div>
               </SectionCard>
+            ) : null}
 
-              {/* The window that qualifies the start-date toggle above. Its own
-                card rather than a row inside the intake list, because the intake
-                card is a column of switches and these are a number and a switch
-                that only mean anything together. */}
-              <StartDatePolicyCard />
-
-              {/* The free-account offer is the other half of "how someone becomes a
-                member here": the intake card is what the DESK collects, this is
-                what the public join screen offers. Same section, because a gym
-                deciding its membership policy decides both in one sitting. */}
-              <SectionCard title={t('freeAccount.title')} description={t('freeAccount.subtitle')}>
+            {section === 'business' ? (
+              <SectionCard title={t('business.title')} description={t('business.subtitle')}>
                 <div {...stylex.props(styles.stack4)}>
-                  <SwitchRow
-                    name="freeAccount.enabled"
-                    label={t('freeAccount.enabledLabel')}
-                    description={t('freeAccount.enabledDescription')}
-                  />
-                  {/* The wording is optional on purpose: a gym can switch the offer
-                    on and let the portal's own copy stand, or name it itself. */}
                   <TextField
-                    name="freeAccount.name"
-                    label={t('freeAccount.nameLabel')}
-                    placeholder={t('freeAccount.namePlaceholder')}
-                    hint={t('freeAccount.wordingHint')}
+                    name="business.address"
+                    label={t('business.addressLabel')}
                     autoComplete="off"
                   />
+                  <div {...stylex.props(styles.grid2)}>
+                    <TextField
+                      name="business.phone"
+                      type="tel"
+                      label={t('business.phoneLabel')}
+                      autoComplete="off"
+                    />
+                    <TextField
+                      name="business.email"
+                      type="email"
+                      label={t('business.emailLabel')}
+                      autoComplete="off"
+                    />
+                  </div>
                   <TextField
-                    name="freeAccount.description"
-                    label={t('freeAccount.descriptionLabel')}
-                    placeholder={t('freeAccount.descriptionPlaceholder')}
+                    name="business.website"
+                    label={t('business.websiteLabel')}
+                    placeholder={t('business.websitePlaceholder')}
                     autoComplete="off"
                   />
                 </div>
               </SectionCard>
-            </>
-          ) : null}
+            ) : null}
 
-          {section === 'staff' ? (
-            <>
-              <SectionCard
-                title={t('staff.columns.title')}
-                description={t('staff.columns.subtitle')}
-              >
-                <div {...stylex.props(styles.switchList)}>
-                  {STAFF_COLUMN_FIELDS.map((field) => (
-                    <SwitchRow
-                      key={field}
-                      name={`staffDirectory.${field}`}
-                      label={t(`staff.fields.${field}`)}
-                    />
+            {section === 'hours' ? (
+              <SectionCard title={t('hours.title')} description={t('hours.subtitle')}>
+                <div {...stylex.props(styles.stack2)}>
+                  {WEEKDAYS.map((day) => (
+                    <DayRow key={day} day={day} />
                   ))}
                 </div>
               </SectionCard>
-              <SectionCard
-                title={t('staff.sections.title')}
-                description={t('staff.sections.subtitle')}
-              >
-                <div {...stylex.props(styles.switchList)}>
-                  {STAFF_SECTION_FIELDS.map((field) => (
-                    <SwitchRow
-                      key={field}
-                      name={`staffDirectory.${field}`}
-                      label={t(`staff.fields.${field}`)}
-                    />
-                  ))}
-                </div>
-              </SectionCard>
-            </>
-          ) : null}
+            ) : null}
 
-          {section === 'reports' ? (
-            <>
-              {groupReportsBySegment(reportCatalog.reports, reportCatalog.segments).map((group) => (
-                <SectionCard
-                  key={group.segment}
-                  title={group.label}
-                  description={t(`reports.groupHints.${group.segment}`)}
-                >
+            {section === 'membership' ? (
+              <>
+                <SectionCard title={t('membership.title')} description={t('membership.subtitle')}>
                   <div {...stylex.props(styles.switchList)}>
-                    {group.reports.map((report) => (
+                    {(
+                      [
+                        'name',
+                        'surname',
+                        'email',
+                        'phone',
+                        'gender',
+                        'dateOfBirth',
+                        'startDate',
+                        'personalId',
+                        'address',
+                        'emergencyContact',
+                        'membershipPlan',
+                        'paymentMethod',
+                        'medicalNotes',
+                      ] as const
+                    ).map((field) => (
                       <SwitchRow
-                        key={report.key}
-                        name={`reports.${report.key as ReportToggle}`}
-                        label={report.name}
-                        // The purpose is what a gym decides by — "Refunds detail" alone
-                        // does not say whether it is the one they need.
-                        description={report.description}
+                        key={field}
+                        name={`memberIntake.${field}`}
+                        label={t(`membership.fields.${field}`)}
+                        description={
+                          field === 'name' || field === 'email'
+                            ? t('membership.requiredWarning')
+                            : undefined
+                        }
                       />
                     ))}
                   </div>
                 </SectionCard>
-              ))}
-            </>
-          ) : null}
+
+                {/* The window that qualifies the start-date toggle above. Its own
+                  card rather than a row inside the intake list, because the intake
+                  card is a column of switches and these are a number and a switch
+                  that only mean anything together. */}
+                <StartDatePolicyCard />
+
+                {/* The free-account offer is the other half of "how someone becomes a
+                  member here": the intake card is what the DESK collects, this is
+                  what the public join screen offers. Same section, because a gym
+                  deciding its membership policy decides both in one sitting. */}
+                <SectionCard title={t('freeAccount.title')} description={t('freeAccount.subtitle')}>
+                  <div {...stylex.props(styles.stack4)}>
+                    <SwitchRow
+                      name="freeAccount.enabled"
+                      label={t('freeAccount.enabledLabel')}
+                      description={t('freeAccount.enabledDescription')}
+                    />
+                    {/* The wording is optional on purpose: a gym can switch the offer
+                      on and let the portal's own copy stand, or name it itself. */}
+                    <TextField
+                      name="freeAccount.name"
+                      label={t('freeAccount.nameLabel')}
+                      placeholder={t('freeAccount.namePlaceholder')}
+                      hint={t('freeAccount.wordingHint')}
+                      autoComplete="off"
+                    />
+                    <TextField
+                      name="freeAccount.description"
+                      label={t('freeAccount.descriptionLabel')}
+                      placeholder={t('freeAccount.descriptionPlaceholder')}
+                      autoComplete="off"
+                    />
+                  </div>
+                </SectionCard>
+              </>
+            ) : null}
+
+            {section === 'staff' ? (
+              <>
+                <SectionCard
+                  title={t('staff.columns.title')}
+                  description={t('staff.columns.subtitle')}
+                >
+                  <div {...stylex.props(styles.switchList)}>
+                    {STAFF_COLUMN_FIELDS.map((field) => (
+                      <SwitchRow
+                        key={field}
+                        name={`staffDirectory.${field}`}
+                        label={t(`staff.fields.${field}`)}
+                      />
+                    ))}
+                  </div>
+                </SectionCard>
+                <SectionCard
+                  title={t('staff.sections.title')}
+                  description={t('staff.sections.subtitle')}
+                >
+                  <div {...stylex.props(styles.switchList)}>
+                    {STAFF_SECTION_FIELDS.map((field) => (
+                      <SwitchRow
+                        key={field}
+                        name={`staffDirectory.${field}`}
+                        label={t(`staff.fields.${field}`)}
+                      />
+                    ))}
+                  </div>
+                </SectionCard>
+              </>
+            ) : null}
+
+            {section === 'reports' ? (
+              <>
+                {groupReportsBySegment(reportCatalog.reports, reportCatalog.segments).map(
+                  (group) => (
+                    <SectionCard
+                      key={group.segment}
+                      title={group.label}
+                      description={t(`reports.groupHints.${group.segment}`)}
+                    >
+                      <div {...stylex.props(styles.switchList)}>
+                        {group.reports.map((report) => (
+                          <SwitchRow
+                            key={report.key}
+                            name={`reports.${report.key as ReportToggle}`}
+                            label={report.name}
+                            // The purpose is what a gym decides by — "Refunds detail" alone
+                            // does not say whether it is the one they need.
+                            description={report.description}
+                          />
+                        ))}
+                      </div>
+                    </SectionCard>
+                  ),
+                )}
+              </>
+            ) : null}
+
+            {section === 'invoice' ? (
+              <SectionCard title={t('invoice.title')} description={t('invoice.subtitle')}>
+                <div {...stylex.props(styles.stack5col)}>
+                  <div {...stylex.props(styles.grid2)}>
+                    <TextField
+                      name="invoice.prefix"
+                      label={t('invoice.prefixLabel')}
+                      autoComplete="off"
+                    />
+                    <NumberField
+                      name="invoice.startNumber"
+                      label={t('invoice.startNumberLabel')}
+                      min={1}
+                      max={1_000_000_000}
+                      step={1}
+                    />
+                  </div>
+                  <SelectField
+                    name="invoice.format"
+                    label={t('invoice.formatLabel')}
+                    options={invoiceNumberFormatSchema.options.map((opt) => ({
+                      value: opt,
+                      label: t(`invoiceFormat.${opt}`),
+                    }))}
+                  />
+                  {/* The worked example moved out of the field's `hint`: that slot
+                      is a string, and this is a rendered sample of the numbering
+                      scheme, not a sentence about it. */}
+                  <InvoiceHint />
+                </div>
+              </SectionCard>
+            ) : null}
+
+            {section === 'receipt' ? (
+              <SectionCard title={t('receipt.title')} description={t('receipt.subtitle')}>
+                <div {...stylex.props(styles.switchList)}>
+                  <SwitchRow
+                    name="receipt.emailEnabled"
+                    label={t('receipt.emailEnabledLabel')}
+                    description={t('receipt.emailEnabledDesc')}
+                  />
+                  <SwitchRow
+                    name="receipt.printEnabled"
+                    label={t('receipt.printEnabledLabel')}
+                    description={t('receipt.printEnabledDesc')}
+                  />
+                </div>
+              </SectionCard>
+            ) : null}
+
+            {section === 'permissions' ? (
+              // The only section that is not a single `SectionCard`: it is a rail
+              // and a panel, each a card, so it brings its own heading.
+              <RolePermissionsSection staffCountByRole={staffCountByRole} />
+            ) : null}
+
+            {section === 'locations' ? (
+              <SectionCard title={t('locations.title')} description={t('locations.subtitle')}>
+                <div {...stylex.props(styles.stack4)}>
+                  <LocationNames locations={locations} />
+                  <p {...stylex.props(styles.cardDesc)}>{t('locations.description')}</p>
+                  <div>
+                    <ButtonLink
+                      href="/locations"
+                      variant="primary"
+                      size="inline"
+                      label={t('locations.cta')}
+                    />
+                  </div>
+                </div>
+              </SectionCard>
+            ) : null}
+            <SaveBar />
+          </Form>
 
           {section === 'payments' ? (
             <SectionCard title={t('payments.title')} description={t('payments.subtitle')}>
-              <div {...stylex.props(styles.switchList)}>
-                <SwitchRow
-                  name="payments.acceptCash"
-                  label={t('payments.acceptCashLabel')}
-                  description={t('payments.acceptCashDesc')}
-                />
-                <SwitchRow
-                  name="payments.acceptCard"
-                  label={t('payments.acceptCardLabel')}
-                  description={t('payments.acceptCardDesc')}
-                />
-                <SwitchRow
-                  name="payments.acceptPrepaidCredits"
-                  label={t('payments.acceptPrepaidLabel')}
-                  description={t('payments.acceptPrepaidDesc')}
-                />
-                <SwitchRow
-                  name="payments.acceptBankTransfer"
-                  label={t('payments.acceptBankTransferLabel')}
-                  description={t('payments.acceptBankTransferDesc')}
-                />
-              </div>
-              <PaymentsWarning />
-            </SectionCard>
-          ) : null}
-
-          {section === 'invoice' ? (
-            <SectionCard title={t('invoice.title')} description={t('invoice.subtitle')}>
-              <div {...stylex.props(styles.stack5col)}>
-                <div {...stylex.props(styles.grid2)}>
-                  <TextField
-                    name="invoice.prefix"
-                    label={t('invoice.prefixLabel')}
-                    autoComplete="off"
-                  />
-                  <NumberField
-                    name="invoice.startNumber"
-                    label={t('invoice.startNumberLabel')}
-                    min={1}
-                    max={1_000_000_000}
-                    step={1}
-                  />
-                </div>
-                <SelectField
-                  name="invoice.format"
-                  label={t('invoice.formatLabel')}
-                  options={invoiceNumberFormatSchema.options.map((opt) => ({
-                    value: opt,
-                    label: t(`invoiceFormat.${opt}`),
-                  }))}
-                />
-                {/* The worked example moved out of the field's `hint`: that slot
-                    is a string, and this is a rendered sample of the numbering
-                    scheme, not a sentence about it. */}
-                <InvoiceHint />
-              </div>
-            </SectionCard>
-          ) : null}
-
-          {section === 'receipt' ? (
-            <SectionCard title={t('receipt.title')} description={t('receipt.subtitle')}>
-              <div {...stylex.props(styles.switchList)}>
-                <SwitchRow
-                  name="receipt.emailEnabled"
-                  label={t('receipt.emailEnabledLabel')}
-                  description={t('receipt.emailEnabledDesc')}
-                />
-                <SwitchRow
-                  name="receipt.printEnabled"
-                  label={t('receipt.printEnabledLabel')}
-                  description={t('receipt.printEnabledDesc')}
-                />
-              </div>
-            </SectionCard>
-          ) : null}
-
-          {section === 'permissions' ? (
-            // The only section that is not a single `SectionCard`: it is a rail
-            // and a panel, each a card, so it brings its own heading.
-            <RolePermissionsSection staffCountByRole={staffCountByRole} />
-          ) : null}
-
-          {section === 'locations' ? (
-            <SectionCard title={t('locations.title')} description={t('locations.subtitle')}>
-              <div {...stylex.props(styles.stack4)}>
-                <LocationNames locations={locations} />
-                <p {...stylex.props(styles.cardDesc)}>{t('locations.description')}</p>
-                <div>
-                  <ButtonLink
-                    href="/locations"
-                    variant="primary"
-                    size="inline"
-                    label={t('locations.cta')}
-                  />
-                </div>
-              </div>
+              <PaymentMethodsSection initial={paymentMethods} />
             </SectionCard>
           ) : null}
         </div>
       </div>
-
-      <SaveBar />
-    </Form>
+    </div>
   );
 }
 
@@ -1458,12 +1436,6 @@ function toFormValues(settings: GymSettings): SettingsFormValues {
     },
     staffDirectory: settings.staffDirectory,
     reports: settings.reports,
-    payments: {
-      acceptCash: settings.payments.acceptCash,
-      acceptCard: settings.payments.acceptCard,
-      acceptPrepaidCredits: settings.payments.acceptPrepaidCredits,
-      acceptBankTransfer: settings.payments.acceptBankTransfer,
-    },
     invoice: {
       prefix: settings.invoice.prefix,
       startNumber: settings.invoice.startNumber,
@@ -2025,25 +1997,6 @@ function DayRow({ day }: { day: Weekday }) {
       {closeError ? <p {...stylex.props(styles.dayError)}>{closeError}</p> : null}
     </div>
   );
-}
-
-/**
- * The payments section's own rule: a till that accepts nothing cannot ring up a
- * sale, so the last method standing may not be switched off.
- *
- * Watched live rather than read off the submit-time zod error, because the rule
- * constrains the group and not any one switch: it must appear the moment the last
- * one goes off, and clear the moment one comes back — neither of which a
- * field-keyed error would do. The schema refuses the save regardless.
- */
-function PaymentsWarning() {
-  const t = useTranslations('admin.settings');
-  const { control } = useFormContext<SettingsFormValues>();
-  const payments = useWatch({ control, name: 'payments' });
-  if (!payments || enabledPaymentMethods(payments).length > 0) {
-    return null;
-  }
-  return <p {...stylex.props(styles.dayError)}>{t('payments.noneEnabled')}</p>;
 }
 
 /**

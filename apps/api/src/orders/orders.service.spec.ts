@@ -157,6 +157,8 @@ function setup(over?: {
   }>;
   /** `Product.lowStockThreshold` per product for the low-stock check. */
   productThresholds?: Array<{ id: string; lowStockThreshold: number | null }>;
+  /** The gym's stored payment methods (Settings → Payment methods); none = the built-ins. */
+  methods?: Array<{ id: string; gymId?: string; name: string; kind: string; active: boolean }>;
   /** `ProductStock.lowStockThreshold` per (product, branch). */
   branchThresholds?: Array<{
     productId: string;
@@ -219,9 +221,21 @@ function setup(over?: {
   // scopes, so a compound-unique lookup here would run across every gym.
   const gymMemberFindFirst = vi.fn((_args: unknown) => Promise.resolve(over?.staff ?? null));
   const serviceFindMany = vi.fn((_args: unknown) => Promise.resolve(over?.services ?? []));
+  const methods = (over?.methods ?? []).map((method) => ({ gymId: 'gym-1', ...method }));
+  const gymPaymentMethod = {
+    findMany: vi.fn(({ where }: { where: { gymId: string } }) =>
+      Promise.resolve(methods.filter((method) => method.gymId === where.gymId)),
+    ),
+    findFirst: vi.fn(({ where }: { where: { id: string; gymId: string } }) =>
+      Promise.resolve(
+        methods.find((method) => method.id === where.id && method.gymId === where.gymId) ?? null,
+      ),
+    ),
+  };
   const prisma = {
     client: {
       gym: { findUnique, findFirst: gymFindFirst },
+      gymPaymentMethod,
       gymMember: { findFirst: gymMemberFindFirst },
       service: { findMany: serviceFindMany },
       payment: { groupBy },
@@ -521,6 +535,60 @@ describe('OrdersService.recordSale', () => {
       select: { settings: true },
     });
     expect(orderCreate).toHaveBeenCalled();
+  });
+
+  describe("with the gym's own payment methods", () => {
+    const methods = [
+      { id: 'pm_cash', name: 'Cash', kind: 'CASH', active: true },
+      { id: 'pm_terminal', name: 'Front terminal', kind: 'CARD', active: true },
+      { id: 'pm_balance', name: 'Gift balance', kind: 'MEMBER_ACCOUNT', active: true },
+      { id: 'pm_old', name: 'Old terminal', kind: 'CARD', active: false },
+      { id: 'pm_foreign', gymId: 'gym-2', name: 'Elsewhere', kind: 'CASH', active: true },
+    ];
+
+    it('records the chosen method and derives the payment kind from it', async () => {
+      const { service, paymentCreate } = setup({ methods });
+
+      await service.recordSale({
+        ...saleInput,
+        // The client's claim is ignored: the method's own kind decides.
+        receipt: { ...saleInput.receipt, paymentMethod: 'cash' },
+        gymPaymentMethodId: 'pm_terminal',
+      });
+
+      const paymentArgs = paymentCreate.mock.calls[0]![0] as { data: Record<string, unknown> };
+      expect(paymentArgs.data).toMatchObject({ method: 'CARD', gymPaymentMethodId: 'pm_terminal' });
+    });
+
+    it("refuses another gym's method and a switched-off one", async () => {
+      const { service, orderCreate } = setup({ methods });
+
+      await expect(
+        service.recordSale({ ...saleInput, gymPaymentMethodId: 'pm_foreign' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        service.recordSale({ ...saleInput, gymPaymentMethodId: 'pm_old' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(orderCreate).not.toHaveBeenCalled();
+    });
+
+    it('keeps the member-account rules for a member-account method', async () => {
+      const { service, orderCreate } = setup({ methods });
+
+      await expect(
+        service.recordSale({ ...saleInput, memberId: null, gymPaymentMethodId: 'pm_balance' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(orderCreate).not.toHaveBeenCalled();
+    });
+
+    it('still takes an older till that names only the kind, while that kind is on', async () => {
+      const { service, paymentCreate } = setup({ methods });
+
+      await service.recordSale(saleInput);
+
+      const paymentArgs = paymentCreate.mock.calls[0]![0] as { data: Record<string, unknown> };
+      expect(paymentArgs.data).toMatchObject({ method: 'CARD', gymPaymentMethodId: null });
+    });
   });
 
   it('does not enrol anyone on an ordinary product sale', async () => {

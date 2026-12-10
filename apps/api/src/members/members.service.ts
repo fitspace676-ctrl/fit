@@ -1106,12 +1106,17 @@ export class MembersService {
 
     const search = query.search?.trim();
     if (search) {
-      where.user = {
+      const user: Prisma.UserWhereInput = {
         OR: [
           { name: { contains: search, mode: 'insensitive' } },
           { email: { contains: search, mode: 'insensitive' } },
         ],
       };
+      if (/^\d{4,10}$/.test(search)) {
+        and.push({ OR: [{ user }, { accessCardNumber: { startsWith: search } }] });
+      } else {
+        where.user = user;
+      }
     }
 
     // The plan filter (a live subscription on the given plan). Every narrow that

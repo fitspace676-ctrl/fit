@@ -713,7 +713,7 @@ export class ReportsService {
     locationId?: string,
   ): Promise<ReportRow[]> {
     const grouped = await this.prisma.client.payment.groupBy({
-      by: ['method'],
+      by: ['method', 'gymPaymentMethodId'],
       where: {
         status: PaymentStatus.CAPTURED,
         createdAt: { gte: win.start, lt: win.end },
@@ -723,19 +723,55 @@ export class ReportsService {
       _count: { _all: true },
     });
 
-    return grouped
-      .map((group) => {
-        const gross = group._sum.amount ?? 0;
-        const refunded = group._sum.refundedAmount ?? 0;
-        return {
-          method: paymentMethodLabel(s, group.method),
-          orders: group._count._all,
-          gross,
-          refunded,
-          net: gross - refunded,
-        };
-      })
-      .sort((a, b) => b.net - a.net);
+    // The gym's own method names (Settings → Payment methods), for the groups that
+    // carry one. A payment without one — recorded before named methods, online, or
+    // by an older till — falls back to its kind's built-in label.
+    const ids = [
+      ...new Set(
+        grouped.flatMap((group) => (group.gymPaymentMethodId ? [group.gymPaymentMethodId] : [])),
+      ),
+    ];
+    const names = new Map(
+      ids.length > 0
+        ? (
+            await this.prisma.client.gymPaymentMethod.findMany({
+              where: { id: { in: ids } },
+              select: { id: true, name: true },
+            })
+          ).map((row) => [row.id, row.name])
+        : [],
+    );
+
+    // One row per (label, kind): every payment lands in exactly one row, so the
+    // rows still add up to the window's takings. `kind` keeps the totals by
+    // settlement kind readable — the cash rows are what the drawer is counted
+    // against, whatever the gym called them.
+    const rows = new Map<
+      string,
+      { method: string; kind: string; orders: number; gross: number; refunded: number }
+    >();
+    for (const group of grouped) {
+      const kind = paymentMethodLabel(s, group.method);
+      const method =
+        (group.gymPaymentMethodId ? names.get(group.gymPaymentMethodId) : undefined) ?? kind;
+      const key = `${group.method}|${method}`;
+      const row = rows.get(key) ?? { method, kind, orders: 0, gross: 0, refunded: 0 };
+      row.orders += group._count._all;
+      row.gross += group._sum.amount ?? 0;
+      row.refunded += group._sum.refundedAmount ?? 0;
+      rows.set(key, row);
+    }
+
+    return [...rows.values()]
+      .map((row) => ({
+        method: row.method,
+        kind: row.kind,
+        orders: row.orders,
+        gross: row.gross,
+        refunded: row.refunded,
+        net: row.gross - row.refunded,
+      }))
+      .sort((a, b) => b.net - a.net || a.method.localeCompare(b.method));
   }
 
   /**
@@ -1058,7 +1094,7 @@ export class ReportsService {
         createdAt: true,
         total: true,
         items: { select: { label: true, qty: true } },
-        payment: { select: { method: true } },
+        payment: { select: { method: true, gymPaymentMethod: { select: { name: true } } } },
         soldBy: {
           select: { firstName: true, lastName: true, user: { select: { name: true } } },
         },
@@ -1072,7 +1108,7 @@ export class ReportsService {
       time: clockTime(order.createdAt, win.zone),
       order: shortId(order.id),
       items: order.items.map((item) => item.label).join(', '),
-      method: order.payment ? paymentMethodLabel(s, order.payment.method) : '',
+      method: order.payment ? paymentLabel(s, order.payment) : '',
       total: order.total,
       staff: order.soldBy ? staffName(order.soldBy, s.values.unattributed) : s.values.unattributed,
     }));
@@ -1209,7 +1245,14 @@ export class ReportsService {
         },
         location: { select: { name: true } },
         items: { select: { label: true, productVariantId: true, serviceId: true } },
-        payment: { select: { method: true, provider: true, refundedAmount: true } },
+        payment: {
+          select: {
+            method: true,
+            provider: true,
+            refundedAmount: true,
+            gymPaymentMethod: { select: { name: true } },
+          },
+        },
         soldBy: {
           select: { firstName: true, lastName: true, user: { select: { name: true } } },
         },
@@ -1265,7 +1308,7 @@ export class ReportsService {
         items: order.items.map((item) => item.label).join(', '),
         category: [...categories].join(', '),
         amount: order.total,
-        method: order.payment ? paymentMethodLabel(s, order.payment.method) : '',
+        method: order.payment ? paymentLabel(s, order.payment) : '',
         channel:
           deriveOrderChannel(order.payment?.provider) === 'POS'
             ? s.values.channelPos
@@ -1331,7 +1374,9 @@ export class ReportsService {
         soldBy: {
           select: { firstName: true, lastName: true, user: { select: { name: true } } },
         },
-        payment: { select: { method: true, provider: true } },
+        payment: {
+          select: { method: true, provider: true, gymPaymentMethod: { select: { name: true } } },
+        },
         items: { select: { label: true, amount: true, qty: true, productVariantId: true } },
       },
       orderBy: { createdAt: 'asc' },
@@ -1464,7 +1509,7 @@ export class ReportsService {
       price: line.item.amount,
       cost: line.cost,
       margin: line.cost === null ? null : line.item.amount - line.cost,
-      method: line.order.payment ? paymentMethodLabel(s, line.order.payment.method) : '',
+      method: line.order.payment ? paymentLabel(s, line.order.payment) : '',
       location: line.order.location?.name ?? '',
       staff: line.order.soldBy
         ? staffName(line.order.soldBy, s.values.unattributed)
@@ -1872,7 +1917,14 @@ export class ReportsService {
           select: {
             items: { select: { label: true } },
             location: { select: { name: true } },
-            payment: { select: { method: true, provider: true, createdAt: true } },
+            payment: {
+              select: {
+                method: true,
+                provider: true,
+                createdAt: true,
+                gymPaymentMethod: { select: { name: true } },
+              },
+            },
           },
         },
       },
@@ -1909,7 +1961,7 @@ export class ReportsService {
       // A till or shop sale carries its payment; a subscription charge is
       // collected online and has no payment row of its own.
       const method = invoice.order?.payment
-        ? paymentMethodLabel(s, invoice.order.payment.method)
+        ? paymentLabel(s, invoice.order.payment)
         : invoice.subscription
           ? s.values.channelOnline
           : '';
@@ -2046,19 +2098,23 @@ export class ReportsService {
         refundedAmount: true,
         method: true,
         provider: true,
+        gymPaymentMethod: { select: { name: true } },
         order: { select: { location: { select: { name: true } } } },
       },
     });
 
     interface Entry {
       method: string;
+      kind: string;
       location: string;
       payments: number;
       revenue: number;
     }
     const entries = new Map<string, Entry>();
     for (const payment of payments) {
-      const method =
+      // `kind` is the classification this report always used; `method` is the
+      // gym's own name for a till method when the payment carries one.
+      const kind =
         deriveOrderChannel(payment.provider) !== 'POS'
           ? s.values.channelOnline
           : payment.method === PaymentMethod.CASH
@@ -2068,9 +2124,10 @@ export class ReportsService {
               : payment.method === PaymentMethod.CARD
                 ? s.values.cardPos
                 : s.values.other;
+      const method = payment.gymPaymentMethod?.name ?? kind;
       const location = payment.order?.location?.name ?? '';
-      const key = `${method}|${location}`;
-      const entry = entries.get(key) ?? { method, location, payments: 0, revenue: 0 };
+      const key = `${kind}|${method}|${location}`;
+      const entry = entries.get(key) ?? { method, kind, location, payments: 0, revenue: 0 };
       entry.payments += 1;
       entry.revenue += payment.amount - payment.refundedAmount;
       entries.set(key, entry);
@@ -2080,6 +2137,7 @@ export class ReportsService {
       .sort((a, b) => b.revenue - a.revenue || a.method.localeCompare(b.method))
       .map((entry) => ({
         method: entry.method,
+        kind: entry.kind,
         payments: entry.payments,
         revenue: entry.revenue,
         share: total > 0 ? rate(entry.revenue, total) : null,
@@ -3842,6 +3900,17 @@ const POS_PROVIDER = 'pos';
  */
 const DETAIL_ROW_LIMIT = 5000;
 
+/**
+ * The label a payment is reported under: the gym's own method name when the till
+ * recorded one (Settings → Payment methods), else the built-in label for its kind.
+ */
+function paymentLabel(
+  s: ReportStrings,
+  payment: { method: string; gymPaymentMethod?: { name: string | null } | null },
+): string {
+  return payment.gymPaymentMethod?.name ?? paymentMethodLabel(s, payment.method);
+}
+
 /** Human label for a settlement method the till records, in the report's language. */
 function paymentMethodLabel(s: ReportStrings, method: string): string {
   const labels: Record<string, string> = {
@@ -4142,7 +4211,11 @@ interface SoldLine {
     member: NamedParty | null;
     location: { name: string } | null;
     soldBy: NamedParty | null;
-    payment: { method: PaymentMethod; provider: string } | null;
+    payment: {
+      method: PaymentMethod;
+      provider: string;
+      gymPaymentMethod?: { name: string | null } | null;
+    } | null;
   };
   item: { label: string; amount: number; qty: number };
   productId: string;

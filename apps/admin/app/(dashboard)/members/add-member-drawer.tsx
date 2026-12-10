@@ -86,6 +86,7 @@ export function AddMemberDrawer({ config }: { config: MemberIntakeConfig }) {
                 mode="create"
                 intake={config.intake}
                 startDateWindow={config.startDateWindow}
+                paymentMethods={config.paymentMethods}
                 onSuccess={drawer.requestClose}
                 onCancel={drawer.requestClose}
               />
