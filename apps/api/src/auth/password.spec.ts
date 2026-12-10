@@ -1,3 +1,4 @@
+import type { SmsService } from '../sms/sms.service';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth.service';
 import { PasswordController } from './password.controller';
@@ -42,6 +43,7 @@ function setup() {
     {} as never,
     {} as never,
     {} as never,
+    {} as SmsService,
   );
   return { service, client, tokens, updateMany, revoke };
 }

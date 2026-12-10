@@ -263,36 +263,52 @@ export const TENANT_MISMATCH_CODE = 'TENANT_MISMATCH';
 export const TENANT_REQUIRED_CODE = 'TENANT_REQUIRED';
 
 /**
- * Body for `POST /auth/forgot-password`. Email is normalised the same way
+ * Body for `POST /auth/forgot-password`: exactly one email or phone. Email is normalised the same way
  * registration normalises it so the lookup matches the stored row. The endpoint
  * never reveals whether the address is registered — it always returns the same
  * generic acknowledgement — so no password policy is asserted here either.
  */
-export const forgotPasswordSchema = z.object({
-  email: z.string().trim().toLowerCase().email(),
-  /** Which set of the gym's accounts — see {@link accountAudienceSchema}. */
-  audience: accountAudienceSchema.optional(),
-  /**
-   * The gym whose password is being reset — see {@link sessionGymSlugSchema}.
-   * A client on a gym's own site can leave it out (the host names the gym); the
-   * mobile app sends the gym it last signed in to. With neither, the API resets
-   * the one gym the address belongs to, or every gym when it belongs to several.
-   */
-  gymSlug: sessionGymSlugSchema,
-});
+export const forgotPasswordSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().email().optional(),
+    phone: loginPhoneSchema.optional(),
+    /** Which set of the gym's accounts — see {@link accountAudienceSchema}. */
+    audience: accountAudienceSchema.optional(),
+    /**
+     * The gym whose password is being reset — see {@link sessionGymSlugSchema}.
+     * A client on a gym's own site can leave it out (the host names the gym); the
+     * mobile app sends the gym it last signed in to. With neither, the API resets
+     * the one gym the address belongs to, or every gym when it belongs to several.
+     */
+    gymSlug: sessionGymSlugSchema,
+  })
+  .refine((value) => Boolean(value.email) !== Boolean(value.phone), {
+    message: 'Provide exactly one of email or phone',
+  });
 
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 
 /**
- * Body for `POST /auth/reset-password`. Carries the single-use reset token from
+ * Body for `POST /auth/reset-password`: a phone/SMS code or the reset token from
  * the emailed deep link plus the replacement password, which is held to the same
  * length bounds registration enforces (the reset is where a password is *set*,
  * so the registration policy applies — unlike login, which only verifies one).
  */
-export const resetPasswordSchema = z.object({
-  token: z.string().trim().min(1),
-  password: z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH),
-});
+export const resetPasswordSchema = z.union([
+  z.object({
+    token: z.string().trim().min(1),
+    phone: z.never().optional(),
+    code: z.never().optional(),
+    password: z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH),
+  }),
+  z.object({
+    token: z.never().optional(),
+    phone: loginPhoneSchema,
+    code: z.string().regex(/^\d{6}$/),
+    gymSlug: sessionGymSlugSchema,
+    password: z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH),
+  }),
+]);
 
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 

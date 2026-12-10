@@ -230,7 +230,7 @@ export class AuthController {
    */
   @Post('forgot-password')
   @HttpCode(HttpStatus.OK)
-  @RateLimit(RATE_LIMITS.authStrict)
+  @RateLimit(RATE_LIMITS.passwordReset)
   async forgotPassword(
     @Body() body: unknown,
     @Headers('accept-language') acceptLanguage?: string,
@@ -254,7 +254,7 @@ export class AuthController {
    */
   @Post('reset-password')
   @HttpCode(HttpStatus.OK)
-  @RateLimit(RATE_LIMITS.authStrict)
+  @RateLimit(RATE_LIMITS.passwordReset)
   async resetPassword(
     @Body() body: unknown,
     @Headers() headers: TenantHeaders = {},

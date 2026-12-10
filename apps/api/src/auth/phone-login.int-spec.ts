@@ -1,3 +1,4 @@
+import type { SmsService } from '../sms/sms.service';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import * as argon2 from 'argon2';
 import { GymMemberStatus, GymStatus, Role } from '@fit/db';
@@ -24,6 +25,7 @@ function harness(): AuthService {
     {} as unknown as EmailService,
     {} as unknown as GoogleOAuthService,
     {} as unknown as AppleOAuthService,
+    {} as SmsService,
   );
 }
 
