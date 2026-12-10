@@ -86,11 +86,12 @@ export const SUBSCRIPTION_TRANSITIONS = {
 } satisfies Record<SubscriptionStatus, Partial<Record<SubscriptionEvent, SubscriptionStatus>>>;
 
 /**
- * Statuses in which a subscription occupies the member's single live slot per gym.
+ * Statuses in which a subscription occupies the member's live slot for its PLAN.
  * Mirrors the partial unique index predicate in the migrations: a member can hold
- * at most one subscription in any of these states at a time. FROZEN is live — a
- * paused membership still holds the slot — and TRIAL is live too: a member on a free
- * trial must let it convert (or cancel) before enrolling again.
+ * several memberships at once, but at most one subscription to the same plan in any
+ * of these states. FROZEN is live — a paused membership still holds the slot — and
+ * TRIAL is live too: a member on a free trial of a plan must let it convert (or
+ * cancel) before buying that plan again.
  */
 export const LIVE_SUBSCRIPTION_STATUSES = [
   SubscriptionStatus.TRIAL,

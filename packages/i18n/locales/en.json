@@ -1310,7 +1310,8 @@
           "unconfigured": "Email delivery isn’t configured. Receipt not sent."
         },
         "promoLabel": "Promo code",
-        "promoPlaceholder": "Optional"
+        "promoPlaceholder": "Optional",
+        "alreadySubscribed": "This member already has this plan. It can be sold again once it ends."
       },
       "salesLog": "Sales log",
       "sellingAt": "Selling at"
@@ -5960,7 +5961,7 @@
       "pay": "Pay",
       "notice": "Online payment isn't available yet. Reserve your membership now and complete payment at the gym's front desk. No card is charged online.",
       "error": "We couldn't place your order. Please try again.",
-      "alreadySubscribed": "You already have an active membership.",
+      "alreadySubscribed": "You already have this plan. You can buy it again once it ends.",
       "terms": "I agree to the terms of service and the membership policy.",
       "termsRequired": "Tick the box above to continue.",
       "summary": {
@@ -6397,7 +6398,7 @@
     "membership": {
       "title": "Membership",
       "eyebrow": "Account",
-      "changePlan": "Change plan",
+      "changePlan": "Add a plan",
       "managePlan": "Manage plan",
       "choosePlan": "Choose a plan",
       "status": {
@@ -6487,24 +6488,24 @@
       },
       "plan": {
         "subtitle": "Pick the plan you want. You pay for it at the front desk.",
-        "current": "Current plan",
-        "keep": "This is your plan",
+        "current": "You have this",
+        "keep": "You have this",
         "loading": "Loading plans…",
         "none": "No plans on sale",
         "noneHint": "This gym has not published any memberships yet.",
         "location": "Train at",
-        "confirm": "Switch to {plan}",
+        "confirm": "Buy {plan}",
         "start": "Start {plan}",
         "working": "Working…",
         "close": "Done",
         "cancel": "Cancel",
-        "changedTitle": "Plan changed",
+        "changedTitle": "Plan added",
         "startedTitle": "Plan started",
         "changedBody": "Pay at the front desk on your next visit and the new plan takes effect.",
-        "error": "We could not change the plan. Please try again.",
+        "error": "We could not buy the plan. Please try again.",
         "perMonth": "/ mo",
         "perYear": "/ yr",
-        "errAlreadySubscribed": "You already have a live membership. Cancel it first, or ask at the front desk to switch.",
+        "errAlreadySubscribed": "You already have this plan. You can buy it again once it ends.",
         "errUnavailable": "That plan is no longer on sale."
       },
       "termsLink": "Terms and conditions"
@@ -7325,7 +7326,7 @@
         "title": "No packages yet",
         "subtitle": "This gym hasn’t set up any personal-session packages yet. Check back soon."
       },
-      "errAlreadySubscribed": "You already have an active membership.",
+      "errAlreadySubscribed": "You already have this plan. You can buy it again once it ends.",
       "errGeneric": "The purchase did not go through. Please try again.",
       "errNoMembership": "Only members of this gym can buy a plan.",
       "errUnavailable": "This plan is no longer on sale.",

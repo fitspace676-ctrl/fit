@@ -162,10 +162,17 @@ describe('startSubscription', () => {
     const create = vi.fn((_args: { data: Record<string, unknown> }) =>
       opts.createError ? Promise.reject(opts.createError) : Promise.resolve({ id: 'sub-new' }),
     );
-    const findFirst = vi.fn(() => Promise.resolve(opts.live ? { id: 'sub-old' } : null));
+    const findFirst = vi.fn((_args: { where: Record<string, unknown> }) =>
+      Promise.resolve(opts.live ? { id: 'sub-old' } : null),
+    );
+    const updateMany = vi.fn((_args: { where: Record<string, unknown>; data: unknown }) =>
+      Promise.resolve({ count: 0 }),
+    );
     return {
       create,
-      tx: { subscription: { findFirst, create } } as unknown as SubscriptionStartClient,
+      findFirst,
+      updateMany,
+      tx: { subscription: { findFirst, create, updateMany } } as unknown as SubscriptionStartClient,
     };
   }
 
@@ -230,6 +237,53 @@ describe('startSubscription', () => {
     });
     // It is still paid for: the first (and only) invoice is minted.
     expect(issue).toHaveBeenCalledTimes(1);
+  });
+
+  it('looks for a running subscription to the SAME plan only — other plans may run alongside', async () => {
+    const { tx, findFirst } = client();
+    await startSubscription(tx, invoices().service, input);
+
+    expect(findFirst.mock.calls[0]![0].where).toEqual({
+      gymId: 'gym-1',
+      memberId: 'member-1',
+      planId: 'plan-1',
+      OR: [
+        { status: SubscriptionStatus.FROZEN },
+        {
+          status: {
+            in: [SubscriptionStatus.TRIAL, SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE],
+          },
+          currentPeriodEnd: { gte: input.now },
+        },
+      ],
+    });
+  });
+
+  it('closes the same plan bought before and over by date, so it can be bought again', async () => {
+    const { tx, updateMany } = client();
+    await startSubscription(tx, invoices().service, input);
+
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        gymId: 'gym-1',
+        memberId: 'member-1',
+        planId: 'plan-1',
+        status: {
+          in: [SubscriptionStatus.TRIAL, SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE],
+        },
+        currentPeriodEnd: { lt: input.now },
+      },
+      data: { status: SubscriptionStatus.EXPIRED },
+    });
+  });
+
+  it('checks no slot for a plan-less start (its plan was deleted)', async () => {
+    const { tx, findFirst, updateMany, create } = client({ live: true });
+    await startSubscription(tx, invoices().service, { ...input, planId: null });
+
+    expect(findFirst).not.toHaveBeenCalled();
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a member who already holds a live subscription, and maps the race backstop', async () => {

@@ -45,6 +45,7 @@ function memberDetail(overrides: Partial<MemberDetail> = {}): MemberDetail {
     currency: 'GEL',
     totalVisits: 0,
     currentPlan: null,
+    currentPlans: [],
     recentActivity: [],
     attendance8w: [],
     subscriptions: [],

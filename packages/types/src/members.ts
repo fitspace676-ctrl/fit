@@ -541,6 +541,12 @@ export interface MemberDetail extends MemberRow {
   totalVisits: number;
   /** The member's live plan for the "Current plan" panel, or `null`. */
   currentPlan: MemberCurrentPlan | null;
+  /**
+   * Every membership the member holds that is still running (frozen, or live within
+   * its period), latest-ending first — a member may hold several plans at once.
+   * Empty when none is running; `currentPlan` then still names the last one.
+   */
+  currentPlans: MemberCurrentPlan[];
   /** Merged recent activity timeline, newest first. */
   recentActivity: MemberActivity[];
   /** Per-week check-in counts for the last 8 weeks, oldest → newest. */

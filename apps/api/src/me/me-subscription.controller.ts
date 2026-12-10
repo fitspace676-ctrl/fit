@@ -51,8 +51,8 @@ export class MeSubscriptionController {
   // this order with are gated on, so a member who can pay can also finish paying.
   @RequirePermissions(Permission.ProfileManage)
   async pay(@Body() body: unknown): Promise<PaySubscriptionResponse> {
-    const { returnTo } = parse(paySubscriptionSchema, body ?? {});
-    return this.subscriptions.payNextPeriod(returnTo ?? 'web');
+    const { returnTo, subscriptionId } = parse(paySubscriptionSchema, body ?? {});
+    return this.subscriptions.payNextPeriod(returnTo ?? 'web', subscriptionId);
   }
 }
 

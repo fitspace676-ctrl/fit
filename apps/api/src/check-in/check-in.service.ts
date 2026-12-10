@@ -326,10 +326,12 @@ export class CheckInService {
   }
 
   /**
-   * Derive a member's eligibility from their membership standing + most recent
-   * subscription. A suspended membership is always `EXPIRED`; otherwise the newest
-   * subscription decides — `ACTIVE`/`PAST_DUE` within its current period is
-   * `ACTIVE`, `FROZEN` is `FROZEN`, and a canceled/expired/absent one is `EXPIRED`.
+   * Derive a member's eligibility from their membership standing + subscriptions.
+   * A suspended membership is always `EXPIRED`. A member may hold several plans at
+   * once, so the best standing wins: any `TRIAL`/`ACTIVE`/`PAST_DUE` subscription
+   * within its current period makes them `ACTIVE` (that plan is named, the
+   * latest-ending if several); failing that, a `FROZEN` one makes them `FROZEN`;
+   * otherwise — canceled, expired, lapsed or absent — they are `EXPIRED`.
    */
   private async buildEligibility(member: MemberIdentity): Promise<MemberEligibility> {
     const base = {
@@ -342,20 +344,29 @@ export class CheckInService {
       return { ...base, status: 'EXPIRED', planName: null };
     }
 
-    const subscription = await this.prisma.client.subscription.findFirst({
+    const subscriptions = await this.prisma.client.subscription.findMany({
       where: { gymId: this.tenant.gymId, memberId: member.id },
       orderBy: { currentPeriodEnd: 'desc' },
       select: { status: true, currentPeriodEnd: true, plan: { select: { name: true } } },
     });
 
-    if (!subscription) {
+    const standings = subscriptions.map((subscription) => ({
+      subscription,
+      status: eligibilityFromSubscription(subscription.status, subscription.currentPeriodEnd),
+    }));
+    const best =
+      standings.find((s) => s.status === 'ACTIVE') ??
+      standings.find((s) => s.status === 'FROZEN') ??
+      standings[0];
+
+    if (!best) {
       return { ...base, status: 'EXPIRED', planName: null };
     }
 
     return {
       ...base,
-      status: eligibilityFromSubscription(subscription.status, subscription.currentPeriodEnd),
-      planName: subscription.plan?.name ?? null,
+      status: best.status,
+      planName: best.subscription.plan?.name ?? null,
     };
   }
 

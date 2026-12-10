@@ -56,6 +56,8 @@ export const meSubscriptionSchema = z.object({
   id: z.string().min(1),
   status: meSubscriptionStatusSchema,
   /** Catalogue plan name, snapshotted; `null` for a bespoke / plan-less subscription. */
+  /** The plan behind this subscription; `null` once deleted, absent from an older API. */
+  planId: z.string().nullable().optional(),
   planName: z.string().nullable(),
   priceAmount: z.number().int().nonnegative(),
   currency: z.string(),
@@ -98,12 +100,17 @@ export const meInvoiceSchema = z.object({
 export type MeInvoice = z.infer<typeof meInvoiceSchema>;
 
 /**
- * `GET /me/subscription` response. `subscription` is `null` for a member who has
- * never subscribed; `invoices` is their billing history, most recent first (empty
- * until recurring billing records payments).
+ * `GET /me/subscription` response. A member may hold several plans at once:
+ * `subscriptions` lists every membership still running (frozen, or live within its
+ * period), the latest-ending first. `subscription` is the single one older clients
+ * show — the first of `subscriptions`, or the member's newest subscription when none
+ * is running, `null` for a member who has never subscribed. `invoices` is their
+ * billing history, most recent first.
  */
 export interface GetMeSubscriptionResponse {
   subscription: MeSubscription | null;
+  /** Every running membership; absent from an older API. */
+  subscriptions?: MeSubscription[];
   invoices: MeInvoice[];
 }
 
@@ -116,7 +123,10 @@ export interface GetMeSubscriptionResponse {
  * on the gym's hosted checkout. The amount is the subscription's own price
  * (server-side); only where to come back to is chosen by the client.
  */
-export const paySubscriptionSchema = onlinePurchaseOptionsSchema;
+export const paySubscriptionSchema = onlinePurchaseOptionsSchema.extend({
+  /** Which membership to pay, for a member holding several; the newest when absent. */
+  subscriptionId: z.string().min(1).optional(),
+});
 export type PaySubscriptionInput = z.infer<typeof paySubscriptionSchema>;
 
 /**

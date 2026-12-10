@@ -1,3 +1,4 @@
+import { liveSubscriptionWhere } from '../common/live-membership.util';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { contactEmail } from '../common/directory-identity';
 import { randomUUID } from 'node:crypto';
@@ -680,7 +681,15 @@ export class AdminScheduleService {
       where: { memberId, status: SubscriptionStatus.FROZEN },
       select: { id: true },
     });
-    if (frozen) {
+    // A member can hold several plans; a frozen one only blocks booking when no
+    // other membership of theirs is in force.
+    const inForce = frozen
+      ? await this.prisma.client.subscription.findFirst({
+          where: { memberId, ...liveSubscriptionWhere(new Date()) },
+          select: { id: true },
+        })
+      : null;
+    if (frozen && !inForce) {
       throw new ConflictException({
         message: 'This membership is frozen; resume it to book classes',
         code: 'SUBSCRIPTION_FROZEN',

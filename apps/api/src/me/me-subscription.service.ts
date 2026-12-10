@@ -20,6 +20,7 @@ import {
   SUBSCRIPTION_NOT_PAYABLE_CODE,
   type GetMeSubscriptionResponse,
   type MeInvoice,
+  type MeSubscription,
   type MeSubscriptionPayment,
   type PaySubscriptionResponse,
   type PaymentReturnTarget,
@@ -35,6 +36,7 @@ import {
   MANUAL_PAY_PROVIDER,
   SUBSCRIPTION_PAY_WINDOW_DAYS,
   manualPaymentWindow,
+  runningSubscriptionWhere,
 } from '../subscriptions/subscription-periods';
 
 /** How many of the member's most recent invoices the billing-history read returns. */
@@ -51,6 +53,10 @@ const ME_INVOICE_SELECT = {
 } satisfies Prisma.InvoiceSelect;
 
 type MeInvoiceRecord = Prisma.InvoiceGetPayload<{ select: typeof ME_INVOICE_SELECT }>;
+
+type MeSubscriptionRecord = Prisma.SubscriptionGetPayload<{
+  include: { plan: { select: { name: true; freezeDaysPerPeriod: true } } };
+}>;
 
 /**
  * Member-facing read of the caller's own membership (`GET /me/subscription`).
@@ -97,15 +103,37 @@ export class MeSubscriptionService {
     // lapsed/cancelled member still sees what they were charged.
     const invoices = await this.listInvoices(member.id);
 
-    const subscription = await this.prisma.client.subscription.findFirst({
-      where: { memberId: member.id },
-      orderBy: { createdAt: 'desc' },
+    const now = new Date();
+    const running = await this.prisma.client.subscription.findMany({
+      where: { memberId, ...runningSubscriptionWhere(now) },
+      orderBy: { currentPeriodEnd: 'desc' },
       include: { plan: { select: { name: true, freezeDaysPerPeriod: true } } },
     });
-    if (!subscription) {
-      return { subscription: null, invoices };
+    const newest =
+      running[0] ??
+      (await this.prisma.client.subscription.findFirst({
+        where: { memberId },
+        orderBy: { createdAt: 'desc' },
+        include: { plan: { select: { name: true, freezeDaysPerPeriod: true } } },
+      }));
+    if (!newest) {
+      return { subscription: null, subscriptions: [], invoices };
     }
 
+    const toMe = (sub: MeSubscriptionRecord) =>
+      this.toMeSubscription(memberId, member.joinedAt, sub);
+    return {
+      subscription: await toMe(newest),
+      subscriptions: await Promise.all(running.map(toMe)),
+      invoices,
+    };
+  }
+
+  private async toMeSubscription(
+    memberId: string,
+    joinedAt: Date,
+    subscription: MeSubscriptionRecord,
+  ): Promise<MeSubscription> {
     // The plan's freeze allowance and this period's committed usage, so the
     // Membership screen can show "N days remaining" and pre-empt the server's
     // 422 EXCEEDS_FREEZE_ALLOWANCE. A plan-less subscription falls back to the
@@ -116,49 +144,40 @@ export class MeSubscriptionService {
     const freezeDaysRemaining = Math.max(0, freezeDaysPerPeriod - freezeDaysUsed);
 
     return {
-      subscription: {
-        id: subscription.id,
-        status: subscription.status,
-        planName: subscription.plan?.name ?? null,
-        priceAmount: subscription.priceAmount,
-        currency: subscription.currency,
-        interval: subscription.interval,
-        intervalCount: subscription.intervalCount,
-        currentPeriodStart: subscription.currentPeriodStart.toISOString(),
-        currentPeriodEnd: subscription.currentPeriodEnd.toISOString(),
-        cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
-        frozenAt: subscription.frozenAt ? subscription.frozenAt.toISOString() : null,
-        frozenUntil: subscription.frozenUntil ? subscription.frozenUntil.toISOString() : null,
-        freezeDaysPerPeriod,
-        freezeDaysUsed,
-        freezeDaysRemaining,
-        memberSince: member.joinedAt.toISOString(),
-        payment: await this.paymentState(memberId, subscription),
-      },
-      invoices,
+      id: subscription.id,
+      status: subscription.status,
+      planId: subscription.planId,
+      planName: subscription.plan?.name ?? null,
+      priceAmount: subscription.priceAmount,
+      currency: subscription.currency,
+      interval: subscription.interval,
+      intervalCount: subscription.intervalCount,
+      currentPeriodStart: subscription.currentPeriodStart.toISOString(),
+      currentPeriodEnd: subscription.currentPeriodEnd.toISOString(),
+      cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+      frozenAt: subscription.frozenAt ? subscription.frozenAt.toISOString() : null,
+      frozenUntil: subscription.frozenUntil ? subscription.frozenUntil.toISOString() : null,
+      freezeDaysPerPeriod,
+      freezeDaysUsed,
+      freezeDaysRemaining,
+      memberSince: joinedAt.toISOString(),
+      payment: await this.paymentState(memberId, subscription),
     };
   }
 
-  /**
-   * `POST /me/subscription/pay` — open (or hand back) a hosted checkout for the
-   * caller's NEXT period of a manually paid subscription. The amount is the
-   * subscription's own snapshotted price; the grant (advancing the period) happens
-   * only when the payment is captured, through the shared renewal write, guarded
-   * on the period end this order is opened for.
-   *
-   * Failure modes: `403` no member session / not a member; `404
-   * SUBSCRIPTION_NOT_FOUND` no live subscription; `409 SUBSCRIPTION_NOT_PAYABLE`
-   * not paid by hand, frozen or cancelling; `409 SUBSCRIPTION_NOT_DUE` the window
-   * ({@link SUBSCRIPTION_PAY_WINDOW_DAYS} days before period end) is not open yet
-   * and it is not past due; `409 ONLINE_PAYMENTS_UNAVAILABLE` the gym's Flitt is
-   * off; `503 PAYMENT_PROVIDER_UNAVAILABLE` Flitt could not open the checkout.
-   */
-  async payNextPeriod(returnTo: PaymentReturnTarget): Promise<PaySubscriptionResponse> {
+  async payNextPeriod(
+    returnTo: PaymentReturnTarget,
+    subscriptionId?: string,
+  ): Promise<PaySubscriptionResponse> {
     const memberId = await this.requireCallerMembership();
     const gymId = this.tenant.gymId;
 
     const sub = await this.prisma.client.subscription.findFirst({
-      where: { memberId, status: { in: [...LIVE_SUBSCRIPTION_STATUSES] } },
+      where: {
+        memberId,
+        status: { in: [...LIVE_SUBSCRIPTION_STATUSES] },
+        ...(subscriptionId ? { id: subscriptionId } : {}),
+      },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,

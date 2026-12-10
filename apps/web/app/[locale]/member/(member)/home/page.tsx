@@ -559,7 +559,7 @@ export default async function MemberHomePage({ params }: { params: Promise<{ loc
       safe(fetchMyCreditPacks(), []),
       // The dashboard's flagship card states the member's PLAN, so it has to read
       // the subscription — same `GET /me/subscription` the membership screen uses.
-      safe(fetchMembership(), { subscription: null, invoices: [] }),
+      safe(fetchMembership(), { subscription: null, subscriptions: [], invoices: [] }),
       gymId ? safe(fetchProducts({ gymId }), [] as ProductSummary[]) : Promise.resolve([]),
       gymId ? safe(fetchTrainers({ gymId }), []) : Promise.resolve([]),
       gymId

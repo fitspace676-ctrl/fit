@@ -14,10 +14,13 @@ export function RenewalPayment({
   timeZone,
   payment,
   overdue,
+  subscriptionId,
 }: {
   timeZone: string;
   payment?: MeSubscriptionPayment;
   overdue: boolean;
+  /** Which membership this pays, for a member holding several. */
+  subscriptionId?: string;
 }) {
   const t = useTranslations('member.payment');
   const locale = useLocale();
@@ -35,7 +38,7 @@ export function RenewalPayment({
     }
     setError(null);
     startTransition(async () => {
-      const result = await paySubscriptionAction();
+      const result = await paySubscriptionAction(subscriptionId);
       if (!result.ok) {
         setError(
           t(
