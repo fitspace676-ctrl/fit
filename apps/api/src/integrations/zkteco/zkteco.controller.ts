@@ -102,6 +102,12 @@ export class ZktecoController {
     return this.zkteco.inside(parse(zoneQuerySchema, query).zone);
   }
 
+  @Get('members/:gymMemberId/card')
+  @RequirePermissions(Permission.MemberRead)
+  getMemberCard(@Param('gymMemberId') gymMemberId: string) {
+    return this.zkteco.getMemberCard(parse(memberIdSchema, gymMemberId));
+  }
+
   @Put('members/:gymMemberId/card')
   @RequirePermissions(Permission.MemberWrite)
   setMemberCard(@Param('gymMemberId') gymMemberId: string, @Body() body: unknown) {
