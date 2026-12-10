@@ -172,8 +172,8 @@ export class DashboardService {
    * Do not re-add one without first removing a filter above.
    */
   async getOverview(query: DashboardOverviewQuery): Promise<DashboardOverviewResponse> {
-    // The header filter's period resolves to a concrete window (+ the immediately
-    // preceding equal-length window for deltas); the period-bounded KPI cards read
+    // The header filter's period resolves to a concrete window (+ the same slice
+    // of the previous period for deltas); the period-bounded KPI cards read
     // it, while the live surfaces (occupancy, schedule, check-ins) stay today-bound.
     // The gym's own calendar and currency, read from its settings. Every bound
     // below is a calendar question, and answering it in the SERVER's zone made
@@ -400,7 +400,7 @@ export class DashboardService {
 
   /**
    * The three headline KPIs over the selected period {@link win}, each with a real
-   * delta vs. the immediately preceding equal-length window:
+   * delta vs. the same slice of the previous period ({@link resolvePeriodWindow}):
    *   • todaysRevenue — SUM captured `Payment.amount` in the window.
    *   • checkInsToday — COUNT check-ins in the window.
    *   • newMembers7d  — COUNT non-deleted `MEMBER`s joined in the window.
@@ -506,7 +506,7 @@ export class DashboardService {
    * tenant-scoped, issued concurrently:
    *   • activeMembers    — non-deleted ACTIVE accounts with a membership in force.
    *   • revenueThisMonth — SUM captured `Payment.amount` this calendar month, delta
-   *                        vs. last month.
+   *                        vs. the same dates of last month (1st → today's date).
    *   • overduePayments  — COUNT subscriptions in PAST_DUE (the dunning backlog).
    *   • classesToday     — COUNT class occurrences within the selected period {@link win}.
    *   • expiringSoon     — COUNT live subscriptions ending within 7 days.
@@ -532,9 +532,9 @@ export class DashboardService {
     const db = this.prisma.client;
     const now = new Date();
     const monthStart = startOfMonth(now, zone);
-    // One millisecond before this month began is inside the previous month, in
-    // whatever zone — safer than month-1 arithmetic across a year boundary.
-    const lastMonthStart = startOfMonth(new Date(monthStart.getTime() - 1), zone);
+    // "This month so far" is compared with the same dates of last month (1st → the
+    // same day), never with the whole of last month.
+    const lastMonth = previousMonthToDate(monthStart, now, zone);
     // 32 days past this month's start is always inside the next month.
     const nextMonthStart = startOfMonth(new Date(monthStart.getTime() + 32 * DAY_MS), zone);
     const in7Days = new Date(now.getTime() + 7 * DAY_MS);
@@ -561,7 +561,7 @@ export class DashboardService {
       db.payment.aggregate({
         where: {
           status: PaymentStatus.CAPTURED,
-          createdAt: { gte: lastMonthStart, lt: monthStart },
+          createdAt: { gte: lastMonth.prevStart, lt: lastMonth.prevEnd },
           ...atBranch,
         },
         _sum: { amount: true },
@@ -940,8 +940,8 @@ function startOfMonth(d: Date, zone: string): Date {
 
 /**
  * A resolved period filter: the concrete `[start, end)` window the KPI cards
- * aggregate over, the immediately preceding equal-length `[prevStart, prevEnd)`
- * window their deltas compare against, and the inclusive `YYYY-MM-DD` calendar
+ * aggregate over, the `[prevStart, prevEnd)` window their deltas compare against
+ * (the same slice of the previous period — see {@link resolvePeriodWindow}), and the inclusive `YYYY-MM-DD` calendar
  * bounds (`fromISO`/`toISO`) echoed to the client for labels + the date picker.
  * All bounds are in the server's local zone, matching {@link startOfToday}.
  */
@@ -951,9 +951,9 @@ export interface PeriodWindow {
   start: Date;
   /** Exclusive upper bound. */
   end: Date;
-  /** Previous equal-length window, inclusive lower bound. */
+  /** Comparison window, inclusive lower bound. */
   prevStart: Date;
-  /** Previous equal-length window, exclusive upper bound (equals {@link start}). */
+  /** Comparison window, exclusive upper bound. */
   prevEnd: Date;
   /** First included day, `YYYY-MM-DD` (local). */
   fromISO: string;
@@ -1042,13 +1042,34 @@ export function resolvePeriodWindow(
     }
   }
 
-  const durationMs = end.getTime() - start.getTime();
+  // The comparison window is the SAME slice of the previous calendar period, so a
+  // period still in progress is never set against a finished one: today against
+  // yesterday, Monday→today against last Monday→the same weekday, the 1st→today
+  // against the previous month's 1st→the same date. A custom range is already
+  // complete, so it compares with the equal-length range just before it.
+  let prevStart: Date;
+  let prevEnd: Date;
+  switch (period) {
+    case 'week': {
+      prevStart = addDays(start, -7, zone);
+      prevEnd = addDays(startOfLocalDay(now, zone), 1 - 7, zone);
+      break;
+    }
+    case 'month':
+      ({ prevStart, prevEnd } = previousMonthToDate(start, now, zone));
+      break;
+    default: {
+      const durationMs = end.getTime() - start.getTime();
+      prevStart = new Date(start.getTime() - durationMs);
+      prevEnd = start;
+    }
+  }
   return {
     period,
     start,
     end,
-    prevStart: new Date(start.getTime() - durationMs),
-    prevEnd: start,
+    prevStart,
+    prevEnd,
     fromISO: localIsoDate(start, zone),
     toISO: localIsoDate(addDays(end, -1, zone), zone),
   };
@@ -1059,6 +1080,23 @@ export function resolvePeriodWindow(
  * no prior baseline (`previous === 0`) so the UI hides the chip rather than
  * showing a misleading `∞` / `0%`.
  */
+/**
+ * The previous calendar month's 1st up to the same date as `now` (the whole day),
+ * for comparing "this month so far" fairly. `monthStart` is this month's 1st. A
+ * date the previous month does not have (the 31st after a 30-day month, the 29th+
+ * after February) stops at the previous month's end.
+ */
+export function previousMonthToDate(
+  monthStart: Date,
+  now: Date,
+  zone: string,
+): { prevStart: Date; prevEnd: Date } {
+  // One millisecond before this month began is inside the previous month.
+  const prevStart = startOfMonth(new Date(monthStart.getTime() - 1), zone);
+  const sameDateEnd = addDays(prevStart, zonedParts(now, zone).day, zone);
+  return { prevStart, prevEnd: sameDateEnd < monthStart ? sameDateEnd : monthStart };
+}
+
 function pctDelta(current: number, previous: number): number | null {
   if (previous === 0) {
     return null;

@@ -187,6 +187,27 @@ describe('DashboardService', () => {
       });
     });
 
+    it('compares this month so far with the same dates of last month, not all of it', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-10T12:00:00.000Z'));
+      try {
+        const { service, paymentAggregate } = setupSecondary();
+        await (
+          service as unknown as {
+            secondaryKpis(win: PeriodWindow, zone: string): Promise<DashboardSecondaryKpis>;
+          }
+        ).secondaryKpis(resolvePeriodWindow({ period: 'today' }, new Date()), 'UTC');
+        // 1–10 December against 1–10 November (the whole of the 10th).
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+        expect(paymentAggregate.mock.calls[1]?.[0].where.createdAt).toEqual({
+          gte: new Date('2026-11-01T00:00:00.000Z'),
+          lt: new Date('2026-11-11T00:00:00.000Z'),
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('sums this-month revenue from CAPTURED payments only', async () => {
       const { service, paymentAggregate } = setupSecondary();
       await (
@@ -315,6 +336,62 @@ describe('resolvePeriodWindow', () => {
  * wrong everywhere: it made today's revenue depend on which region the container
  * runs in, and would have changed the numbers silently if the deployment moved.
  */
+/*
+ * A period still in progress is compared with the SAME slice of the previous
+ * period, never with a finished one — otherwise every Wednesday and every
+ * mid-month showed a large, false drop.
+ */
+describe('resolvePeriodWindow — the comparison window', () => {
+  const ZONE = 'Asia/Tbilisi';
+  const at = (local: string) => new Date(`${local}+04:00`);
+  const prev = (period: 'today' | 'week' | 'month', now: string) => {
+    const win = resolvePeriodWindow({ period }, at(now), ZONE);
+    return { from: win.prevStart, to: win.prevEnd };
+  };
+
+  it('today → all of yesterday', () => {
+    expect(prev('today', '2026-12-10T16:00:00')).toEqual({
+      from: at('2026-12-09T00:00:00'),
+      to: at('2026-12-10T00:00:00'),
+    });
+  });
+
+  it('week on a Wednesday → last Monday to last Wednesday', () => {
+    expect(prev('week', '2026-12-16T12:00:00')).toEqual({
+      from: at('2026-12-07T00:00:00'),
+      to: at('2026-12-10T00:00:00'),
+    });
+  });
+
+  it('week on a Sunday → the whole of last week', () => {
+    expect(prev('week', '2026-12-20T20:00:00')).toEqual({
+      from: at('2026-12-07T00:00:00'),
+      to: at('2026-12-14T00:00:00'),
+    });
+  });
+
+  it('month on the 15th → the previous month 1st to 15th', () => {
+    expect(prev('month', '2026-12-15T12:00:00')).toEqual({
+      from: at('2026-11-01T00:00:00'),
+      to: at('2026-11-16T00:00:00'),
+    });
+  });
+
+  it('month across a year boundary → December of the year before', () => {
+    expect(prev('month', '2027-01-10T12:00:00')).toEqual({
+      from: at('2026-12-01T00:00:00'),
+      to: at('2026-12-11T00:00:00'),
+    });
+  });
+
+  it('month on a date the previous month lacks → stops at its end', () => {
+    expect(prev('month', '2026-03-31T12:00:00')).toEqual({
+      from: at('2026-02-01T00:00:00'),
+      to: at('2026-03-01T00:00:00'),
+    });
+  });
+});
+
 describe('resolvePeriodWindow — the gym clock', () => {
   const NOON_UTC = new Date('2026-08-07T12:00:00.000Z');
 
