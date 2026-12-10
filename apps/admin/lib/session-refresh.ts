@@ -5,10 +5,10 @@
 // 30-day refresh token — the "logged out after a few minutes" symptom. This lets
 // the admin middleware silently mint a new session from the refresh cookie.
 //
-// The API rotates the refresh token on every use and revokes the whole family on
-// reuse detection, so the middleware refreshes AT MOST ONCE per user action:
-// `isNavigationRequest` gates it to real navigations, never link prefetches or
-// the parallel sub-requests that would race rotation into a family revocation.
+// The API rotates the refresh token on every use and accepts a just-rotated one
+// again for 20 seconds while its family is alive, so overlapping renewals are
+// safe; reuse after that window revokes the family. `shouldRenewInMiddleware`
+// decides which requests may spend it (see `sessionKeepAliveEnabled`).
 
 import type { NextRequest } from 'next/server';
 import { ACCESS_TOKEN_COOKIE } from '@/lib/auth-session';
@@ -62,10 +62,90 @@ export interface SessionCookie {
  * direct, unproxied deployment): they cost nothing and still express the intent.
  */
 export function isNavigationRequest(req: NextRequest): boolean {
-  if (req.headers.get('next-router-prefetch')) return false;
-  const purpose = req.headers.get('purpose') ?? req.headers.get('x-purpose');
-  if (purpose === 'prefetch') return false;
+  if (isPrefetchRequest(req)) return false;
   return req.headers.get('sec-fetch-dest') === 'document';
+}
+
+/** A link prefetch, when its headers survive to us (they do not behind the proxy). */
+export function isPrefetchRequest(req: NextRequest): boolean {
+  if (req.headers.get('next-router-prefetch')) return true;
+  const purpose = req.headers.get('purpose') ?? req.headers.get('x-purpose');
+  return purpose === 'prefetch';
+}
+
+/**
+ * The session keep-alive: the browser renews the access token before it runs
+ * out, the middleware renews an expired one on ANY console request (not only a
+ * full page load), and the sign-in page restores a session the refresh cookie
+ * can still renew. On unless `ADMIN_SESSION_KEEPALIVE` is `false`/`0`/`off` -
+ * the switch that puts back the old, navigation-only renewal without a revert.
+ *
+ * Why it exists: with renewal on full page loads only, an operator working in
+ * one tab clicked a sidebar link (an RSC request, not a document load) after the
+ * 15-minute access token lapsed and was sent to the sign-in page with a
+ * perfectly good 30-day refresh token in the jar. Production showed a front desk
+ * signing in again every 15-30 minutes.
+ */
+export function sessionKeepAliveEnabled(): boolean {
+  const raw = process.env.ADMIN_SESSION_KEEPALIVE?.trim().toLowerCase();
+  return !(raw === 'false' || raw === '0' || raw === 'off');
+}
+
+/**
+ * Whether the middleware should spend the refresh token on this request.
+ *
+ * With the keep-alive on: every request but a recognisable prefetch. Concurrent
+ * renewals are safe - the API accepts a rotated token again for 20 seconds as
+ * long as its family is alive - and the browser's own timer renews ahead of
+ * expiry, so the middleware meets an expired token only after a sleep or a
+ * failed timer. Off: genuine page loads only, as before.
+ */
+export function shouldRenewInMiddleware(req: NextRequest): boolean {
+  if (!sessionKeepAliveEnabled()) return isNavigationRequest(req);
+  return !isPrefetchRequest(req);
+}
+
+/**
+ * `from` as a same-app return path under `basePath`, or `null`. Anything else -
+ * another origin, a protocol-relative `//host`, a backslash trick, a path outside
+ * the console - is refused, so the sign-in page cannot be turned into an open
+ * redirect by a crafted link.
+ */
+export function safeReturnPath(from: string | null, basePath: string): string | null {
+  if (!from || !from.startsWith('/') || from.startsWith('//') || from.includes('\\')) return null;
+  let url: URL;
+  try {
+    url = new URL(from, 'https://console.invalid');
+  } catch {
+    return null;
+  }
+  if (url.origin !== 'https://console.invalid') return null;
+  const root = basePath || '/';
+  const inside =
+    basePath === '' || url.pathname === basePath || url.pathname.startsWith(`${basePath}/`);
+  if (!inside) return null;
+  const login = `${basePath}/login`;
+  if (url.pathname === login || url.pathname.startsWith(`${login}/`)) return root;
+  return `${url.pathname}${url.search}`;
+}
+
+/**
+ * The request's `cookie` header with the renewed pair written over the old
+ * values, so the page or server action this request goes on to run reads the
+ * NEW access token through `cookies()` rather than the expired one it arrived
+ * with (a server action would otherwise call the API with it and fail).
+ */
+export function cookieHeaderWith(original: string | null, pair: RefreshedTokens): string {
+  const replace = new Map<string, string>([
+    [ACCESS_TOKEN_COOKIE, pair.accessToken],
+    [REFRESH_TOKEN_COOKIE, pair.refreshToken],
+  ]);
+  const kept = (original ?? '')
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && !replace.has(part.split('=', 1)[0] ?? ''));
+  for (const [name, value] of replace) kept.push(`${name}=${value}`);
+  return kept.join('; ');
 }
 
 /**

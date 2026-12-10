@@ -10,9 +10,9 @@
 
 import { cookies, headers } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
-import { ACCESS_TOKEN_COOKIE } from '@/lib/auth-session';
+import { ACCESS_TOKEN_COOKIE, IMPERSONATION_TOKEN_COOKIE } from '@/lib/auth-session';
 import { getServerSession } from '@/lib/session';
-import { refreshTokens, sessionCookies } from '@/lib/session-refresh';
+import { refreshTokens, sessionCookies, sessionKeepAliveEnabled } from '@/lib/session-refresh';
 import { renewSession } from '@/lib/session-renewal';
 import { verifyAccessToken } from '@/lib/auth-session';
 import {
@@ -29,6 +29,13 @@ const REFRESH_MAX_AGE = 60 * 60 * 24 * 30;
 
 /** Access-cookie lifetime when the token carries no `exp` (seconds). */
 const DEFAULT_ACCESS_MAX_AGE = 60 * 60;
+
+/**
+ * A keep-alive request renews the access token once it has this many seconds
+ * left or fewer. The browser asks a minute before expiry, so this leaves room
+ * for a late timer without renewing a token that has most of its life ahead.
+ */
+const RENEW_AHEAD_SEC = 120;
 
 /**
  * Seconds until the access token's `exp`, or the fallback lifetime. The token is
@@ -78,7 +85,7 @@ function accessTokenMaxAge(token: string): number {
  * the access token has expired. See {@link renewSession} for why it renews here
  * rather than leaving that to a navigation.
  */
-export async function GET(): Promise<NextResponse> {
+export async function GET(req?: NextRequest): Promise<NextResponse> {
   const [current, cookieStore, requestHeaders] = await Promise.all([
     getServerSession(),
     cookies(),
@@ -91,20 +98,41 @@ export async function GET(): Promise<NextResponse> {
     requestHeaders.get('x-forwarded-host'),
     requestHeaders.get('host'),
   );
+  const keepAlive = sessionKeepAliveEnabled();
+  const currentAccess = cookieStore.get(ACCESS_TOKEN_COOKIE)?.value;
+  // `?renew=1` is the browser's keep-alive timer asking shortly before expiry.
+  // Never for an impersonation: that session is meant to run out, and renewing the
+  // tenant session underneath it would not extend it anyway.
+  const impersonated = Boolean(cookieStore.get(IMPERSONATION_TOKEN_COOKIE)?.value);
+  const renewAhead =
+    keepAlive && !impersonated && current && currentAccess && req?.nextUrl.searchParams.get('renew')
+      ? { expiresInSec: accessTokenMaxAge(currentAccess), withinSec: RENEW_AHEAD_SEC }
+      : undefined;
   const { user, recoverable, refreshed } = await renewSession({
     current,
     refreshToken: cookieStore.get(REFRESH_TOKEN_COOKIE)?.value ?? null,
     refresh: (token) => refreshTokens(token, tenantHost),
     verify: (token) => (secret ? verifyAccessToken(token, secret) : Promise.resolve(null)),
+    renewAhead,
   });
 
-  // The client hook's own expiry check: when the access token it is riding on
-  // (the renewed one, if this call renewed) stops being valid, in Unix ms.
-  const activeAccess = refreshed?.accessToken ?? cookieStore.get(ACCESS_TOKEN_COOKIE)?.value;
+  // The client hook's own expiry check: how long the access token it is riding on
+  // (the renewed one, if this call renewed) stays valid. `accessExpiresIn` is in
+  // seconds and RELATIVE, so a browser whose clock is off still schedules its
+  // renewal correctly; `accessExpiresAt` (Unix ms, server clock) is kept for
+  // older tabs still running the previous script.
+  const activeAccess = refreshed?.accessToken ?? currentAccess;
+  const accessExpiresIn = user && activeAccess ? accessTokenMaxAge(activeAccess) : undefined;
   const accessExpiresAt =
-    user && activeAccess ? Date.now() + accessTokenMaxAge(activeAccess) * 1000 : undefined;
+    accessExpiresIn !== undefined ? Date.now() + accessExpiresIn * 1000 : undefined;
 
-  const res = NextResponse.json({ user, recoverable, accessExpiresAt });
+  const res = NextResponse.json({
+    user,
+    recoverable,
+    accessExpiresAt,
+    accessExpiresIn,
+    keepAlive: keepAlive && !impersonated,
+  });
   if (refreshed) {
     for (const cookie of sessionCookies(refreshed)) {
       res.cookies.set(cookie.name, cookie.value, cookie.options);

@@ -34,6 +34,7 @@ export async function renewSession({
   refreshToken,
   refresh,
   verify,
+  renewAhead,
 }: {
   /** The session the access cookie already verifies to, if any. */
   current: Session | null;
@@ -41,11 +42,24 @@ export async function renewSession({
   refreshToken: string | null;
   refresh: (token: string) => Promise<RefreshedTokens | null>;
   verify: (accessToken: string) => Promise<Session | null>;
+  /**
+   * Renew a still-valid access token ahead of its expiry: set by the browser's
+   * keep-alive timer, which asks shortly before the token runs out so the
+   * operator never holds an expired one. Renewal happens only when the token
+   * has at most `withinSec` seconds left - a second tab asking right after the
+   * first renewed sees a fresh token and spends nothing.
+   */
+  renewAhead?: { expiresInSec: number; withinSec: number };
 }): Promise<SessionRenewal> {
-  if (current) return { user: current, recoverable: false, refreshed: null };
-  if (!refreshToken) return { user: null, recoverable: false, refreshed: null };
+  const dueAhead =
+    current !== null && renewAhead && renewAhead.expiresInSec <= renewAhead.withinSec;
+  if (current && !dueAhead) return { user: current, recoverable: false, refreshed: null };
+  if (!refreshToken) return { user: current, recoverable: false, refreshed: null };
   const pair = await refresh(refreshToken);
   const user = pair ? await verify(pair.accessToken) : null;
   if (pair && user) return { user, recoverable: false, refreshed: pair };
+  // An early renewal that failed leaves the still-valid token in place; the next
+  // attempt (or the middleware, once it has expired) tries again.
+  if (current) return { user: current, recoverable: false, refreshed: null };
   return { user: null, recoverable: true, refreshed: null };
 }

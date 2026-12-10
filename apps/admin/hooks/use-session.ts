@@ -108,6 +108,57 @@ let accessExpiresAt: number | null = null;
 /** Pending retry after a transient failure, cancelled when a fetch succeeds. */
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
+/**
+ * The keep-alive: renew the access token this long before it expires, so an
+ * operator working in one tab never holds an expired token. Before it existed
+ * the token was renewed only on a full page load or a return to the tab, and a
+ * sidebar click 15 minutes into a shift sent the operator to the sign-in page.
+ */
+export const RENEW_LEAD_MS = 60_000;
+/** Shortest wait before a renewal attempt, so a failing one cannot spin. */
+export const MIN_RENEW_DELAY_MS = 15_000;
+/** Wait before trying again after a renewal that could not get an answer. */
+export const RENEW_RETRY_MS = 30_000;
+
+/** The scheduled keep-alive renewal, if any. */
+let keepAliveTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** One name for every console tab, so only one of them renews at a time. */
+const RENEW_LOCK = 'fit-admin-session-renew';
+
+/**
+ * When to renew next, in ms from now: a minute before the access token runs out,
+ * never sooner than {@link MIN_RENEW_DELAY_MS}. `null` when nothing should be
+ * scheduled (keep-alive off, or no token to keep alive).
+ */
+export function keepAliveDelay(expiresInSec: number | undefined, enabled: boolean): number | null {
+  if (!enabled || expiresInSec === undefined) return null;
+  return Math.max(MIN_RENEW_DELAY_MS, expiresInSec * 1000 - RENEW_LEAD_MS);
+}
+
+function scheduleKeepAlive(delayMs: number | null): void {
+  if (keepAliveTimer) {
+    clearTimeout(keepAliveTimer);
+    keepAliveTimer = undefined;
+  }
+  if (delayMs === null) return;
+  keepAliveTimer = setTimeout(() => {
+    keepAliveTimer = undefined;
+    void resolveSession(true);
+  }, delayMs);
+}
+
+/**
+ * Run `work` holding the console-wide renewal lock when the browser has one.
+ * Tabs that wake together then renew one after another: the second one's request
+ * already carries the cookie the first one wrote, finds a fresh token and spends
+ * nothing.
+ */
+function withRenewLock<T>(work: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  return locks?.request ? (locks.request(RENEW_LOCK, work) as Promise<T>) : work();
+}
+
 function publish(next: UseSessionResult): void {
   sessionState = next;
   for (const listener of listeners) listener();
@@ -117,27 +168,44 @@ function publish(next: UseSessionResult): void {
  * Resolve the session once, sharing the request with any caller that arrives
  * while it is still open.
  */
-function resolveSession(): Promise<void> {
+function resolveSession(renew = false): Promise<void> {
   if (inFlight) {
     return inFlight;
   }
 
   inFlight = (async () => {
     try {
-      const res = await fetch(SESSION_URL, { credentials: 'same-origin', cache: 'no-store' });
+      const url = renew ? `${SESSION_URL}?renew=1` : SESSION_URL;
+      const res = await withRenewLock(() =>
+        fetch(url, { credentials: 'same-origin', cache: 'no-store' }),
+      );
       if (!res.ok) throw new Error(`session request failed (${res.status})`);
       const data = (await res.json()) as {
         user: Session | null;
         recoverable?: boolean;
-        /** Verified access JWT expiry, in Unix milliseconds. */
+        /** Verified access JWT expiry, in Unix milliseconds (server clock). */
         accessExpiresAt?: number;
+        /** Seconds the access token has left - relative, so immune to clock skew. */
+        accessExpiresIn?: number;
+        /** Whether the server wants the browser to renew ahead of expiry. */
+        keepAlive?: boolean;
       };
       lastCheckSucceeded = data.user !== null && !data.recoverable;
-      accessExpiresAt = data.accessExpiresAt ?? null;
+      accessExpiresAt =
+        data.accessExpiresIn !== undefined
+          ? Date.now() + data.accessExpiresIn * 1000
+          : (data.accessExpiresAt ?? null);
       if (retryTimer) {
         clearTimeout(retryTimer);
         retryTimer = undefined;
       }
+      // Renew ahead of the token's expiry; an expired token the route could not
+      // renew this time (`recoverable`) is tried again shortly.
+      scheduleKeepAlive(
+        data.recoverable && data.keepAlive
+          ? RENEW_RETRY_MS
+          : keepAliveDelay(data.user ? data.accessExpiresIn : undefined, data.keepAlive === true),
+      );
       publish(
         nextSessionState(sessionState, {
           ok: true,
@@ -156,6 +224,10 @@ function resolveSession(): Promise<void> {
           retryTimer = undefined;
           void resolveSession();
         }, 2000);
+      } else if (next.user && keepAliveTimer === undefined) {
+        // A keep-alive that could not reach the server: try again before the
+        // token it is protecting runs out.
+        scheduleKeepAlive(RENEW_RETRY_MS);
       }
     } finally {
       inFlight = null;
@@ -215,11 +287,22 @@ export function useSession(initial?: Session | null): UseSessionResult {
   // so a refocus is one fetch and never a page reload. It used to be
   // `window.location.reload()` here, once per return to the tab after the
   // 15-minute access token had lapsed - the "sidebar keeps refreshing" report.
+  //
+  // A return to the tab - focus, or the page becoming visible again after a laptop
+  // slept - asks with `renew`, so a token close to expiry is renewed at once
+  // rather than on a timer that may have been frozen while the machine slept.
   useEffect(() => {
     void resolveSession();
-    const onFocus = (): void => void resolveSession();
+    const onFocus = (): void => void resolveSession(true);
+    const onVisible = (): void => {
+      if (!document.hidden) void resolveSession(true);
+    };
     window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   return state;
