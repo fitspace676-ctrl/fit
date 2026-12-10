@@ -47,6 +47,12 @@ describe('createMemberSchema', () => {
 });
 
 describe('updateMemberSchema', () => {
+  it('accepts and normalises an optional first email', () => {
+    expect(updateMemberSchema.parse({ name: 'Example Member', phone: null, email: ' FIRST@Example.com ' }).email)
+      .toBe('first@example.com');
+    expect(updateMemberSchema.safeParse({ name: 'Example Member', phone: null, email: 'invalid' }).success).toBe(false);
+  });
+
   it('clears an emptied profile field to null but leaves omitted fields undefined', () => {
     const parsed = updateMemberSchema.parse({ name: 'Ana', phone: '', address: '   ' });
     expect(parsed.phone).toBeNull();

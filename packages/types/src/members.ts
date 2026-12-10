@@ -667,10 +667,11 @@ export type CreateMemberInput = z.infer<typeof createMemberSchema>;
  * Body for `PATCH /members/:id` — edit a member's profile (T4.3). A full-profile
  * edit of the mutable contact fields: `name` is required and `phone` is sent on
  * every save, with an empty value clearing it (`null`) rather than being ignored.
- * The email is the immutable auth identity and status is changed through the
+ * An email may be added once to a placeholder identity; status is changed through the
  * dedicated deactivate/reactivate actions, not here.
  */
 export const updateMemberSchema = z.object({
+  email: z.string().trim().toLowerCase().email('A valid email is required').max(200).optional(),
   name: z.string().trim().min(1, 'Name is required').max(120),
   // Required (a save always states the phone) but nullable, so a cleared phone
   // survives the console→API round trip — see {@link editableText}.

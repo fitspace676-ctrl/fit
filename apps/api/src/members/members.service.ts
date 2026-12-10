@@ -12,7 +12,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { contactEmail } from '../common/directory-identity';
+import { contactEmail, isPlaceholderEmail } from '../common/directory-identity';
 import { randomUUID } from 'node:crypto';
 import {
   AutomationTriggerType,
@@ -62,6 +62,7 @@ import type {
 } from '@fit/types';
 import {
   gymSettingsStoredSchema,
+  updateMemberSchema,
   interpolateMergeFields,
   requiredIntakeFields,
   resolveMemberKind,
@@ -638,40 +639,88 @@ export class MembersService {
   }
 
   /**
-   * Edit a member's profile (`name` / `phone`, T4.3). The id must resolve to a
-   * `MEMBER`-role membership in the caller's gym (the scoped `where` makes a
-   * cross-tenant id a `404`). Name and phone live on this gym's credential;
-   * the email and status are deliberately not
-   * editable here (see {@link updateMemberSchema}). Returns the updated detail.
+   * Edit a live member in this gym. A placeholder identity can receive its first
+   * email; real sign-in addresses remain immutable through this route.
    */
   async updateMember(id: string, input: UpdateMemberInput): Promise<UpdateMemberResponse> {
-    const member = await this.requireMember(id);
-
-    if (input.name !== undefined || input.phone !== undefined) {
-      const gymId = this.tenant.gymId;
-      const data = { name: input.name, phone: input.phone };
-      await this.prisma.client.gymCredential.upsert({
-        where: { userId_gymId: { userId: member.userId, gymId } },
-        create: { userId: member.userId, gymId, passwordHash: null, ...data },
-        update: data,
+    const parsedEmail = updateMemberSchema.shape.email.safeParse(input.email);
+    if (!parsedEmail.success || (parsedEmail.data && isPlaceholderEmail(parsedEmail.data))) {
+      throw new BadRequestException({ message: 'A valid email is required', code: 'INVALID_EMAIL' });
+    }
+    const email = parsedEmail.data;
+    if (input.locationId) await this.resolveHomeBranch(input.locationId);
+    const gymId = this.tenant.gymId;
+    try {
+      await this.prisma.client.$transaction(async (tx) => {
+        const member = await tx.gymMember.findFirst({
+          where: { id, gymId, role: Role.MEMBER, deletedAt: null },
+          select: { id: true, userId: true, user: { select: { email: true } } },
+        });
+        if (!member) {
+          throw new NotFoundException({ message: 'Member not found', code: 'MEMBER_NOT_FOUND' });
+        }
+        if (email !== undefined) {
+          const immutable = () =>
+            new BadRequestException({
+              message: 'The member already has a sign-in email and it cannot be changed here',
+              code: 'EMAIL_IMMUTABLE',
+            });
+          if (!isPlaceholderEmail(member.user.email)) throw immutable();
+          const realm = memberRealm(gymId);
+          const clash = await tx.user.findUnique({
+            where: { email_realm: { email, realm } },
+            select: { id: true },
+          });
+          if (clash && clash.id !== member.userId) {
+            throw new ConflictException({ message: 'Email is already in use', code: 'EMAIL_IN_USE' });
+          }
+          // Compare-and-set prevents two concurrent edits from replacing the
+          // first real address. The unique constraint also guards concurrent claims.
+          const changed = await tx.user.updateMany({
+            where: { id: member.userId, realm, email: member.user.email },
+            data: { email, emailVerifiedAt: null },
+          });
+          if (changed.count !== 1) throw immutable();
+          await tx.auditLog.create({
+            data: {
+              gymId,
+              actorId: this.tenant.userId!,
+              action: 'member.email_added',
+              targetId: id,
+              metadata: { userId: member.userId },
+            },
+          });
+        }
+        if (input.name !== undefined || input.phone !== undefined || email !== undefined) {
+          const data = {
+            name: input.name,
+            phone: input.phone,
+            ...(email !== undefined ? { emailVerifiedAt: null } : {}),
+          };
+          await tx.gymCredential.upsert({
+            where: { userId_gymId: { userId: member.userId, gymId } },
+            create: { userId: member.userId, gymId, passwordHash: null, ...data },
+            update: data,
+          });
+        }
+        const profile = {
+          ...this.profileWriteData(input),
+          ...(input.locationId ? { locationId: input.locationId } : {}),
+        };
+        if (Object.keys(profile).length > 0) {
+          await tx.gymMember.update({ where: { id }, data: profile });
+        }
       });
+    } catch (error) {
+      if (
+        email !== undefined &&
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException({ message: 'Email is already in use', code: 'EMAIL_IN_USE' });
+      }
+      throw error;
     }
-
-    // A branch move rides with the profile write. `updateMemberSchema.locationId`
-    // is not nullable, so an omitted branch leaves the member where they are and
-    // there is no way to un-assign one through this route.
-    if (input.locationId) {
-      await this.resolveHomeBranch(input.locationId);
-    }
-
-    const profile = {
-      ...this.profileWriteData(input),
-      ...(input.locationId ? { locationId: input.locationId } : {}),
-    };
-    if (Object.keys(profile).length > 0) {
-      await this.prisma.client.gymMember.update({ where: { id }, data: profile });
-    }
-
     return this.getMember(id);
   }
 

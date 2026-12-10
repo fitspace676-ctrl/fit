@@ -1920,6 +1920,7 @@
         "surname": "Surname",
         "email": "Email",
         "emailReadonlyHint": "Email is the member’s sign-in identity and can’t be changed here.",
+        "emailAddHint": "This becomes the member’s sign-in email and cannot be changed here afterwards.",
         "phone": "Phone",
         "phoneOptional": "(optional)",
         "status": "Status",
@@ -2108,6 +2109,9 @@
       },
       "errors": {
         "loadMembers": "Could not load members ({status}): {message}",
+        "emailInUse": "This email is already in use.",
+        "emailImmutable": "The member’s sign-in email cannot be changed here.",
+        "emailInvalid": "Enter a valid email address.",
         "loadMember": "Could not load this member ({status}): {message}",
         "apiUnreachable": "Could not reach the FormaCore API. Check NEXT_PUBLIC_API_URL and that the API is running.",
         "notAuthorized": "Not authorized",

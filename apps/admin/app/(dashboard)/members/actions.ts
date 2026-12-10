@@ -66,7 +66,9 @@ export interface PlanOption {
 }
 
 /** Discriminated result returned to the client component — never throws across the boundary. */
-export type ActionResult<T = undefined> = { ok: true; data: T } | { ok: false; error: string };
+export type ActionResult<T = undefined> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; field?: 'email' };
 
 /** Translator for the `admin.members` namespace (from `getTranslations`). */
 type Translator = Awaited<ReturnType<typeof getTranslations>>;
@@ -198,6 +200,9 @@ export async function updateMemberAction(
   }
   const parsed = updateMemberSchema.safeParse(input);
   if (!parsed.success) {
+    if (parsed.error.issues.some((issue) => issue.path[0] === 'email')) {
+      return { ok: false, error: t('errors.emailInvalid'), field: 'email' };
+    }
     return { ok: false, error: parsed.error.issues[0]?.message ?? t('errors.invalidDetails') };
   }
   try {
@@ -206,6 +211,15 @@ export async function updateMemberAction(
     revalidatePath(`/members/${id}`);
     return { ok: true, data: { id } };
   } catch (error) {
+    if (
+      error instanceof ApiError &&
+      ['EMAIL_IN_USE', 'EMAIL_IMMUTABLE', 'INVALID_EMAIL'].includes(error.message)
+    ) {
+      const key = error.message === 'EMAIL_IN_USE'
+        ? 'emailInUse'
+        : error.message === 'EMAIL_IMMUTABLE' ? 'emailImmutable' : 'emailInvalid';
+      return { ok: false, error: t(`errors.${key}`), field: 'email' };
+    }
     return { ok: false, error: toMessage(error, t) };
   }
 }
