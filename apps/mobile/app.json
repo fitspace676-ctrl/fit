@@ -62,18 +62,6 @@
           "cameraPermission": false,
           "photosPermission": "Lets you choose a profile photo from your library."
         }
-      ],
-      [
-        "expo-location",
-        {
-          "locationWhenInUsePermission": "FormaCore uses your location when you tap Open door to check that you are near the gym.",
-          "locationAlwaysPermission": false,
-          "locationAlwaysAndWhenInUsePermission": false,
-          "motionUsagePermission": "This app does not read your motion activity. The location check that confirms you are near the gym includes this capability.",
-          "isIosBackgroundLocationEnabled": false,
-          "isAndroidBackgroundLocationEnabled": false,
-          "isAndroidForegroundServiceEnabled": false
-        }
       ]
     ],
     "experiments": {

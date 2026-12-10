@@ -4,7 +4,6 @@ import { useFocusEffect } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useGymId } from '../../hooks/useActiveGym';
 import { doorQueryKey, getMyDoor } from '../../lib/api/door';
-import { DoorSheet } from '../../components/door/door-sheet';
 import { Tabs } from 'expo-router/js-tabs';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { StackActions } from 'expo-router/react-navigation';
@@ -74,12 +73,15 @@ export function AppTabBar({ state, navigation }: BottomTabBarProps) {
   const features = useAppFeatures();
   const gymId = useGymId();
   const client = useQueryClient();
-  const [doorOpen, setDoorOpen] = useState(false);
+  const [, setDoorOpen] = useState(false);
   // A server from before this feature omits the flag altogether; only an
   // explicit `false` (the gym switched it off, or settings have not arrived)
   // hides the action.
-  const doorEnabled = (features as { doorOpening?: boolean }).doorOpening !== false;
-  const visibility = useQuery({
+  // This build ships without door opening (and so without the location
+  // library): the sheet, its hook and expo-location are removed until the store
+  // update that carries them. Restore by reverting this commit.
+  const doorEnabled = false as boolean;
+  useQuery({
     queryKey: doorQueryKey(gymId ?? ''),
     queryFn: ({ signal }) => getMyDoor(signal),
     enabled: Boolean(gymId) && doorEnabled,
@@ -91,7 +93,6 @@ export function AppTabBar({ state, navigation }: BottomTabBarProps) {
   // not available and keeps its control locked. Cached data remains present
   // during focus refetches (and offline failures); `undefined` is "not known yet".
   const doorVisible = Boolean(gymId && doorEnabled);
-  const doorAvailable = visibility.isError ? false : visibility.data?.visible;
   useFocusEffect(
     useCallback(() => {
       if (gymId && doorEnabled) {
@@ -190,15 +191,6 @@ export function AppTabBar({ state, navigation }: BottomTabBarProps) {
           navigation.navigate(target.name);
         }}
       />
-      {gymId ? (
-        <DoorSheet
-          key={gymId}
-          gymId={gymId}
-          available={doorAvailable}
-          open={doorOpen && doorVisible}
-          onClose={() => setDoorOpen(false)}
-        />
-      ) : null}
     </>
   );
 }

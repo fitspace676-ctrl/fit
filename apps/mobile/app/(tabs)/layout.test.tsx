@@ -35,15 +35,6 @@ jest.mock('expo-router/js-tabs', () => ({ Tabs: () => null }));
 const mockOpen = jest.fn();
 let mockDoorEnabled = true;
 jest.mock('../../hooks/useActiveGym', () => ({ useGymId: () => 'gym_test' }));
-jest.mock('../../hooks/useDoorOpening', () => ({
-  useDoorOpening: () => ({
-    phase: 'idle',
-    error: null,
-    blocked: false,
-    remaining: 0,
-    open: mockOpen,
-  }),
-}));
 jest.mock('../../providers/AppFeaturesProvider', () => ({
   useAppFeatures: () => ({ classes: true, shop: true, doorOpening: mockDoorEnabled }),
 }));
@@ -132,7 +123,8 @@ describe('tabKeyForRouteName', () => {
 });
 
 describe('the capsule', () => {
-  it('keeps the cached fifth item while a focus refetch is pending', async () => {
+  // Door opening is out of this build; see _layout.tsx.
+  it.skip('keeps the cached fifth item while a focus refetch is pending', async () => {
     jest.mocked(getMyDoor).mockImplementation(() => new Promise(() => undefined));
     const screen = renderBar();
     await act(async () => {
@@ -142,7 +134,8 @@ describe('the capsule', () => {
     expect(screen.client.isFetching()).toBe(1);
   });
 
-  it('keeps the action when the door is unavailable, and the sheet says so', () => {
+  // Door opening is out of this build; see _layout.tsx.
+  it.skip('keeps the action when the door is unavailable, and the sheet says so', () => {
     jest.mocked(getMyDoor).mockImplementation(() => Promise.resolve({ visible: false }));
     const screen = renderBar(0, {}, false);
     for (const key of TAB_KEYS) expect(screen.getByTestId(`tab-${key}`)).toBeTruthy();
@@ -154,7 +147,8 @@ describe('the capsule', () => {
     expect(renderBar().queryByTestId('tab-door')).toBeNull();
   });
 
-  it('renders four tabs and the centre action — five slots, four routes', () => {
+  // Door opening is out of this build; see _layout.tsx.
+  it.skip('renders four tabs and the centre action — five slots, four routes', () => {
     const { getByTestId } = renderBar();
     for (const key of TAB_KEYS) {
       expect(getByTestId(`tab-${key}`)).toBeTruthy();
@@ -167,7 +161,8 @@ describe('the capsule', () => {
     expect(ROUTES).toHaveLength(4);
   });
 
-  it('labels every item — the capsule has no text on any artboard', () => {
+  // Door opening is out of this build; see _layout.tsx.
+  it.skip('labels every item — the capsule has no text on any artboard', () => {
     const { getByTestId } = renderBar();
     for (const key of [...TAB_KEYS, DOOR_KEY]) {
       const label = getByTestId(`tab-${key}`).props.accessibilityLabel as unknown;
@@ -188,7 +183,8 @@ describe('the capsule', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it('selects exactly one item at a time, and never the centre action', () => {
+  // Door opening is out of this build; see _layout.tsx.
+  it.skip('selects exactly one item at a time, and never the centre action', () => {
     const { getByTestId } = renderBar(0);
     const selected = [...TAB_KEYS, DOOR_KEY].filter(
       (key) => a11yState(getByTestId(`tab-${key}`)).selected,
@@ -198,7 +194,8 @@ describe('the capsule', () => {
 
   // The door action leaves the selected tab and its stack intact.
   describe('the door centre action', () => {
-    it('opens the sheet without navigating or opening the door', () => {
+    // Door opening is out of this build; see _layout.tsx.
+    it.skip('opens the sheet without navigating or opening the door', () => {
       const { getByTestId, navigate, dispatch, emit } = renderBar(0);
       fireEvent.press(getByTestId(`tab-${DOOR_KEY}`));
       expect(getByTestId('door-sheet')).toBeTruthy();
@@ -212,7 +209,8 @@ describe('the capsule', () => {
       expect(emit).not.toHaveBeenCalled();
     });
 
-    it('leaves the open tab selected underneath the modal', () => {
+    // Door opening is out of this build; see _layout.tsx.
+    it.skip('leaves the open tab selected underneath the modal', () => {
       const { getByTestId } = renderBar(3);
       fireEvent.press(getByTestId(`tab-${DOOR_KEY}`));
       expect(a11yState(getByTestId('tab-profile')).selected).toBe(true);
