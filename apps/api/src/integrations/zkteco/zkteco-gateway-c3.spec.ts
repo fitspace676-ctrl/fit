@@ -79,6 +79,7 @@ function setup() {
 }
 let ctx: ReturnType<typeof setup>;
 beforeEach(() => {
+  process.env.ZKTECO_C3_DURABLE_READ = 'on';
   ctx = setup();
 });
 
@@ -236,6 +237,31 @@ describe('ZktecoGateway with a C3 controller', () => {
     await ctx.gateway.readEvents(c3Target, `c3:2:2026-11-20T11:58:30:${now.getTime()}`, now);
     expect(ctx.session.listTransactions).toHaveBeenCalled();
     expect(ctx.session.readRtLog).not.toHaveBeenCalled();
+  });
+  it('with durable reads off, only the real-time queue is read and an hours-old record is kept', async () => {
+    delete process.env.ZKTECO_C3_DURABLE_READ;
+    ctx.session.listTransactions.mockClear();
+    ctx.session.countTransactions.mockClear();
+    ctx.session.readRtLog.mockResolvedValueOnce([
+      {
+        cardNumber: 777,
+        pin: 404,
+        verified: 4,
+        doorId: 1,
+        eventType: 0,
+        inOutState: 0,
+        timeSecond: 864000404,
+        time: { local: '2026-11-20T03:10:00', timeZone: 'Asia/Tbilisi' },
+      },
+    ]);
+    const batch = await ctx.gateway.readEvents(c3Target, null, now);
+    expect(batch.events.map((e) => e.pin)).toEqual(['404']);
+    expect(ctx.session.listTransactions).not.toHaveBeenCalled();
+    expect(ctx.session.countTransactions).not.toHaveBeenCalled();
+    const later = new Date(now.getTime() + 20 * 60_000);
+    const next = await ctx.gateway.readEvents(c3Target, batch.cursor, later);
+    expect(next.events).toEqual([]);
+    expect(ctx.session.listTransactions).not.toHaveBeenCalled();
   });
   it('periodic repair stays anchored to the full scan despite newer RT events', async () => {
     const first = await ctx.gateway.readEvents(c3Target, null, now);

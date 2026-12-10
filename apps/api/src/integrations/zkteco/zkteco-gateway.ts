@@ -110,6 +110,18 @@ export const C3_FULL_READ_MS = 15 * 60_000;
  * hand over its transaction table and stays silent meanwhile, so the durable
  * read gets its own limits; the ordinary 5 s command timeout always cut it off.
  */
+/** How far back a real-time record may be when durable reads are off. */
+export const C3_RT_ONLY_WINDOW_MS = 24 * 60 * 60_000;
+/**
+ * Reading the whole transaction table is opt-in (ZKTECO_C3_DURABLE_READ=on).
+ * On the first controller this ran against, evenings of table reads were each
+ * followed by the panel dropping off the network for 35 to 60 minutes, while
+ * single real-time reads 15 s apart never disturbed it. Off, passages come
+ * only from the real-time queue: nothing is repaired after a gap.
+ */
+export function c3DurableReadEnabled(): boolean {
+  return process.env.ZKTECO_C3_DURABLE_READ === 'on';
+}
 export const C3_FULL_READ_LIMITS = { timeoutMs: 90_000, sessionTimeoutMs: 180_000 };
 /** C3 event types that mean the door was opened for a verified person. */
 const C3_GRANTED_EVENTS = new Set([0, 1, 2, 3, 14, 15, 16, 17, 18, 19, 203]);
@@ -528,25 +540,31 @@ export class ZktecoGateway {
     const stored = parseC3Cursor(cursor);
     const key = `${target.c3.host.toLowerCase()}:${target.c3.port ?? 4370}`;
     const acknowledged = cursor !== null && this.c3ReturnedCursors.get(key) === cursor;
+    const durable = c3DurableReadEnabled();
     const full =
-      !stored ||
-      !acknowledged ||
-      now.getTime() < stored.readAt ||
-      now.getTime() - stored.readAt >= C3_FULL_READ_MS;
+      durable &&
+      (!stored ||
+        !acknowledged ||
+        now.getTime() < stored.readAt ||
+        now.getTime() - stored.readAt >= C3_FULL_READ_MS);
     // Start from the last durable scan, not the latest RT event. Old cursors
     // retain their previous overlap semantics on the first upgraded poll.
     const sinceLocal = stored
       ? [stored.newest, localWallTime(new Date(stored.readAt), timeZone)].sort()[0]!
       : localWallTime(new Date(now.getTime() - EVENT_OVERLAP_MS), timeZone);
-    const windowStart = localWallTime(
-      new Date(wallTimeToInstant(sinceLocal, timeZone).getTime() - EVENT_OVERLAP_MS),
-      timeZone,
-    );
+    // Without durable reads the real-time queue is the only source, and it can
+    // run hours behind after a quiet connection: accept anything from the last day.
+    const windowStart = durable
+      ? localWallTime(
+          new Date(wallTimeToInstant(sinceLocal, timeZone).getTime() - EVENT_OVERLAP_MS),
+          timeZone,
+        )
+      : localWallTime(new Date(now.getTime() - C3_RT_ONLY_WINDOW_MS), timeZone);
     try {
       const batch = await this.c3.withImportSession(
         target.c3,
         async (session) => {
-          const rows = full || !stored ? await session.countTransactions() : stored.rows;
+          const rows = full ? await session.countTransactions() : (stored?.rows ?? 0);
           const sn = (await session.serialNumber()) ?? target.c3.host;
           const records = full
             ? await session.listTransactions(timeZone, windowStart)
