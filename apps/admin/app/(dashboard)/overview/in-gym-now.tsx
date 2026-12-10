@@ -8,7 +8,6 @@ import { Text } from '@astryxdesign/core/Text';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import type { DashboardOverviewResponse } from '@fit/types';
 import { Card, CountUp } from '@fit/ui-kit';
-import { AnimatedCircularProgressBar } from '../charts';
 import { CardTitle } from '../card-title';
 
 const pulse = stylex.keyframes({
@@ -45,23 +44,13 @@ const styles = stylex.create({
     animationDuration: '1.6s',
     animationIterationCount: 'infinite',
   },
-  donutValue: {
-    display: 'flex',
-    flexDirection: 'column',
-    lineHeight: 1,
-  },
-  donutNumber: {
+  count: {
     fontFamily: 'var(--font-family-heading)',
-    fontSize: '1.5rem',
+    fontSize: '2.5rem',
     fontWeight: 800,
+    lineHeight: 1,
     fontVariantNumeric: 'tabular-nums',
     color: 'var(--color-text-primary)',
-  },
-  donutCaption: {
-    marginTop: '0.125rem',
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.625rem',
-    color: 'var(--color-text-secondary)',
   },
   inGymCopy: {
     minWidth: 0,
@@ -90,8 +79,10 @@ const styles = stylex.create({
 
 export function InGymNow({ data }: { data: DashboardOverviewResponse }) {
   const t = useTranslations('admin.dashboard');
-  const { current, capacity, areas } = data.inGymNow;
-  const pct = capacity > 0 ? Math.round((current / capacity) * 100) : 0;
+  const { current, areas } = data.inGymNow;
+  // No capacity exists to measure against, so a bar shows a branch's share of the
+  // people inside. With one branch that share is always everyone: no list.
+  const showAreas = areas.length > 1;
 
   return (
     <Card padding="card" xstyle={styles.occupancyCard}>
@@ -104,29 +95,16 @@ export function InGymNow({ data }: { data: DashboardOverviewResponse }) {
           </span>
         </HStack>
 
-        <HStack gap={5} align="center">
-          <AnimatedCircularProgressBar
-            value={current}
-            max={capacity}
-            size={104}
-            stroke={10}
-            ariaLabel={t('inGymNow.title')}
-          >
-            <span {...stylex.props(styles.donutValue)}>
-              <span {...stylex.props(styles.donutNumber)}>
-                <CountUp to={current} />
-              </span>
-              <span {...stylex.props(styles.donutCaption)}>{t('inGymNow.of', { capacity })}</span>
-            </span>
-          </AnimatedCircularProgressBar>
+        <HStack gap={4} align="center">
+          <span {...stylex.props(styles.count)}>
+            <CountUp to={current} />
+          </span>
           <p {...stylex.props(styles.inGymCopy)}>
-            {current === 0
-              ? t('inGymNow.quiet')
-              : t('inGymNow.capacity', { pct, areas: areas.length })}
+            {current === 0 ? t('inGymNow.quiet') : t('inGymNow.caption', { count: current })}
           </p>
         </HStack>
 
-        {areas.length > 0 && (
+        {showAreas && (
           <ul {...stylex.props(styles.areaList)}>
             {areas.map((area) => (
               <li key={area.name}>
@@ -141,12 +119,12 @@ export function InGymNow({ data }: { data: DashboardOverviewResponse }) {
                       hasTabularNumbers
                       xstyle={styles.areaValue}
                     >
-                      {area.occupancy}/{area.capacity}
+                      {area.occupancy}
                     </Text>
                   </HStack>
                   <ProgressBar
                     value={area.occupancy}
-                    max={Math.max(area.capacity, 1)}
+                    max={Math.max(current, 1)}
                     label={area.name}
                     isLabelHidden
                     variant="success"

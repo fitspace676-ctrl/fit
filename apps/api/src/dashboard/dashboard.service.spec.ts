@@ -643,9 +643,8 @@ describe('DashboardService.getOverview — the branch filter', () => {
     }
   });
 
-  // The occupancy card's denominator comes from this read. If it stayed gym-wide
-  // the donut would count one branch's bodies against every branch's capacity, and
-  // the card would list 0/N bars for the branches the operator just filtered out.
+  // The occupancy card's areas come from this read. If it stayed gym-wide the card
+  // would list empty areas for the branches the operator just filtered out.
   it('narrows the occupancy card branch list on the location primary key', async () => {
     const { service, locationReads } = setupOverview();
 
@@ -698,11 +697,9 @@ describe('DashboardService.getOverview — the branch filter', () => {
     }
   });
 
-  // Inverted at Stage 3. What this pins is unchanged in kind — where an arrival
-  // with no branch ends up — but the answer is now "nowhere", not "areas[0]". The
-  // fold-in existed only to paper over a column nothing wrote; with the backfill and
-  // the write path landed, it would report one named branch's occupancy inflated by
-  // everybody else's members.
+  // Where an arrival with no branch ends up: in the headline count, in no area.
+  // Folding it into `areas[0]` would report one named branch's occupancy inflated
+  // by everybody else's members.
   it('leaves a branchless arrival out of every area, and in the live count', async () => {
     const locationFindMany = vi.fn().mockResolvedValue([
       { id: 'loc_1', name: 'Downtown' },
@@ -714,80 +711,87 @@ describe('DashboardService.getOverview — the branch filter', () => {
       { gymMemberId: 'gm_1', locationId: 'loc_1' },
       { gymMemberId: 'gm_2', locationId: null },
     ]);
-    const client = {
-      location: { findMany: locationFindMany },
-      checkIn: { findMany: checkInFindMany },
-      classTemplate: {
-        groupBy: vi.fn().mockResolvedValue([
-          { locationId: 'loc_1', _max: { capacity: 20 } },
-          { locationId: 'loc_2', _max: { capacity: 10 } },
-        ]),
-      },
-    };
-    const prisma = { client } as unknown as TenantPrismaService;
-    const tenant = { gymId: 'gym_test' } as TenantContext;
-    const service = new DashboardService(prisma, tenant, stubLocale());
+    const service = occupancyService(locationFindMany, checkInFindMany);
 
-    const result = await inGymNowOf(service)('UTC');
+    const result = await inGymNowOf(service)();
 
     // Both people were really in the building, so both are in the headline count.
     expect(result.current).toBe(2);
-    // The unattributed one is in NEITHER bar — above all, not in Downtown's.
+    // The unattributed one is in NEITHER area — above all, not in Downtown's.
     expect(result.areas).toEqual([
-      { name: 'Downtown', capacity: 20, occupancy: 1 },
-      { name: 'Riverside', capacity: 10, occupancy: 0 },
+      { name: 'Downtown', occupancy: 1 },
+      { name: 'Riverside', occupancy: 0 },
     ]);
-    // The bars therefore sum to less than `current`. That gap is the honest signal
-    // that somebody's branch is unknown; the fold-in used to close it by lying.
-    expect(result.areas.reduce((n, a) => n + a.occupancy, 0)).toBeLessThan(result.current);
   });
 
-  // With a branch selected the whole card is that branch: the donut's numerator,
-  // its denominator and the single bar all come from the same one place. Leaving the
-  // location read gym-wide would count one branch's bodies against every branch's
-  // capacity and print 0/N bars for the branches that were just filtered out.
-  it('narrows occupancy to the selected branch alone — count, capacity and bar', async () => {
+  // Only entries are recorded, so "now" is an assumption: inside for one hour
+  // after the latest check-in. The read must start exactly there, not at midnight —
+  // a day-long window is what made the card count everyone who had already left.
+  it('counts the members who checked in within the last hour, each once', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-07-04T15:30:00.000Z'));
+    try {
+      const locationFindMany = vi.fn().mockResolvedValue([{ id: 'loc_1', name: 'Downtown' }]);
+      // One member swiped twice inside the hour: one person, not two.
+      const checkInFindMany = vi.fn().mockResolvedValue([
+        { gymMemberId: 'gm_1', locationId: 'loc_1' },
+        { gymMemberId: 'gm_1', locationId: 'loc_1' },
+        { gymMemberId: 'gm_2', locationId: 'loc_1' },
+      ]);
+      const service = occupancyService(locationFindMany, checkInFindMany);
+
+      const result = await inGymNowOf(service)();
+
+      expect(wheres(checkInFindMany)[0]?.checkedInAt).toEqual({
+        gte: new Date('2026-07-04T14:30:00.000Z'),
+      });
+      expect(result).toEqual({ current: 2, areas: [{ name: 'Downtown', occupancy: 2 }] });
+      // No capacity is reported: the gym has no such figure.
+      expect(result).not.toHaveProperty('capacity');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // With a branch selected the whole card is that branch: the count and the single
+  // area come from the same one place.
+  it('narrows occupancy to the selected branch alone — count and area', async () => {
     const locationFindMany = vi.fn().mockResolvedValue([{ id: 'loc_2', name: 'Riverside' }]);
     const checkInFindMany = vi
       .fn()
       .mockResolvedValue([{ gymMemberId: 'gm_2', locationId: 'loc_2' }]);
-    const classTemplateGroupBy = vi
-      .fn()
-      .mockResolvedValue([{ locationId: 'loc_2', _max: { capacity: 10 } }]);
-    const client = {
-      location: { findMany: locationFindMany },
-      checkIn: { findMany: checkInFindMany },
-      classTemplate: { groupBy: classTemplateGroupBy },
-    };
-    const prisma = { client } as unknown as TenantPrismaService;
-    const tenant = { gymId: 'gym_test' } as TenantContext;
-    const service = new DashboardService(prisma, tenant, stubLocale());
+    const service = occupancyService(locationFindMany, checkInFindMany);
 
-    const result = await inGymNowOf(service)('UTC', 'loc_2');
+    const result = await inGymNowOf(service)('loc_2');
 
     expect(result.current).toBe(1);
-    // Riverside's headroom, not Riverside + Downtown.
-    expect(result.capacity).toBe(10);
-    expect(result.areas).toEqual([{ name: 'Riverside', capacity: 10, occupancy: 1 }]);
-    // The capacity lookup is asked about the selected branch only.
-    expect(classTemplateGroupBy).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { locationId: { in: ['loc_2'] } } }),
-    );
+    expect(result.areas).toEqual([{ name: 'Riverside', occupancy: 1 }]);
+    expect(wheres(locationFindMany)[0]).toMatchObject({ id: 'loc_2' });
+    expect(wheres(checkInFindMany)[0]).toMatchObject({ locationId: 'loc_2' });
   });
 });
+
+/** A service over just the two reads the occupancy card makes. */
+function occupancyService(
+  locationFindMany: ReturnType<typeof vi.fn>,
+  checkInFindMany: ReturnType<typeof vi.fn>,
+): DashboardService {
+  const client = {
+    location: { findMany: locationFindMany },
+    checkIn: { findMany: checkInFindMany },
+  };
+  const prisma = { client } as unknown as TenantPrismaService;
+  const tenant = { gymId: 'gym_test' } as TenantContext;
+  return new DashboardService(prisma, tenant, stubLocale());
+}
 
 /** Reach the private occupancy builder without loosening its signature. */
 function inGymNowOf(service: DashboardService) {
   return (
     service as unknown as {
       inGymNow(
-        zone: string,
         locationId?: string,
-      ): Promise<{
-        current: number;
-        capacity: number;
-        areas: { name: string; capacity: number; occupancy: number }[];
-      }>;
+      ): Promise<{ current: number; areas: { name: string; occupancy: number }[] }>;
     }
   ).inGymNow.bind(service);
 }

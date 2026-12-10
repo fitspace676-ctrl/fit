@@ -36,6 +36,7 @@ import { GymLocaleService } from '../gyms/gym-locale.service';
 import { bucketKey, emptyBuckets, resolveWindow } from '../reports/report-window.util';
 import { addZonedDays, zonedDayStart, zonedIsoDate, zonedParts } from '../reports/zoned-time.util';
 import { atLocation, memberAtLocation } from '../common/location-filter.util';
+import { inGymSince } from '../check-in/in-gym-window';
 
 /** Milliseconds in a day, for window math. */
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -197,7 +198,7 @@ export class DashboardService {
     ] = await Promise.all([
       this.resolveViewer(),
       this.resolveGymName(),
-      this.inGymNow(zone, query.locationId),
+      this.inGymNow(query.locationId),
       this.kpis(win, query.locationId),
       this.secondaryKpis(win, zone, query.locationId),
       this.recentMembers(query.locationId),
@@ -265,60 +266,33 @@ export class DashboardService {
   /* ---------------------------------------------------------------------- */
 
   /**
-   * The live occupancy card. `current` is the distinct members with a check-in
-   * today (there is no checkout event yet, matching {@link CheckInService});
-   * `capacity` is the SUM of active locations' capacities; `areas` maps each active
-   * location to its capacity + today's check-ins carrying that `locationId`.
-   * Locations ARE the gym's areas — the real mapping, not invented zones.
+   * The "in the gym now" card. The turnstile records entries only, so presence is
+   * assumed: a member counts as inside for an hour ({@link inGymSince}) after their
+   * latest check-in. `current` is the distinct members who checked in within that
+   * window; `areas` gives the same count per active location. Locations ARE the
+   * gym's areas — the real mapping, not invented zones.
    *
-   * **`locationId` narrows the WHOLE card, not just the bars.** Stage 3 made
-   * `CheckIn.locationId` a real FK with a write path, so an arrival now records the
-   * door it came through. With a branch selected, `current`, `capacity` and `areas`
-   * are all that one branch: the donut reads "12 of 20 here", and `areas` is the
-   * selected branch alone.
+   * There is no capacity figure. `Location` has no capacity of its own, and the
+   * one this card used to borrow (the largest class template at the branch) is one
+   * class's seats, not the floor's: it printed "373% of capacity".
    *
-   * That single-element `areas` is deliberate, and it is not the same thing as an
-   * unfiltered list with one non-zero row. Leaving `locations` gym-wide while
-   * filtering only the check-ins would give a denominator summed over branches
-   * nobody in the count can be standing in, and a column of 0/N bars for the
-   * branches the operator just filtered *out* — a card that looks broken because it
-   * is. Narrowing the location read too is what makes the donut mean what it says.
-   *
-   * Returning `[]` instead was rejected: `areas` is the only place the card names a
-   * branch, so an empty list would leave the operator with a bare 12-of-20 donut and
-   * nothing saying which site it counts. The one row keeps the label, and the
-   * console's "…across {n} areas" caption reads correctly at n = 1.
-   *
-   * The location read keeps its `ACTIVE` filter under a branch selection, so a
-   * DEACTIVATED branch resolves to no area and zero capacity while its arrivals
-   * still count — the console's `resolveActiveLocation` degrades an id that is not
-   * one of the gym's live locations to "all branches", which keeps that unreachable
-   * from the switcher. Dropping the filter instead would list a closed branch here
-   * and nowhere else.
+   * **`locationId` narrows the WHOLE card.** With a branch selected, `current` and
+   * `areas` are that one branch, and `areas` is the selected branch alone — the
+   * only place the card names the site it counts. The location read keeps its
+   * `ACTIVE` filter, so a deactivated branch resolves to no area while its arrivals
+   * still count.
    *
    * **A branchless arrival counts in `current` and lands in NO area.** `locationId`
-   * is nullable and the relation is `onDelete: SetNull`, so deleting a branch un-places
-   * its footfall — the migration backfilled the history and the write path stamps new
-   * rows, but neither makes NULL unreachable. Such a row is a real person who was
-   * really in the building, so it stays in the gym-wide `current`; it is attributed to
-   * no branch, so it appears in no bar. It is emphatically NOT folded into `areas[0]`
-   * (see the git history of this method): that fold-in existed only to paper over a
-   * column nothing wrote, and it reported the entire gym's footfall as the oldest
-   * branch's — a specific, named, innocent branch's occupancy inflated by everybody
-   * else's members. Under a branch filter these rows drop out of the card entirely,
-   * because equality excludes NULL, which is the correct answer twice over: they were
-   * not at the selected branch, and nothing knows where they were.
-   *
-   * The consequence to accept: gym-wide, the bars can sum to less than `current`
-   * (branchless arrivals) or to more (one member, two swipes — `current` is distinct
-   * members, a bar is arrivals). The old fold-in bought exact reconciliation in the
-   * first case by lying about where people were. An honest gap is the better trade.
+   * is nullable (`onDelete: SetNull`), so such a row is a real person in the
+   * building attributed to no branch. Gym-wide, the areas can therefore sum to less
+   * than `current`; they can also sum to more, when one member entered two branches
+   * within the window. Under a branch filter these rows drop out, because equality
+   * excludes NULL.
    */
-  private async inGymNow(zone: string, locationId?: string): Promise<DashboardInGymNow> {
+  private async inGymNow(locationId?: string): Promise<DashboardInGymNow> {
     const db = this.prisma.client;
-    const dayStart = startOfToday(zone);
 
-    const [locations, todayCheckIns] = await Promise.all([
+    const [locations, recentCheckIns] = await Promise.all([
       db.location.findMany({
         // Not `atLocation` — that fragment narrows a model that POINTS AT a branch,
         // and this IS the branch. The selected id is this table's primary key.
@@ -329,7 +303,7 @@ export class DashboardService {
       db.checkIn.findMany({
         where: {
           gymId: this.tenant.gymId,
-          checkedInAt: { gte: dayStart },
+          checkedInAt: { gte: inGymSince(new Date()) },
           // The branch WALKED INTO. Plain equality, served by
           // `@@index([gymId, locationId, checkedInAt])`.
           ...atLocation(locationId),
@@ -338,60 +312,25 @@ export class DashboardService {
       }),
     ]);
 
-    // `Location` carries no numeric capacity column of its own, so each area's
-    // headroom is derived from the real bookable capacity configured for that
-    // branch's class templates (see `locationCapacities`) — a genuine per-area
-    // figure, not an invented one.
-    const distinctMembers = new Set(todayCheckIns.map((c) => c.gymMemberId));
-    const perLocation = new Map<string, number>();
-    for (const c of todayCheckIns) {
-      // A NULL branch is skipped, not redistributed: the row still counts in
-      // `distinctMembers` above, and belongs to no bar below. See the docblock.
+    const members = new Set<string>();
+    const perLocation = new Map<string, Set<string>>();
+    for (const c of recentCheckIns) {
+      members.add(c.gymMemberId);
+      // A NULL branch is skipped, not redistributed: the member still counts in
+      // `current`, and belongs to no area. See the docblock.
       if (c.locationId) {
-        perLocation.set(c.locationId, (perLocation.get(c.locationId) ?? 0) + 1);
+        const at = perLocation.get(c.locationId) ?? new Set<string>();
+        at.add(c.gymMemberId);
+        perLocation.set(c.locationId, at);
       }
     }
-
-    const capacities = await this.locationCapacities(locations.map((l) => l.id));
-    const totalCapacity = [...capacities.values()].reduce((sum, c) => sum + c, 0);
 
     const areas: DashboardArea[] = locations.map((loc) => ({
       name: loc.name,
-      capacity: capacities.get(loc.id) ?? 0,
-      occupancy: perLocation.get(loc.id) ?? 0,
+      occupancy: perLocation.get(loc.id)?.size ?? 0,
     }));
 
-    return { current: distinctMembers.size, capacity: totalCapacity, areas };
-  }
-
-  /**
-   * Per-location capacity, derived from the maximum class capacity configured for
-   * each location's active class templates — the real bookable headroom the gym
-   * set for that branch. A location with no templates contributes 0 (an honest
-   * "no configured capacity" rather than a fabricated number).
-   *
-   * It takes the ids its caller resolved rather than a branch of its own, which is
-   * what makes the filtered card add up: with one branch selected {@link inGymNow}
-   * hands it that one id, so the donut's denominator is that branch's headroom and
-   * not the gym's. `ClassTemplate` owns a real `locationId`, so this is a plain
-   * `IN` over one column — no member hop, no relation filter.
-   */
-  private async locationCapacities(locationIds: string[]): Promise<Map<string, number>> {
-    const caps = new Map<string, number>();
-    if (locationIds.length === 0) {
-      return caps;
-    }
-    const grouped = await this.prisma.client.classTemplate.groupBy({
-      by: ['locationId'],
-      where: { locationId: { in: locationIds } },
-      _max: { capacity: true },
-    });
-    for (const row of grouped) {
-      if (row.locationId) {
-        caps.set(row.locationId, row._max.capacity ?? 0);
-      }
-    }
-    return caps;
+    return { current: members.size, areas };
   }
 
   /* ---------------------------------------------------------------------- */
