@@ -7,7 +7,7 @@ import { Permission, roleHasPermission } from '@fit/types';
 import { getServerSession } from '@/lib/session';
 import { getActiveGymBrand } from '@/lib/active-gym';
 import { memberIntakeConfig } from '@/lib/member-intake';
-import { fetchGymSettings } from '@/lib/api';
+import { fetchGymSettings, fetchPaymentMethods } from '@/lib/api';
 import { Icon } from '@/components/ui';
 import { MemberForm } from '../member-form';
 
@@ -96,9 +96,17 @@ export default async function NewMemberPage() {
   // The form's field visibility and its start-date window are both config-driven
   // (Settings → Membership); fall back to schema defaults if the settings fetch fails
   // so the form still renders.
-  const intakeConfig = await fetchGymSettings()
-    .then(memberIntakeConfig)
-    .catch(() => memberIntakeConfig(null));
+  // The payment-method picker lists the gym's own active methods (Settings →
+  // Payment methods); a failed read leaves it the built-in ones.
+  const [intakeConfig, paymentMethods] = await Promise.all([
+    fetchGymSettings()
+      .then(memberIntakeConfig)
+      .catch(() => memberIntakeConfig(null)),
+    fetchPaymentMethods().then(
+      (list) => list.methods,
+      () => undefined,
+    ),
+  ]);
 
   return (
     <div {...stylex.props(styles.page)}>
@@ -126,6 +134,7 @@ export default async function NewMemberPage() {
         mode="create"
         intake={intakeConfig.intake}
         startDateWindow={intakeConfig.startDateWindow}
+        paymentMethods={paymentMethods}
       />
     </div>
   );

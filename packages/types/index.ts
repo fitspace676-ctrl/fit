@@ -24,6 +24,7 @@ export * from './src/dashboard-segments';
 export * from './src/dashboard-staff';
 export * from './src/dashboard-sales';
 export * from './src/gym-settings';
+export * from './src/gym-payment-methods';
 export * from './src/join-card';
 export * from './src/portal-theme';
 export * from './src/gyms';

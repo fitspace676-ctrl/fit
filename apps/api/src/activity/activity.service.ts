@@ -303,6 +303,7 @@ export class ActivityService {
         amount: true,
         currency: true,
         method: true,
+        gymPaymentMethod: { select: { name: true } },
         createdAt: true,
         order: {
           select: {
@@ -321,7 +322,8 @@ export class ActivityService {
         id: `sale:${row.id}`,
         type: 'sale',
         title: 'Sale captured',
-        detail: this.settlementLabel(row.method),
+        // The gym's own method name when the till recorded one.
+        detail: row.gymPaymentMethod?.name ?? this.settlementLabel(row.method),
         memberId: member?.id ?? null,
         memberName,
         amount: row.amount,

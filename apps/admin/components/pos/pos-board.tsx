@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Card } from '@fit/ui-kit';
 import * as stylex from '@stylexjs/stylex';
-import type { GymPaymentMethods, GymReceiptSettings } from '@fit/types';
+import type { GymPaymentMethod, GymReceiptSettings } from '@fit/types';
 import { usePosCart } from '@/stores/pos-cart-store';
 import { useActiveLocation } from '@/components/active-location';
 import type { MemberIntakeConfig } from '@/lib/member-intake';
@@ -93,17 +93,17 @@ const styles = stylex.create({
  * date may fall in), so registering at the till asks for exactly what registering from
  * the roster asks for. `null` for staff who cannot create members.
  *
- * `payments` is the gym's Settings → Payments config, threaded to the payment modal so
- * it offers only the settlement methods this gym accepts; `receipt` is its Settings →
+ * `paymentMethods` is the gym's active payment methods in till order (Settings →
+ * Payment methods), threaded to the payment modal as its tiles; `receipt` is its Settings →
  * Receipts config, deciding which hand-overs the confirmation screen then offers.
  */
 export function PosBoard({
   intakeConfig,
-  payments,
+  paymentMethods,
   receipt,
 }: {
   intakeConfig: MemberIntakeConfig | null;
-  payments: GymPaymentMethods;
+  paymentMethods: GymPaymentMethod[];
   receipt: GymReceiptSettings;
 }) {
   const addItem = usePosCart((state) => state.addItem);
@@ -280,7 +280,7 @@ export function PosBoard({
       {isPaying ? (
         <PosPayment
           member={selectedMember}
-          payments={payments}
+          methods={paymentMethods}
           receipt={receipt}
           onClose={() => setIsPaying(false)}
           onCompleted={resetSale}

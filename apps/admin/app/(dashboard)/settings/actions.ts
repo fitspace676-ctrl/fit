@@ -3,20 +3,31 @@
 import { revalidatePath } from 'next/cache';
 import { getTranslations } from 'next-intl/server';
 import {
+  createGymPaymentMethodSchema,
+  GYM_PAYMENT_METHOD_ERROR_CODES,
   Permission,
+  reorderGymPaymentMethodsSchema,
   roleHasPermission,
+  updateGymPaymentMethodSchema,
   updateGymSettingsSchema,
   updateLocationSchema,
+  type CreateGymPaymentMethodInput,
+  type GymPaymentMethodList,
   type GymSettings,
+  type UpdateGymPaymentMethodInput,
   type UpdateGymSettingsInput,
 } from '@fit/types';
 import { getServerSession } from '@/lib/session';
 import {
   ApiError,
+  createPaymentMethod,
   createUpload,
+  deletePaymentMethod,
   fetchLocation,
+  reorderPaymentMethods,
   updateGymSettings,
   updateLocation,
+  updatePaymentMethod,
   uploadGymLogo,
   type SignedUploadResponse,
 } from '@/lib/api';
@@ -170,4 +181,86 @@ export async function finalizeGymLogoAction(
   } catch (error) {
     return { ok: false, error: await toMessage(error) };
   }
+}
+
+// ── Settings → Payment methods ───────────────────────────────────────────
+
+/** The API's payment-method refusals, by code → the key of their staff-facing copy. */
+const PAYMENT_METHOD_ERRORS: Record<string, string> = {
+  [GYM_PAYMENT_METHOD_ERROR_CODES.lastActive]: 'lastActive',
+  [GYM_PAYMENT_METHOD_ERROR_CODES.duplicateName]: 'duplicateName',
+  [GYM_PAYMENT_METHOD_ERROR_CODES.kindLocked]: 'kindLocked',
+  [GYM_PAYMENT_METHOD_ERROR_CODES.tooMany]: 'tooMany',
+  [GYM_PAYMENT_METHOD_ERROR_CODES.inUse]: 'inUse',
+  [GYM_PAYMENT_METHOD_ERROR_CODES.notFound]: 'notFound',
+  [GYM_PAYMENT_METHOD_ERROR_CODES.reorderMismatch]: 'stale',
+};
+
+/**
+ * Run one payment-method write behind the settings permission, mapping the API's
+ * refusals to their own sentences (the generic "request failed" would not tell
+ * an operator why the last method cannot be switched off).
+ */
+async function paymentMethodWrite(
+  call: () => Promise<GymPaymentMethodList>,
+): Promise<ActionResult<GymPaymentMethodList>> {
+  if (!(await requireGymManage())) {
+    return notAuthorized();
+  }
+  try {
+    const data = await call();
+    // The till reads the list on render. `/settings` is deliberately NOT
+    // revalidated: the action already returns the whole list, and re-rendering
+    // the settings page would re-render the general form around this card.
+    revalidatePath('/pos');
+    return { ok: true, data };
+  } catch (error) {
+    const key = error instanceof ApiError ? PAYMENT_METHOD_ERRORS[error.message] : undefined;
+    if (key) {
+      const t = await getTranslations('admin.settings.paymentMethods.errors');
+      return { ok: false, error: t(key) };
+    }
+    return { ok: false, error: await toMessage(error) };
+  }
+}
+
+/** Add a payment method. */
+export async function createPaymentMethodAction(
+  input: CreateGymPaymentMethodInput,
+): Promise<ActionResult<GymPaymentMethodList>> {
+  const parsed = createGymPaymentMethodSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid payment method' };
+  }
+  return paymentMethodWrite(() => createPaymentMethod(parsed.data));
+}
+
+/** Rename, re-describe or switch a payment method on/off. */
+export async function updatePaymentMethodAction(
+  id: string,
+  input: UpdateGymPaymentMethodInput,
+): Promise<ActionResult<GymPaymentMethodList>> {
+  const parsed = updateGymPaymentMethodSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid payment method' };
+  }
+  return paymentMethodWrite(() => updatePaymentMethod(id, parsed.data));
+}
+
+/** Save the payment methods' new order. */
+export async function reorderPaymentMethodsAction(
+  ids: string[],
+): Promise<ActionResult<GymPaymentMethodList>> {
+  const parsed = reorderGymPaymentMethodsSchema.safeParse({ ids });
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid order' };
+  }
+  return paymentMethodWrite(() => reorderPaymentMethods(parsed.data));
+}
+
+/** Remove a payment method nobody has paid with. */
+export async function deletePaymentMethodAction(
+  id: string,
+): Promise<ActionResult<GymPaymentMethodList>> {
+  return paymentMethodWrite(() => deletePaymentMethod(id));
 }

@@ -690,7 +690,9 @@ export function buildReceiptEmail(
   const t = emailStrings(locale);
   const seller = gymName?.trim() || PLATFORM_NAME;
   const money = (amount: number): string => formatEmailMoney(amount, receipt.currency, locale);
-  const methodLabel = t.receipt.methods[receipt.paymentMethod];
+  // The gym's own name for the method ("Front terminal") when the till sent one;
+  // the built-in label otherwise.
+  const methodLabel = receipt.paymentMethodLabel ?? t.receipt.methods[receipt.paymentMethod];
   const subject = t.receipt.subject(seller);
   const contactLines = [
     gymContact?.address,
