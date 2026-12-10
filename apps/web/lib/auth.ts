@@ -296,9 +296,11 @@ export async function resetPassword(
   const response = await fetch(`${API_URL}/auth/reset-password`, {
     method: 'POST',
     headers: { ...browserTenantHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify(typeof token === 'string'
-      ? { token, password }
-      : { ...token, gymSlug: currentGymSlug() || token.gymSlug, password }),
+    body: JSON.stringify(
+      typeof token === 'string'
+        ? { token, password }
+        : { ...token, gymSlug: currentGymSlug() || token.gymSlug, password },
+    ),
   });
 
   if (!response.ok) {

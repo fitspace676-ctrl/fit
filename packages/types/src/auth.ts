@@ -268,21 +268,23 @@ export const TENANT_REQUIRED_CODE = 'TENANT_REQUIRED';
  * never reveals whether the address is registered — it always returns the same
  * generic acknowledgement — so no password policy is asserted here either.
  */
-export const forgotPasswordSchema = z.object({
-  email: z.string().trim().toLowerCase().email().optional(),
-  phone: loginPhoneSchema.optional(),
-  /** Which set of the gym's accounts — see {@link accountAudienceSchema}. */
-  audience: accountAudienceSchema.optional(),
-  /**
-   * The gym whose password is being reset — see {@link sessionGymSlugSchema}.
-   * A client on a gym's own site can leave it out (the host names the gym); the
-   * mobile app sends the gym it last signed in to. With neither, the API resets
-   * the one gym the address belongs to, or every gym when it belongs to several.
-   */
-  gymSlug: sessionGymSlugSchema,
-}).refine((value) => Boolean(value.email) !== Boolean(value.phone), {
-  message: 'Provide exactly one of email or phone',
-});
+export const forgotPasswordSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().email().optional(),
+    phone: loginPhoneSchema.optional(),
+    /** Which set of the gym's accounts — see {@link accountAudienceSchema}. */
+    audience: accountAudienceSchema.optional(),
+    /**
+     * The gym whose password is being reset — see {@link sessionGymSlugSchema}.
+     * A client on a gym's own site can leave it out (the host names the gym); the
+     * mobile app sends the gym it last signed in to. With neither, the API resets
+     * the one gym the address belongs to, or every gym when it belongs to several.
+     */
+    gymSlug: sessionGymSlugSchema,
+  })
+  .refine((value) => Boolean(value.email) !== Boolean(value.phone), {
+    message: 'Provide exactly one of email or phone',
+  });
 
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 

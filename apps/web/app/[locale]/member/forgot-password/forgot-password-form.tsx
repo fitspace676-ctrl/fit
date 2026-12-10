@@ -33,9 +33,11 @@ export function ForgotPasswordForm() {
     try {
       if (phone) {
         const result = await resetPassword({ phone, code, gymSlug }, password);
-        router.replace(result.sessionIssued
-          ? await postLoginPath(null, locale)
-          : `/${locale}/member/login?reset=done`);
+        router.replace(
+          result.sessionIssued
+            ? await postLoginPath(null, locale)
+            : `/${locale}/member/login?reset=done`,
+        );
       } else {
         await requestPasswordReset(identifier, gymSlug);
         const parsed = loginIdentifier(identifier);
@@ -43,9 +45,13 @@ export function ForgotPasswordForm() {
         else setSent(true);
       }
     } catch (err) {
-      setError(err instanceof SignInError && err.code === 'RESET_CODE_INVALID'
-        ? t('forgot.invalidCode')
-        : err instanceof Error ? err.message : t('genericError'));
+      setError(
+        err instanceof SignInError && err.code === 'RESET_CODE_INVALID'
+          ? t('forgot.invalidCode')
+          : err instanceof Error
+            ? err.message
+            : t('genericError'),
+      );
     } finally {
       setPending(false);
     }
@@ -54,7 +60,7 @@ export function ForgotPasswordForm() {
   if (sent) return <Banner tone="success">{t('forgot.sent')}</Banner>;
 
   return (
-    <Form onSubmit={onSubmit}>
+    <Form onSubmit={(event) => void onSubmit(event)}>
       {error ? <Banner tone="error">{error}</Banner> : null}
       {phone ? (
         <>
@@ -110,9 +116,15 @@ export function ForgotPasswordForm() {
         size="door"
         fullWidth
         loading={pending}
-        label={phone
-          ? (pending ? t('reset.submitting') : t('reset.submit'))
-          : (pending ? t('forgot.submitting') : t('forgot.submit'))}
+        label={
+          phone
+            ? pending
+              ? t('reset.submitting')
+              : t('reset.submit')
+            : pending
+              ? t('forgot.submitting')
+              : t('forgot.submit')
+        }
         xstyle={spacing.formAction}
       />
       {phone ? (
@@ -121,7 +133,12 @@ export function ForgotPasswordForm() {
           variant="secondary"
           label={t('forgot.tryAgain')}
           disabled={pending}
-          onClick={() => { setPhone(undefined); setCode(''); setPassword(''); setError(null); }}
+          onClick={() => {
+            setPhone(undefined);
+            setCode('');
+            setPassword('');
+            setError(null);
+          }}
         />
       ) : null}
     </Form>

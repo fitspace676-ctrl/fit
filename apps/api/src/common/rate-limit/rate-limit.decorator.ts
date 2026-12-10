@@ -58,6 +58,15 @@ export const RATE_LIMITS = {
    */
   authStrict: { name: 'auth-strict', limit: 5, windowSec: 900 } satisfies RateLimitOptions,
   /**
+   * Password forgot / reset. A reset by phone takes two calls (ask for the code,
+   * then redeem it) and a gym's members do it from one address: the club's Wi-Fi,
+   * or a mobile carrier's shared egress. Under `authStrict` the third member in a
+   * quarter of an hour was refused. The abuse this budget used to bound alone is
+   * bounded per number now (one SMS a minute, five a day, five guesses a code), so
+   * the per-address budget only has to stop a flood.
+   */
+  passwordReset: { name: 'password-reset', limit: 30, windowSec: 900 } satisfies RateLimitOptions,
+  /**
    * Subscription enrolment — both the member self-checkout (`POST /subscriptions`)
    * and the staff enrol (`POST /admin/subscriptions/enroll`). A write that creates
    * a subscription and can touch a payment provider, so it is capped well below

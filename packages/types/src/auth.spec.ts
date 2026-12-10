@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { forgotPasswordSchema, resetPasswordSchema, loginIdentifier, loginRequestSchema, phoneLoginKey } from './auth';
+import {
+  forgotPasswordSchema,
+  resetPasswordSchema,
+  loginIdentifier,
+  loginRequestSchema,
+  phoneLoginKey,
+} from './auth';
 
 describe('sign-in by email or phone', () => {
   it('reduces every spelling of one number to the same key', () => {
@@ -43,8 +49,16 @@ describe('sign-in by email or phone', () => {
 
 describe('password reset bodies', () => {
   it('accepts one identifier for forgot-password, normalizing email and validating phone', () => {
-    expect(forgotPasswordSchema.parse({ email: ' A@example.com ' })).toEqual({ email: 'a@example.com' });
-    expect(forgotPasswordSchema.safeParse({ phone: '+995 599 00 03 21', gymSlug: 'test-gym', audience: 'member' }).success).toBe(true);
+    expect(forgotPasswordSchema.parse({ email: ' A@example.com ' })).toEqual({
+      email: 'a@example.com',
+    });
+    expect(
+      forgotPasswordSchema.safeParse({
+        phone: '+995 599 00 03 21',
+        gymSlug: 'test-gym',
+        audience: 'member',
+      }).success,
+    ).toBe(true);
     for (const body of [{}, { phone: '123' }, { email: 'a@example.com', phone: '599000321' }]) {
       expect(forgotPasswordSchema.safeParse(body).success).toBe(false);
     }
@@ -53,12 +67,17 @@ describe('password reset bodies', () => {
   it('accepts a token or phone/code, rejects mixtures and malformed codes/passwords', () => {
     const password = 'new-password';
     expect(resetPasswordSchema.safeParse({ token: 'email-token', password }).success).toBe(true);
-    expect(resetPasswordSchema.safeParse({ phone: '599000321', code: '012345', password }).success).toBe(true);
+    expect(
+      resetPasswordSchema.safeParse({ phone: '599000321', code: '012345', password }).success,
+    ).toBe(true);
     for (const body of [
-      { password }, { token: 'token', phone: '599000321', code: '123456', password },
-      { phone: '123', code: '123456', password }, { phone: '599000321', password },
+      { password },
+      { token: 'token', phone: '599000321', code: '123456', password },
+      { phone: '123', code: '123456', password },
+      { phone: '599000321', password },
       ...['12345', '1234567', 'abcdef'].map((code) => ({ phone: '599000321', code, password })),
       { phone: '599000321', code: '123456', password: 'short' },
-    ]) expect(resetPasswordSchema.safeParse(body).success).toBe(false);
+    ])
+      expect(resetPasswordSchema.safeParse(body).success).toBe(false);
   });
 });
