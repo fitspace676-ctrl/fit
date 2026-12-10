@@ -404,3 +404,14 @@ export const setMemberAccessCardSchema = z.object({
     .nullable(),
 });
 export type SetMemberAccessCardInput = z.infer<typeof setMemberAccessCardSchema>;
+
+/** GET and PUT /integrations/zkteco/members/:gymMemberId/card. */
+export const zktecoMemberCardSchema = z.object({
+  gymMemberId: z.string(),
+  cardNumber: z.string().nullable(),
+  pin: z.string().nullable(),
+  turnstile: z.enum(['synced', 'pending', 'failed', 'not_sent', 'sync_off']),
+  syncedAt: z.string().datetime().nullable(),
+  lastError: z.string().nullable(),
+});
+export type ZktecoMemberCard = z.infer<typeof zktecoMemberCardSchema>;
