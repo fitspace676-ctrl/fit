@@ -62,6 +62,8 @@ export class ProductsService {
       where: {
         gymId: query.gymId,
         status: ProductStatus.ACTIVE,
+        // Only the products the gym lists in the product that is asking.
+        ...(query.channel === 'member' ? { visibleMember: true } : { visibleMobile: true }),
         ...availableAtLocation(query.locationId),
       },
       select: PRODUCT_SELECT,

@@ -5239,7 +5239,14 @@
         "saving": "Saving…",
         "saveChanges": "Save changes",
         "createProduct": "Create product",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "channelsLabel": "Where it is listed",
+        "channelsHint": "Unticked places stop listing the product. These shop pages always show it.",
+        "channel": {
+          "mobile": "Mobile app",
+          "member": "Member portal",
+          "pos": "POS"
+        }
       },
       "detail": {
         "backToProducts": "Back to products",

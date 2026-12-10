@@ -79,6 +79,11 @@ export const listProductsQuerySchema = z.object({
    * visitor every branch's; a branch that is not an active one of `gymId` is a `404`.
    */
   locationId: z.string().min(1).optional(),
+  /**
+   * Which product is asking, so only the products the gym lists there come back.
+   * Defaults to `mobile`, which is what the app sends by never sending it.
+   */
+  channel: z.enum(['mobile', 'member']).default('mobile'),
 });
 
 /** Validated `GET /products` query — {@link listProductsQuerySchema}. */

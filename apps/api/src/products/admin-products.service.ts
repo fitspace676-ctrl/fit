@@ -64,6 +64,9 @@ const PRODUCT_SELECT = {
   // question from `stockByLocation`, which is where the units are. `null` — almost
   // every row — means it is sold at every branch.
   location: { select: { name: true } },
+  visibleMobile: true,
+  visibleMember: true,
+  visiblePos: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.ProductSelect;
@@ -232,7 +235,13 @@ export class AdminProductsService {
     }
     await this.resolveBranchScope(locationId);
     const rows = await this.prisma.client.product.findMany({
-      where: { ...this.buildWhere({ ...query, locationId }), gymId, status: ProductStatus.ACTIVE },
+      // The till lists only the products the gym marks for the POS.
+      where: {
+        ...this.buildWhere({ ...query, locationId }),
+        gymId,
+        status: ProductStatus.ACTIVE,
+        visiblePos: true,
+      },
       select: PRODUCT_SELECT,
       orderBy: { name: 'asc' },
       skip: (query.page - 1) * query.limit,
@@ -726,6 +735,9 @@ export class AdminProductsService {
           // product's opening stock lands on the gym's default branch while the
           // product itself stays sellable at all of them.
           locationId: input.locationId,
+          visibleMobile: input.visibleMobile,
+          visibleMember: input.visibleMember,
+          visiblePos: input.visiblePos,
         },
         select: PRODUCT_SELECT,
       });
@@ -1158,6 +1170,10 @@ export class AdminProductsService {
           // on whatever shelves hold them, since exclusivity is a statement about
           // where the line may be sold, not about where it is.
           locationId: input.locationId,
+          // Omitted (undefined) leaves a channel as it is.
+          visibleMobile: input.visibleMobile,
+          visibleMember: input.visibleMember,
+          visiblePos: input.visiblePos,
         },
       });
 
@@ -1361,6 +1377,9 @@ export class AdminProductsService {
       images: row.images,
       variants: this.parseVariants(row.variants),
       locationId: row.locationId,
+      visibleMobile: row.visibleMobile,
+      visibleMember: row.visibleMember,
+      visiblePos: row.visiblePos,
       updatedAt: row.updatedAt.toISOString(),
     };
   }

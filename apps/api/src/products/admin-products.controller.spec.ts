@@ -47,6 +47,9 @@ const detail = (over?: Partial<GetAdminProductResponse>): GetAdminProductRespons
   // NULL is the Stage 7 default: sold at every branch.
   locationId: null,
   locationName: null,
+  visibleMobile: true,
+  visibleMember: true,
+  visiblePos: true,
   createdAt: '2026-02-01T00:00:00.000Z',
   description: '',
   images: [],

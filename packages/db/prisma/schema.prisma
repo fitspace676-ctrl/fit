@@ -1527,6 +1527,12 @@ model Product {
   /// outage, and Stage 4 already settled that direction for inventory. It narrows
   /// the catalogue an operator browses, not the sale in front of them.
   locationId        String?
+  /// Which products list it: the mobile shop, the member portal shop, the POS
+  /// till. The admin shop pages always show it. Display only, like the same flags
+  /// on `SubscriptionPlan`; default `true`, so every existing product stays listed.
+  visibleMobile     Boolean       @default(true)
+  visibleMember     Boolean       @default(true)
+  visiblePos        Boolean       @default(true)
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 

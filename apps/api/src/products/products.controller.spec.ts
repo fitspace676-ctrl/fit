@@ -28,7 +28,7 @@ describe('ProductsController', () => {
     it('parses the query and delegates the validated gymId to the service', async () => {
       const result = await ctx.controller.list({ gymId: 'gym-1' });
 
-      expect(ctx.listProducts).toHaveBeenCalledWith({ gymId: 'gym-1' });
+      expect(ctx.listProducts).toHaveBeenCalledWith({ gymId: 'gym-1', channel: 'mobile' });
       expect(result).toEqual({ products: [] });
     });
 
@@ -51,15 +51,29 @@ describe('ProductsController', () => {
 
       await ctx.controller.list({ gymId: 'gym-1' }, 'Bearer tok');
 
-      expect(ctx.resolve).toHaveBeenCalledWith({ gymId: 'gym-1', authorization: 'Bearer tok' });
-      expect(ctx.listProducts).toHaveBeenCalledWith({ gymId: 'gym-1', locationId: 'loc-home' });
+      expect(ctx.resolve).toHaveBeenCalledWith({
+        gymId: 'gym-1',
+        channel: 'mobile',
+        authorization: 'Bearer tok',
+      });
+      expect(ctx.listProducts).toHaveBeenCalledWith({
+        gymId: 'gym-1',
+        channel: 'mobile',
+        locationId: 'loc-home',
+      });
     });
 
     it('lists every branch for an anonymous visitor', async () => {
       await ctx.controller.list({ gymId: 'gym-1' });
 
-      expect(ctx.resolve).toHaveBeenCalledWith({ gymId: 'gym-1', authorization: undefined });
-      expect(ctx.listProducts.mock.calls[0]).toEqual([{ gymId: 'gym-1', locationId: undefined }]);
+      expect(ctx.resolve).toHaveBeenCalledWith({
+        gymId: 'gym-1',
+        channel: 'mobile',
+        authorization: undefined,
+      });
+      expect(ctx.listProducts.mock.calls[0]).toEqual([
+        { gymId: 'gym-1', channel: 'mobile', locationId: undefined },
+      ]);
     });
 
     it('hands a same-gym override to the resolver and lists that branch', async () => {
@@ -70,7 +84,11 @@ describe('ProductsController', () => {
       expect(ctx.resolve).toHaveBeenCalledWith(
         expect.objectContaining({ gymId: 'gym-1', locationId: 'loc-2' }),
       );
-      expect(ctx.listProducts).toHaveBeenCalledWith({ gymId: 'gym-1', locationId: 'loc-2' });
+      expect(ctx.listProducts).toHaveBeenCalledWith({
+        gymId: 'gym-1',
+        channel: 'mobile',
+        locationId: 'loc-2',
+      });
     });
 
     it("404s another gym's branch without listing anything", async () => {

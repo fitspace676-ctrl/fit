@@ -39,6 +39,9 @@ interface ProductRecord {
   /** Stage 7 exclusivity: `null` means "offered at every branch". */
   locationId: string | null;
   location: { name: string } | null;
+  visibleMobile: boolean;
+  visibleMember: boolean;
+  visiblePos: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -75,6 +78,9 @@ const row = (over?: Partial<ProductRecord>): ProductRecord => ({
   // with the branch rows below, which are where the UNITS are.
   locationId: null,
   location: null,
+  visibleMobile: true,
+  visibleMember: true,
+  visiblePos: true,
   createdAt: new Date('2026-02-01T00:00:00.000Z'),
   updatedAt: new Date('2026-02-02T00:00:00.000Z'),
   ...over,
@@ -254,6 +260,9 @@ const createInput = (over?: Partial<CreateProductData>): CreateProductData => ({
   categoryId: null,
   // NULL is the Stage 7 default: sold at every branch, not "unattributed".
   locationId: null,
+  visibleMobile: true,
+  visibleMember: true,
+  visiblePos: true,
   ...over,
 });
 
@@ -674,6 +683,9 @@ describe('AdminProductsService', () => {
         ],
         variants: VARIANTS,
         locationId: null,
+        visibleMobile: true,
+        visibleMember: true,
+        visiblePos: true,
         updatedAt: '2026-02-02T00:00:00.000Z',
       });
     });
@@ -709,6 +721,18 @@ describe('AdminProductsService', () => {
         status: 'INACTIVE',
         images: ['https://cdn.example.com/gym-1/products/a.jpg'],
         variants: VARIANTS,
+      });
+    });
+
+    it('lists a new product everywhere unless a channel is switched off', async () => {
+      const { service, create } = setup();
+
+      await service.createProduct(createInput({ visiblePos: false }));
+
+      expect(create.mock.calls[0]?.[0]?.data).toMatchObject({
+        visibleMobile: true,
+        visibleMember: true,
+        visiblePos: false,
       });
     });
 
@@ -817,6 +841,24 @@ describe('AdminProductsService', () => {
         service.updateProduct('p-1', updateInput({ categoryId: 'other-gym' })),
       ).rejects.toThrow(NotFoundException);
       expect(update).not.toHaveBeenCalled();
+    });
+
+    it('switches a channel off, and leaves the channels alone when none are sent', async () => {
+      const ctx = setup({ findFirst: row() });
+      await ctx.service.updateProduct('p-1', updateInput({ visibleMobile: false }));
+      expect(ctx.update.mock.calls[0]?.[0]?.data).toMatchObject({ visibleMobile: false });
+
+      vi.clearAllMocks();
+      const bare = setup({ findFirst: row() });
+      await bare.service.updateProduct('p-1', {
+        ...updateInput(),
+        visibleMobile: undefined,
+        visibleMember: undefined,
+        visiblePos: undefined,
+      });
+      const data = bare.update.mock.calls[0]?.[0]?.data;
+      expect(data?.visibleMobile).toBeUndefined();
+      expect(data?.visiblePos).toBeUndefined();
     });
 
     it('re-shelves the product, and un-shelves it on null', async () => {
@@ -1175,7 +1217,8 @@ describe('POS sellable positions', () => {
       }),
     ]);
     const where = ctx.findMany.mock.calls[0]![0].where;
-    expect(where).toMatchObject({ gymId: 'gym-1', status: 'ACTIVE' });
+    // The till lists only the products marked for the POS.
+    expect(where).toMatchObject({ gymId: 'gym-1', status: 'ACTIVE', visiblePos: true });
     expect(where?.AND).toBeDefined();
     expect(ctx.branchFindMany).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -161,6 +161,9 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
           lowStockThreshold: product.lowStockThreshold,
           categoryId: product.category?.id ?? null,
           locationId: product.locationId,
+          visibleMobile: product.visibleMobile,
+          visibleMember: product.visibleMember,
+          visiblePos: product.visiblePos,
         }}
       />
     </div>
