@@ -36,7 +36,13 @@
 // {@link configureSession}.
 
 import type { AppleAuthInput, GoogleAuthInput, MemberSignupInput, RegisterInput } from '@fit/types';
-import { authApi, type AuthApi, type AuthCallOptions } from '../api/auth';
+import {
+  authApi,
+  type AuthApi,
+  type AuthCallOptions,
+  type MobileResetPasswordInput,
+  type PhonePasswordResetRequest,
+} from '../api/auth';
 import { env } from '../env';
 import type { ApiError } from '../http/api-error';
 import { apiFetch } from '../http/api-client';
@@ -494,7 +500,7 @@ export async function completeEmailVerification(
  * signed out — the point of resetting a possibly-compromised password.
  */
 export async function completePasswordReset(
-  input: { token: string; password: string },
+  input: MobileResetPasswordInput,
   options?: AuthCallOptions,
 ): Promise<SignInResult> {
   return adopt(await deps.authApi.resetPassword(input, options), undefined);
@@ -556,16 +562,18 @@ export async function signUpMember(
 }
 
 /**
- * Request a password-reset email. Deliberately indistinguishable whether or not
+ * Request a password-reset email or SMS. Deliberately indistinguishable whether or not
  * the address exists — the screen must not branch on the response. `authStrict`.
  */
 export async function requestPasswordReset(
-  email: string,
+  identifier: string | PhonePasswordResetRequest,
   options?: AuthCallOptions,
 ): Promise<{ message: string }> {
   const gymSlug = resolveGymSlug();
   return deps.authApi.forgotPassword(
-    { email, ...(gymSlug === undefined ? {} : { gymSlug }) },
+    typeof identifier === 'string'
+      ? { email: identifier, ...(gymSlug === undefined ? {} : { gymSlug }) }
+      : identifier,
     options,
   );
 }

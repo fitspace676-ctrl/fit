@@ -86,6 +86,14 @@ import {
   parseRetryAfter,
 } from '../http/api-error';
 
+// This mobile branch predates the shared SMS reset input types. Keep the
+// email types from @fit/types and extend only the transport contract locally.
+export type PhonePasswordResetRequest = { phone: string; gymSlug?: string };
+export type MobileForgotPasswordInput = ForgotPasswordInput | PhonePasswordResetRequest;
+export type MobileResetPasswordInput =
+  | ResetPasswordInput
+  | (PhonePasswordResetRequest & { code: string; password: string });
+
 /** A login needs the member to choose one of the gyms their credentials opened. */
 export class GymSelectionRequiredError extends ApiError {
   constructor(readonly gyms: GymSelectionOption[]) {
@@ -147,11 +155,11 @@ export interface AuthApi {
   verifyEmail(token: string, options?: AuthCallOptions): Promise<TokenPair>;
   /** `POST /auth/forgot-password` — always the same generic acknowledgement. `authStrict`. */
   forgotPassword(
-    input: ForgotPasswordInput,
+    input: MobileForgotPasswordInput,
     options?: AuthCallOptions,
   ): Promise<ForgotPasswordResponse>;
   /** `POST /auth/reset-password` — consumes the token, sets the password, issues a session. `authStrict`. */
-  resetPassword(input: ResetPasswordInput, options?: AuthCallOptions): Promise<TokenPair>;
+  resetPassword(input: MobileResetPasswordInput, options?: AuthCallOptions): Promise<TokenPair>;
   /** `POST /auth/google` — verifies a Google **ID token** and issues a session. */
   google(input: GoogleAuthInput, options?: AuthCallOptions): Promise<TokenPair>;
   /** `POST /auth/apple` — verifies an Apple **ID token** and issues a session. */

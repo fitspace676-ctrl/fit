@@ -5494,6 +5494,8 @@
       }
     },
     "forgot": {
+      "identifierSubtitle": "Enter your email for a reset link or your phone number for an SMS code.",
+      "sendInstructions": "Send reset instructions",
       "title": "Reset your password",
       "subtitle": "Enter your email and we’ll send you a link to reset your password.",
       "submit": "Send reset link",
@@ -5502,6 +5504,12 @@
       "backToLogin": "Back to sign in"
     },
     "reset": {
+      "smsSent": "If this number is registered with your gym, an SMS code is on its way. Enter the code and a new password.",
+      "codeLabel": "6-digit SMS code",
+      "codeRequired": "Enter the 6-digit code.",
+      "codeInvalid": "The code is wrong or has expired.",
+      "resend": "Send the code again",
+      "resendIn": "Send again in {seconds}s",
       "title": "Set a new password",
       "subtitle": "Choose a new password for your account.",
       "submit": "Update password",

@@ -119,6 +119,16 @@ describe('createAuthApi — the wire contract', () => {
         path: '/auth/reset-password',
         body: { token: 't', password: 'pw12345678' },
       },
+      {
+        run: (api) => api.forgotPassword({ phone: '+995555010203', gymSlug: 'sample-gym' }),
+        path: '/auth/forgot-password',
+        body: { audience: 'member', phone: '+995555010203', gymSlug: 'sample-gym' },
+      },
+      {
+        run: (api) => api.resetPassword({ phone: '+995555010203', gymSlug: 'sample-gym', code: '123456', password: 'invented-password' }),
+        path: '/auth/reset-password',
+        body: { phone: '+995555010203', gymSlug: 'sample-gym', code: '123456', password: 'invented-password' },
+      },
       // Both social routes take an **ID token**, not an authorization code —
       // the API verifies it against the provider's public keys itself.
       {

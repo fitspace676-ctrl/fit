@@ -31,6 +31,7 @@ const mockRequestPasswordReset = jest.fn<Promise<unknown>, unknown[]>();
 
 jest.mock('../../lib/auth/session', () => ({
   requestPasswordReset: (...args: unknown[]) => mockRequestPasswordReset(...args),
+  resolveGymSlug: () => 'sample-gym',
 }));
 
 /** A promise that never settles — the "request in flight" state. */
@@ -202,7 +203,7 @@ describe('forgot-password screen', () => {
     await waitFor(() => {
       expect(screen.getByTestId('forgot-sent')).toBeTruthy();
     });
-    expect(screen.getByText(/თუ ეს ელფოსტა დარეგისტრირებულია/)).toBeTruthy();
+    expect(screen.getByText(/თუ ელფოსტა სისტემაშია/)).toBeTruthy();
   });
 
   it('back goes to sign-in by replacing, and sends nothing', () => {
@@ -211,5 +212,30 @@ describe('forgot-password screen', () => {
     fireEvent.press(screen.getByTestId('forgot-back'));
     expect(mockReplace).toHaveBeenCalledWith('/login');
     expect(mockRequestPasswordReset).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('forgot-password · SMS', () => {
+  it('uses the login phone rule and opens the code step after a generic acknowledgement', async () => {
+    mockRequestPasswordReset.mockResolvedValue({ message: 'generic acknowledgement' });
+    renderApp(<ForgotPasswordScreen />);
+    fireEvent.changeText(screen.getByTestId('forgot-email-input'), '  +995555010203  ');
+    fireEvent.press(screen.getByTestId('forgot-submit'));
+    await act(async () => Promise.resolve());
+    expect(mockRequestPasswordReset).toHaveBeenCalledWith({ phone: '+995555010203', gymSlug: 'sample-gym' });
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: '/reset-password', params: { phone: '+995555010203', gymSlug: 'sample-gym' },
+    });
+    expect(screen.queryByTestId('forgot-sent')).toBeNull();
+  });
+
+  it('does not open the code step when sending fails', async () => {
+    mockRequestPasswordReset.mockRejectedValue(new ApiError({ status: 503, code: 'UNAVAILABLE' }));
+    renderApp(<ForgotPasswordScreen />);
+    fireEvent.changeText(screen.getByTestId('forgot-email-input'), '+995555010203');
+    fireEvent.press(screen.getByTestId('forgot-submit'));
+    expect(await screen.findByTestId('forgot-error')).toBeTruthy();
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 });

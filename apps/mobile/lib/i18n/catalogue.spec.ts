@@ -141,8 +141,9 @@ describe('the member slice', () => {
     // A plan's period is any number of days, weeks or months, or one-time
     // (`common.planPeriod.per.*` / `.length.*` / `.oneTime`, 9 keys): → 1233.
     // The door button and its refusals (`mobile.door.*`, 27 keys): → 1260.
-    expect(enKeys).toHaveLength(1260);
-    expect(kaKeys).toHaveLength(1260);
+    // Phone password reset adds eight bilingual messages → 1268.
+    expect(enKeys).toHaveLength(1268);
+    expect(kaKeys).toHaveLength(1268);
   });
 });
 

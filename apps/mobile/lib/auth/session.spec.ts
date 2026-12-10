@@ -20,6 +20,7 @@ import {
 import {
   SIGN_OUT_TIMEOUT_MS,
   configureSession,
+  completePasswordReset,
   deleteAccount,
   ensureFreshSession,
   getActiveGymSnapshot,
@@ -864,5 +865,25 @@ describe('deleteAccount', () => {
     );
     await expect(deleteAccount()).rejects.toMatchObject({ code: 'ACCOUNT_DELETION_STAFF' });
     expect(getSessionSnapshot()).not.toBeNull();
+  });
+});
+
+
+describe('phone password reset session ownership', () => {
+  it('passes phone scope unchanged and persists the returned token pair', async () => {
+    const tokens = pair(FRESH_EXP);
+    const resetPassword = vi.fn(() => Promise.resolve(tokens));
+    const forgotPassword = vi.fn(() => Promise.resolve({ message: 'generic acknowledgement' }));
+    configureSession({ authApi: fakeAuthApi({ resetPassword, forgotPassword }) });
+    await hydrateAuth();
+    const phone = { phone: '+995555010203', gymSlug: 'sample-gym' };
+    await requestPasswordReset(phone);
+    expect(forgotPassword).toHaveBeenCalledWith(phone, undefined);
+    expect(getSessionState().status).toBe('signed-out');
+    const input = { ...phone, code: '123456', password: 'invented-password' };
+    await completePasswordReset(input);
+    expect(resetPassword).toHaveBeenCalledWith(input, undefined);
+    expect(getSessionSnapshot()).toEqual(tokens);
+    expect(getSessionState().status).toBe('signed-in');
   });
 });

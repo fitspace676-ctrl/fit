@@ -40,6 +40,9 @@ export function authErrorKey(error: unknown): MessageKey {
   }
   // A wrong address or password is the user's to fix at the field, and the
   // generic "try again" would tell them to repeat the same thing.
+  if (error.status === 400 && error.code === 'RESET_CODE_INVALID') {
+    return 'auth.reset.codeInvalid';
+  }
   if (error.code === 'INVALID_CREDENTIALS') {
     return 'auth.login.errors.invalidCredentials';
   }

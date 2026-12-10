@@ -1,20 +1,5 @@
-// Request a password-reset link.
-//
-// ## The confirmation must not depend on the answer
-//
-// `POST /auth/forgot-password` is deliberately indistinguishable whether or not
-// the address exists — that is an account-enumeration defence, and a screen that
-// branches on the response throws it away. So this screen has exactly one
-// success state, shown for every 2xx, and its wording ("if that email is
-// registered…") is chosen to be true in both cases.
-//
-// The sentence is OURS (`auth.forgot.sent`), not the API's. The endpoint answers
-// with one hardcoded English sentence — constant, by design — and rendering it
-// verbatim puts an English line in the middle of a Georgian screen. `apps/web`
-// hit this and fixed it the same way; the catalogue key was already there.
-//
-// `authStrict`: 5 per 900s. Same cool-down as register and reset.
-
+// Request an email link or an SMS code; never branch on account existence.
+import { loginIdentifier } from '@fit/types';
 import { Alert as Advisory, Button, spacing } from '@fit/ui-mobile';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
@@ -26,7 +11,7 @@ import { AuthField } from '../../components/auth/field';
 import { CoolDownNotice, OfflineNotice } from '../../components/auth/notices';
 import { coolDownSecondsFor, useCoolDown } from '../../components/auth/use-cool-down';
 import { useIsOnline } from '../../components/auth/use-online';
-import { requestPasswordReset } from '../../lib/auth/session';
+import { requestPasswordReset, resolveGymSlug } from '../../lib/auth/session';
 import type { MessageKey } from '../../lib/i18n/keys';
 import { useI18n } from '../../providers/I18nProvider';
 
@@ -47,10 +32,19 @@ export default function ForgotPasswordScreen() {
     if (blocked) return;
     setPending(true);
     setErrorKey(null);
-    requestPasswordReset(email)
+    const identifier = loginIdentifier(email);
+    const gymSlug = resolveGymSlug();
+    const phoneRequest = 'phone' in identifier
+      ? { phone: identifier.phone, ...(gymSlug ? { gymSlug } : {}) }
+      : null;
+    requestPasswordReset(phoneRequest ?? email)
       .then(() => {
         setPending(false);
-        setSent(true);
+        if (phoneRequest) {
+          router.replace({ pathname: '/reset-password', params: phoneRequest });
+        } else {
+          setSent(true);
+        }
       })
       .catch((error: unknown) => {
         setPending(false);
@@ -89,7 +83,7 @@ export default function ForgotPasswordScreen() {
       <AuthScreen
         testID="forgot"
         title={t('auth.forgot.title')}
-        subtitle={t('auth.forgot.subtitle')}
+        subtitle={t('auth.forgot.identifierSubtitle')}
         onBack={backToLogin}
         // Nothing is left to send, so the way out takes the action's place.
         footer={backLink}
@@ -109,7 +103,7 @@ export default function ForgotPasswordScreen() {
     <AuthScreen
       testID="forgot"
       title={t('auth.forgot.title')}
-      subtitle={t('auth.forgot.subtitle')}
+      subtitle={t('auth.forgot.identifierSubtitle')}
       onBack={backToLogin}
       footer={
         <Button
@@ -117,7 +111,7 @@ export default function ForgotPasswordScreen() {
           variant="primary"
           size="lg"
           fullWidth
-          label={t('auth.forgot.submit')}
+          label={t('auth.forgot.sendInstructions')}
           busyLabel={t('auth.forgot.submitting')}
           busy={pending}
           disabled={coolDown.active || !online}
@@ -138,17 +132,17 @@ export default function ForgotPasswordScreen() {
 
       <AuthField
         testID="forgot-email"
-        label={t('auth.fields.email')}
-        placeholder={t('auth.fields.emailPlaceholder')}
+        label={t('auth.fields.emailOrPhone')}
+        placeholder={t('auth.fields.emailOrPhonePlaceholder')}
         value={email}
         onChangeText={setEmail}
         disabled={pending}
         invalid={errorKey !== null}
-        keyboardType="email-address"
+        keyboardType="default"
         autoCapitalize="none"
         autoCorrect={false}
-        autoComplete="email"
-        textContentType="emailAddress"
+        autoComplete="username"
+        textContentType="username"
         // The only field on the screen, so there is no chain — "go" straight to
         // submit rather than a "next" that has nowhere to go.
         returnKeyType="go"
