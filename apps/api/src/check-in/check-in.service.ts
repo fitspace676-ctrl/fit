@@ -15,6 +15,7 @@ import type {
 } from '@fit/types';
 import { AutomationExecutorService } from '../automation/automation-executor.service';
 import { atLocation } from '../common/location-filter.util';
+import { inGymSince } from './in-gym-window';
 import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import { TenantContext } from '../common/tenant/tenant.context';
 import { ActivityStreamService } from '../live/activity-stream.service';
@@ -200,8 +201,8 @@ export class CheckInService {
   /**
    * The reception KPI snapshot (`GET /admin/check-ins/stats`). All figures are
    * "today", scoped to the caller's gym: total arrivals, members on-site now
-   * (kept simple — today's distinct arrivals, since there is no checkout event
-   * yet), the busiest single hour's arrival count, and no-shows (0 until an
+   * (distinct members who checked in within the {@link inGymSince} window; only entries
+   * are recorded, so leaving is assumed after that), the busiest single hour's arrival count, and no-shows (0 until an
    * expected-attendance source exists). The distinct + peak figures derive from
    * the day's arrival timestamps in one pass, so this is a single scoped query.
    *
@@ -212,19 +213,26 @@ export class CheckInService {
    * badge, so the branch filter is what lets the badge count one branch's arrivals.
    */
   async getStats(query: CheckInStatsQuery = {}): Promise<CheckInStatsResponse> {
-    const rows = await this.prisma.client.checkIn.findMany({
+    const dayStart = startOfToday();
+    const since = inGymSince(new Date());
+    // One read covers both windows: just after midnight the last hour reaches back
+    // into yesterday, so the read starts at whichever bound is earlier.
+    const recent = await this.prisma.client.checkIn.findMany({
       where: {
         gymId: this.tenant.gymId,
-        checkedInAt: { gte: startOfToday() },
+        checkedInAt: { gte: since < dayStart ? since : dayStart },
         ...atLocation(query.locationId),
       },
       select: { gymMemberId: true, checkedInAt: true },
     });
+    const rows = recent.filter((row) => row.checkedInAt >= dayStart);
 
-    const distinctMembers = new Set<string>();
+    const inGym = new Set<string>();
+    for (const row of recent) {
+      if (row.checkedInAt >= since) inGym.add(row.gymMemberId);
+    }
     const perHour = new Map<number, number>();
     for (const row of rows) {
-      distinctMembers.add(row.gymMemberId);
       const hour = row.checkedInAt.getHours();
       perHour.set(hour, (perHour.get(hour) ?? 0) + 1);
     }
@@ -232,7 +240,7 @@ export class CheckInService {
 
     return {
       checkedInToday: rows.length,
-      inGymNow: distinctMembers.size,
+      inGymNow: inGym.size,
       peakToday,
       // No expected-attendance source yet (bookings-driven, Phase 5/6); the field
       // is on the contract so the card renders without a later change.

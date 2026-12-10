@@ -152,24 +152,23 @@ export const dashboardViewerSchema = z.object({
 });
 export type DashboardViewer = z.infer<typeof dashboardViewerSchema>;
 
-/** One area (a real active {@link Location}) with its live occupancy today. */
+/** One area (a real active {@link Location}) with the members inside it now. */
 export const dashboardAreaSchema = z.object({
   /** The location's name — the area label. */
   name: z.string(),
-  /** The location's configured capacity (0 when unset). */
-  capacity: z.number().int().nonnegative(),
-  /** Today's check-ins carrying this location's id (0 is a valid quiet area). */
+  /** Distinct members who checked in here within the last hour (0 is a quiet area). */
   occupancy: z.number().int().nonnegative(),
 });
 export type DashboardArea = z.infer<typeof dashboardAreaSchema>;
 
-/** The "in the gym now" live occupancy card, from today's real check-ins. */
+/**
+ * The "in the gym now" card. Only entries are recorded, so a member is taken to be
+ * inside for one hour after their latest check-in.
+ */
 export const dashboardInGymNowSchema = z.object({
-  /** Distinct members with a check-in today (no checkout event exists yet). */
+  /** Distinct members who checked in within the last hour. */
   current: z.number().int().nonnegative(),
-  /** SUM of active locations' capacities — the gym's total headroom. */
-  capacity: z.number().int().nonnegative(),
-  /** Per active location: its capacity + today's check-ins there. */
+  /** Per active location: the members who checked in there within the last hour. */
   areas: z.array(dashboardAreaSchema),
 });
 export type DashboardInGymNow = z.infer<typeof dashboardInGymNowSchema>;

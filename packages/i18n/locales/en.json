@@ -335,7 +335,7 @@
           "checkedIn": "Checked in today",
           "peak": "Peak: {count} at once",
           "inGym": "In the gym now",
-          "inGymFoot": "Arrivals in the last hours",
+          "inGymFoot": "Checked in during the last hour",
           "classes": "Classes today",
           "noClasses": "No classes today",
           "pt": "PT today",
@@ -817,9 +817,8 @@
       "inGymNow": {
         "title": "In the gym now",
         "live": "Live",
-        "of": "of {capacity}",
-        "quiet": "Quiet right now. No members checked in today yet.",
-        "capacity": "{pct}% of capacity in use across {areas, plural, one {# area} other {# areas}}."
+        "quiet": "Nobody has checked in during the last hour.",
+        "caption": "{count, plural, one {member} other {members}} checked in during the last hour."
       },
       "metrics": {
         "aria": "Key metrics"
