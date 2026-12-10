@@ -203,8 +203,9 @@ export type CheckInStatsQuery = z.infer<typeof checkInStatsQuerySchema>;
  * "today" figures scoped to the caller's gym (and to one branch when the query
  * names one):
  *   • `checkedInToday`  — total arrivals recorded today.
- *   • `inGymNow`        — members currently on-site (kept simple: today's distinct
- *                         arrivals, since there is no checkout event yet).
+ *   • `inGymNow`        — members taken to be on-site: distinct members who
+ *                         checked in within the last hour (only entries are
+ *                         recorded, so leaving is assumed after an hour).
  *   • `peakToday`       — the busiest single hour's arrival count today.
  *   • `noShowsToday`    — expected members who have not checked in yet (0 until an
  *                         expected-attendance source exists; on the contract now

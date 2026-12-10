@@ -344,19 +344,26 @@ describe('CheckInService.listToday', () => {
 
 describe('CheckInService.getStats', () => {
   it('narrows every figure to one branch — the badge counts that branch alone', async () => {
-    const { service, checkIn } = setup();
-    checkIn.findMany.mockResolvedValueOnce([
-      { gymMemberId: 'gm-1', checkedInAt: new Date('2026-07-04T10:05:00.000Z') },
-      { gymMemberId: 'gm-1', checkedInAt: new Date('2026-07-04T10:40:00.000Z') },
-      { gymMemberId: 'gm-2', checkedInAt: new Date('2026-07-04T12:00:00.000Z') },
-    ]);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-07-04T12:30:00.000Z'));
+    try {
+      const { service, checkIn } = setup();
+      checkIn.findMany.mockResolvedValueOnce([
+        { gymMemberId: 'gm-1', checkedInAt: new Date('2026-07-04T10:05:00.000Z') },
+        { gymMemberId: 'gm-1', checkedInAt: new Date('2026-07-04T10:40:00.000Z') },
+        { gymMemberId: 'gm-2', checkedInAt: new Date('2026-07-04T12:00:00.000Z') },
+      ]);
 
-    const stats = await service.getStats({ locationId: 'loc-vake' });
+      const stats = await service.getStats({ locationId: 'loc-vake' });
 
-    expect(checkIn.findMany.mock.calls[0]![0].where).toMatchObject({ locationId: 'loc-vake' });
-    // All four derive from the same filtered set: peak is the busiest hour AT the
-    // branch, in-gym-now the distinct people on THAT floor.
-    expect(stats).toEqual({ checkedInToday: 3, inGymNow: 2, peakToday: 2, noShowsToday: 0 });
+      expect(checkIn.findMany.mock.calls[0]![0].where).toMatchObject({ locationId: 'loc-vake' });
+      // All four derive from the same filtered set: peak is the busiest hour AT the
+      // branch. Only entries are recorded, so in-gym-now is who checked in within
+      // the last hour: gm-2 at 12:00, not gm-1, whose latest entry is 10:40.
+      expect(stats).toEqual({ checkedInToday: 3, inGymNow: 1, peakToday: 2, noShowsToday: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stays gym-wide with no branch', async () => {
