@@ -181,7 +181,11 @@
         "errorNetwork": "Could not upload the photo. Check your connection and try again.",
         "notEnabled": "Your gym does not have its own mobile app.",
         "storageUnavailable": "File storage is not available right now. Please try again later.",
-        "saveError": "Could not save the photo. Please try again."
+        "saveError": "Could not save the photo. Please try again.",
+        "logoLabel": "Show the logo over the photo",
+        "logoHint": "Turn this off if the photo already is your logo, so the sign-in screen does not show it twice.",
+        "logoSaved": "Saved. The app shows the change the next time it refreshes its settings.",
+        "logoSaveError": "The change could not be saved. Please try again."
       }
     },
     "login": {

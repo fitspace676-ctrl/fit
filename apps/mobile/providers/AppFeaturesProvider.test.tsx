@@ -8,6 +8,7 @@ import {
   AppFeatureScreen,
   AppFeaturesProvider,
   useAppLoginImage,
+  useAppLoginLogo,
 } from './AppFeaturesProvider';
 
 const NO_COLOR = {
@@ -17,11 +18,19 @@ const NO_COLOR = {
   inheritedPrimaryColorSource: null,
   onPrimaryColor: null,
 } as const;
-const NO_PHOTO = { loginImageUrl: null, loginImageSource: null, ...NO_COLOR } as const;
+const NO_PHOTO = {
+  loginImageUrl: null,
+  loginImageSource: null,
+  loginLogo: true,
+  ...NO_COLOR,
+} as const;
 const PHOTO = 'https://pub-test.r2.dev/gym-a/logos/hero.jpg';
 
 function LoginImageProbe() {
   return <MockText testID="login-image">{useAppLoginImage() ?? 'none'}</MockText>;
+}
+function LoginLogoProbe() {
+  return <MockText testID="login-logo">{useAppLoginLogo() ? 'on' : 'off'}</MockText>;
 }
 
 const mockGetSettings = jest.fn<Promise<MobileAppSettings>, [string, unknown]>();
@@ -50,6 +59,7 @@ function app() {
         <MockText>Screen contents</MockText>
       </AppFeatureScreen>
       <LoginImageProbe />
+      <LoginLogoProbe />
     </AppFeaturesProvider>
   );
 }
@@ -117,10 +127,28 @@ it('hands the resolved sign-in photo to the login screen', async () => {
     features: DEFAULT_MOBILE_APP_FEATURES,
     loginImageUrl: PHOTO,
     loginImageSource: 'portal',
+    loginLogo: true,
     ...NO_COLOR,
   });
   setup();
   await waitFor(() => expect(screen.getByTestId('login-image').props.children).toBe(PHOTO));
+});
+it("hands the gym's logo-over-photo switch to the login screen", async () => {
+  mockGetSettings.mockResolvedValue({
+    enabled: true,
+    features: DEFAULT_MOBILE_APP_FEATURES,
+    loginImageUrl: PHOTO,
+    loginImageSource: 'portal',
+    loginLogo: false,
+    ...NO_COLOR,
+  });
+  setup();
+  await waitFor(() => expect(screen.getByTestId('login-logo').props.children).toBe('off'));
+});
+it('keeps the logo while the settings are still loading', () => {
+  mockGetSettings.mockReturnValue(new Promise<MobileAppSettings>(() => undefined));
+  setup();
+  expect(screen.getByTestId('login-logo').props.children).toBe('on');
 });
 it('shows no sign-in photo for a gym without an app', async () => {
   mockGetSettings.mockResolvedValue({
@@ -128,6 +156,7 @@ it('shows no sign-in photo for a gym without an app', async () => {
     features: DEFAULT_MOBILE_APP_FEATURES,
     loginImageUrl: PHOTO,
     loginImageSource: 'app',
+    loginLogo: true,
     primaryColor: '#facc15',
     primaryColorSource: 'app',
     inheritedPrimaryColor: null,
@@ -144,6 +173,7 @@ it("hands the gym's colour to the theme, for this gym's slug", async () => {
     features: DEFAULT_MOBILE_APP_FEATURES,
     loginImageUrl: null,
     loginImageSource: null,
+    loginLogo: true,
     primaryColor: '#1e3a8a',
     primaryColorSource: 'app',
     inheritedPrimaryColor: null,

@@ -444,6 +444,9 @@ model Gym {
   /// The mobile app's own sign-in photograph (R2 public URL under `{gymId}/logos/`).
   /// Null inherits `settings.memberPortal.loginImageUrl`; see resolveMobileAppLoginImage.
   mobileAppLoginImageUrl String?
+  /// Whether the app draws the gym's logo over its sign-in photo. Off for a gym
+  /// whose sign-in photo already is its logo, so the screen does not show it twice.
+  mobileAppLoginLogo     Boolean           @default(true)
   /// The mobile app's own accent colour (`#rrggbb`). Null inherits the member
   /// portal's, then the brand's; see resolveMobileAppPrimaryColor.
   mobileAppPrimaryColor  String?

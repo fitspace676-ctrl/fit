@@ -16,6 +16,7 @@ const SELECT = {
   mobileAppEnabled: true,
   mobileAppFeatures: true,
   mobileAppLoginImageUrl: true,
+  mobileAppLoginLogo: true,
   mobileAppPrimaryColor: true,
   settings: true,
 };
@@ -37,6 +38,7 @@ function setup(
     mobileAppEnabled: enabled,
     mobileAppFeatures: { shop: false },
     mobileAppLoginImageUrl: own,
+    mobileAppLoginLogo: true,
     mobileAppPrimaryColor: colors.app ?? null,
     settings: {
       memberPortal: { loginImageUrl: portal, primaryColor: colors.portal },
@@ -78,6 +80,7 @@ describe('mobile app settings isolation', () => {
       features,
       loginImageUrl: null,
       loginImageSource: null,
+      loginLogo: true,
       ...NO_COLOR,
     });
     expect(ctx.update).toHaveBeenCalledWith({
@@ -108,6 +111,7 @@ describe('mobile app settings isolation', () => {
       features: { ...DEFAULT_MOBILE_APP_FEATURES, shop: false },
       loginImageUrl: null,
       loginImageSource: null,
+      loginLogo: true,
       ...NO_COLOR,
     });
     expect(ctx.findUnique).toHaveBeenCalledWith({
@@ -232,6 +236,24 @@ describe('mobile app settings isolation', () => {
       expect(() => ctx.controller.update(body)).toThrow(BadRequestException);
     }
     await expect(setup(false).service.update({ primaryColor: '#1e3a8a' })).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+  it('saves the logo-over-photo switch alone for the session tenant', async () => {
+    const ctx = setup(true, null, PORTAL);
+    expect(await ctx.controller.update({ loginLogo: false })).toMatchObject({
+      loginLogo: false,
+      loginImageUrl: PORTAL,
+      features: { ...DEFAULT_MOBILE_APP_FEATURES, shop: false },
+    });
+    expect(ctx.update).toHaveBeenCalledWith({
+      where: { id: 'gym-a', mobileAppEnabled: true },
+      data: { mobileAppLoginLogo: false },
+    });
+    for (const body of [{ loginLogo: 'no' }, { loginLogo: false, gymId: 'gym-b' }]) {
+      expect(() => ctx.controller.update(body)).toThrow(BadRequestException);
+    }
+    await expect(setup(false).service.update({ loginLogo: false })).rejects.toBeInstanceOf(
       ForbiddenException,
     );
   });

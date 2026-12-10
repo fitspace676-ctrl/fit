@@ -291,6 +291,12 @@ export interface AuthScreenProps {
   brand?: boolean;
   /** The gym's sign-in photo, drawn as the top hero band (decision 7). */
   hero?: string | null;
+  /**
+   * Whether the logo is drawn over that photo. Off for a gym whose photo already
+   * is its logo, so the screen does not show it twice. Without a photo the logo
+   * always shows.
+   */
+  heroLogo?: boolean;
   /** Forwarded to `Screen`; `${testID}-header`, `-scroll`, `-footer`, `-nav-back`, `-brand` follow. */
   testID: string;
 }
@@ -304,13 +310,17 @@ export function AuthScreen({
   onBack,
   brand = false,
   hero = null,
+  heroLogo = true,
   testID,
 }: AuthScreenProps) {
   const { t } = useI18n();
   // Keyed by URL: a new photo gets a fresh chance after an old one failed.
   const [failedHero, setFailedHero] = useState<string | null>(null);
   const showHero = hero !== null && hero !== '' && failedHero !== hero;
-  const brandMark = brand ? <BrandMark testID={`${testID}-brand`} onPhoto={showHero} /> : null;
+  const brandMark =
+    brand && (!showHero || heroLogo) ? (
+      <BrandMark testID={`${testID}-brand`} onPhoto={showHero} />
+    ) : null;
   const leading =
     onBack === undefined ? null : (
       <IconButton
