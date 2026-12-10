@@ -7,7 +7,11 @@
 // save that fails on a date the desk was offered.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { gymStartDatePolicySchema, isStartDateWithinPolicy } from '@fit/types';
+import {
+  gymSettingsStoredSchema,
+  gymStartDatePolicySchema,
+  isStartDateWithinPolicy,
+} from '@fit/types';
 import { composeName, gymStartDateWindow, memberIntakeConfig } from './member-intake';
 
 /** A fixed instant: 2026-08-30 22:00 UTC — already 2026-08-31 in Tbilisi (UTC+4). */
@@ -81,6 +85,23 @@ describe('memberIntakeConfig', () => {
     // The default 14-day window still resolves, so the picker is bounded even
     // though nothing is currently asking it for a date.
     expect(config.startDateWindow).toEqual({ min: '2026-08-31', max: '2026-09-14' });
+  });
+});
+
+describe('memberIntakeConfig from GET /gyms/member-intake', () => {
+  it("uses the gym's own toggles and anchors the window on the gym's time zone", () => {
+    freeze();
+    const defaults = gymSettingsStoredSchema.parse({});
+    const config = memberIntakeConfig({
+      memberIntake: { ...defaults.memberIntake, email: false, personalId: false },
+      startDatePolicy: defaults.startDatePolicy,
+      timezone: 'Asia/Tbilisi',
+    });
+    expect(config.intake.email).toBe(false);
+    expect(config.intake.personalId).toBe(false);
+    expect(config.startDateWindow).toEqual(
+      gymStartDateWindow(defaults.startDatePolicy, 'Asia/Tbilisi'),
+    );
   });
 });
 

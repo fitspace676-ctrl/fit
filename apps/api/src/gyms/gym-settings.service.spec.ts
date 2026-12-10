@@ -144,6 +144,40 @@ describe('GymSettingsService', () => {
     });
   });
 
+  describe('getMemberIntake', () => {
+    it("returns the gym's stored intake toggles, start-date policy and time zone", async () => {
+      const { service, findFirst } = setup({
+        gym: {
+          name: 'Iron Gym',
+          settings: {
+            memberIntake: { email: false, personalId: false },
+            locale: { timezone: 'Asia/Tbilisi' },
+          },
+        },
+      });
+
+      const result = await service.getMemberIntake();
+
+      expect(findFirst.mock.calls[0]?.[0]).toMatchObject({ where: { id: 'gym-1' } });
+      const defaults = gymSettingsStoredSchema.parse({});
+      expect(result).toEqual({
+        memberIntake: { ...defaults.memberIntake, email: false, personalId: false },
+        startDatePolicy: defaults.startDatePolicy,
+        timezone: 'Asia/Tbilisi',
+      });
+    });
+
+    it('falls back to the defaults for a gym that never saved settings', async () => {
+      const { service } = setup({ gym: { name: 'Iron Gym', settings: null } });
+      const defaults = gymSettingsStoredSchema.parse({});
+      expect(await service.getMemberIntake()).toEqual({
+        memberIntake: defaults.memberIntake,
+        startDatePolicy: defaults.startDatePolicy,
+        timezone: defaults.locale.timezone,
+      });
+    });
+  });
+
   describe('updateSettings', () => {
     it('merges a partial locale patch onto the stored settings', async () => {
       const { service, update } = setup({

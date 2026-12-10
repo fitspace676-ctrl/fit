@@ -20,6 +20,7 @@ import {
   uploadGymPortalLogoSchema,
   type ClassRules,
   type GetGymSettingsResponse,
+  type MemberIntakeSettingsResponse,
   type UpdateGymSettingsResponse,
   type UploadGymLogoResponse,
   type UploadGymPortalImageResponse,
@@ -72,6 +73,19 @@ export class GymSettingsController {
   @RequirePermissions(Permission.GymManage)
   async update(@Body() body: unknown): Promise<UpdateGymSettingsResponse> {
     return this.settings.updateSettings(parse(updateGymSettingsSchema, body));
+  }
+
+  /**
+   * `GET /gyms/member-intake` — which fields the Add-Member form asks for and its
+   * start-date window. Guarded by {@link Permission.MemberWrite}, not `GymManage`:
+   * the receptionists and managers who register members must see the form the
+   * owner configured, and `POST /members` already enforces the same toggles.
+   */
+  @Get('member-intake')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.MemberWrite)
+  async getMemberIntake(): Promise<MemberIntakeSettingsResponse> {
+    return this.settings.getMemberIntake();
   }
 
   /**

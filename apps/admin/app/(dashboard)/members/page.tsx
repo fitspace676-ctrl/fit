@@ -13,7 +13,7 @@ import { getServerSession } from '@/lib/session';
 import { getActiveGymBrand } from '@/lib/active-gym';
 import { memberIntakeConfig } from '@/lib/member-intake';
 import { getActiveLocationId } from '@/lib/active-location-server';
-import { ApiError, fetchGymSettings, fetchMembers, fetchPaymentMethods } from '@/lib/api';
+import { ApiError, fetchMemberIntake, fetchMembers, fetchPaymentMethods } from '@/lib/api';
 import { Breadcrumbs, BreadcrumbItem } from '@astryxdesign/core/Breadcrumbs';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
@@ -154,7 +154,7 @@ export default async function MembersPage({
   // read leaves it the built-in ones.
   const intakeConfigPromise = canWrite
     ? Promise.all([
-        fetchGymSettings()
+        fetchMemberIntake()
           .then(memberIntakeConfig)
           .catch(() => memberIntakeConfig(null)),
         fetchPaymentMethods().then(

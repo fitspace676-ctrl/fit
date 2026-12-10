@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
-import { gymSettingsStoredSchema, type GymSettings } from '@fit/types';
+import { Permission, gymSettingsStoredSchema, type GymSettings } from '@fit/types';
+import { PERMISSIONS_KEY } from '../common/decorators/require-permissions.decorator';
 import { GymSettingsController } from './gym-settings.controller';
 import type { GymSettingsService } from './gym-settings.service';
 
@@ -20,6 +21,12 @@ function setup() {
   const getSettings = vi.fn(() => Promise.resolve(SETTINGS));
   const updateSettings = vi.fn(() => Promise.resolve(SETTINGS));
   const updateClassRules = vi.fn(() => Promise.resolve(RULES));
+  const INTAKE = {
+    memberIntake: SETTINGS.memberIntake,
+    startDatePolicy: SETTINGS.startDatePolicy,
+    timezone: SETTINGS.locale.timezone,
+  };
+  const getMemberIntake = vi.fn(() => Promise.resolve(INTAKE));
   const setLogo = vi.fn(() => Promise.resolve({ logoUrl: 'https://cdn/gym-1/logos/a.png' }));
   const setPortalImage = vi.fn(() =>
     Promise.resolve({ loginImageUrl: 'https://cdn/gym-1/logos/hero.jpg' }),
@@ -34,6 +41,7 @@ function setup() {
     getSettings,
     updateSettings,
     updateClassRules,
+    getMemberIntake,
     setLogo,
     setPortalImage,
     setPortalLogo,
@@ -44,6 +52,8 @@ function setup() {
     getSettings,
     updateSettings,
     updateClassRules,
+    getMemberIntake,
+    INTAKE,
     setLogo,
     setPortalImage,
     setPortalLogo,
@@ -92,6 +102,23 @@ describe('GymSettingsController', () => {
       await expect(
         ctx.controller.update({ locale: { timezone: 'Mars/Phobos' } }),
       ).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  describe('GET /gyms/member-intake', () => {
+    it('delegates to the service', async () => {
+      const result = await ctx.controller.getMemberIntake();
+      expect(ctx.getMemberIntake).toHaveBeenCalledOnce();
+      expect(result).toEqual(ctx.INTAKE);
+    });
+
+    it('is open to whoever registers members (MemberWrite), not only the owner', () => {
+      const handler = Object.getOwnPropertyDescriptor(
+        GymSettingsController.prototype,
+        'getMemberIntake',
+      )?.value as object;
+      const required: unknown = Reflect.getMetadata(PERMISSIONS_KEY, handler);
+      expect(required).toEqual([Permission.MemberWrite]);
     });
   });
 

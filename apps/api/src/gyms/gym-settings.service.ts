@@ -13,6 +13,7 @@ import {
   type GetGymSettingsResponse,
   type GymSettings,
   type GymSettingsStored,
+  type MemberIntakeSettingsResponse,
   type UpdateClassRulesInput,
   type UpdateGymSettingsInput,
   type UpdateGymSettingsResponse,
@@ -179,6 +180,22 @@ export class GymSettingsService {
     // enum, which Prisma's structural `JsonValue` does not accept even though the
     // runtime value is a plain string array. `toResponse` re-parses it anyway.
     return this.toResponse(nextName, next as unknown as Prisma.JsonValue);
+  }
+
+  /**
+   * `GET /gyms/member-intake` — the Add-Member form's slice of the settings: the
+   * intake toggles, the start-date policy and the gym's time zone. Read straight
+   * from the stored blob (fully defaulted) rather than through `getSettings`, which
+   * also resolves logos and every unrelated section.
+   */
+  async getMemberIntake(): Promise<MemberIntakeSettingsResponse> {
+    const gym = await this.loadGym();
+    const stored = gymSettingsStoredSchema.parse(gym.settings ?? {});
+    return {
+      memberIntake: stored.memberIntake,
+      startDatePolicy: stored.startDatePolicy,
+      timezone: stored.locale.timezone,
+    };
   }
 
   /** `GET /gyms/class-rules` — the cancellation cutoff and no-show block rule. */

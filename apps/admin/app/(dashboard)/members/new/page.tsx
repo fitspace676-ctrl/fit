@@ -7,7 +7,7 @@ import { Permission, roleHasPermission } from '@fit/types';
 import { getServerSession } from '@/lib/session';
 import { getActiveGymBrand } from '@/lib/active-gym';
 import { memberIntakeConfig } from '@/lib/member-intake';
-import { fetchGymSettings, fetchPaymentMethods } from '@/lib/api';
+import { fetchPaymentMethods, fetchMemberIntake } from '@/lib/api';
 import { Icon } from '@/components/ui';
 import { MemberForm } from '../member-form';
 
@@ -99,7 +99,7 @@ export default async function NewMemberPage() {
   // The payment-method picker lists the gym's own active methods (Settings →
   // Payment methods); a failed read leaves it the built-in ones.
   const [intakeConfig, paymentMethods] = await Promise.all([
-    fetchGymSettings()
+    fetchMemberIntake()
       .then(memberIntakeConfig)
       .catch(() => memberIntakeConfig(null)),
     fetchPaymentMethods().then(
