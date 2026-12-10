@@ -10,6 +10,8 @@ import {
   type ListMembersQuery,
 } from '@fit/types';
 import { getServerSession } from '@/lib/session';
+import { consoleCanAll } from '@/lib/console-permissions';
+import { getConsolePermissions } from '@/lib/permissions-server';
 import { getActiveGymBrand } from '@/lib/active-gym';
 import { memberIntakeConfig } from '@/lib/member-intake';
 import { getActiveLocationId } from '@/lib/active-location-server';
@@ -142,6 +144,11 @@ export default async function MembersPage({
   // "Add member" is a `MemberWrite` capability — shown only to staff who hold it.
   const session = await getServerSession();
   const canWrite = session !== null && roleHasPermission(session.role, Permission.MemberWrite);
+  // The Excel download is a bulk export of personal data: `ReportExport` on top of read.
+  const canExport = consoleCanAll(await getConsolePermissions(), [
+    Permission.MemberRead,
+    Permission.ReportExport,
+  ]);
 
   // The Add-Member drawer's field visibility is config-driven (Settings → Membership),
   // and so is the window its start-date picker is bounded to (Settings → Membership →
@@ -186,6 +193,7 @@ export default async function MembersPage({
         frozen={query.frozen}
         planId={query.planId ?? ''}
         canWrite={canWrite}
+        canExport={canExport}
       />
     );
   } catch (error) {

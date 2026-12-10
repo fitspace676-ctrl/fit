@@ -48,12 +48,23 @@ describe('buildReportWorkbook', () => {
     expect(text).toContain('name="A B C"');
   });
 
-  it('records every part in the end-of-central-directory (5 entries)', () => {
+  it('records every part in the end-of-central-directory (6 entries)', () => {
     const workbook = buildReportWorkbook('Report', headers, rows);
     const eocd = workbook.indexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
     expect(eocd).toBeGreaterThan(-1);
     // Total-entries field is 2 bytes at offset +10 from the EOCD signature.
-    expect(workbook.readUInt16LE(eocd + 10)).toBe(5);
+    expect(workbook.readUInt16LE(eocd + 10)).toBe(6);
+  });
+
+  it('sizes columns so headers fit, bolds and freezes the header row', () => {
+    const longHeader = 'საკონტაქტო პირის ტელეფონი';
+    const text = buildReportWorkbook('Report', [longHeader, 'Net'], rows).toString('utf8');
+    const width = Number(/<col min="1" max="1" width="(\d+)"/.exec(text)?.[1]);
+    expect(width).toBeGreaterThanOrEqual(longHeader.length + 2);
+    expect(text).toContain('<c r="A1" s="1" t="inlineStr">');
+    expect(text).toContain('<c r="A2" t="inlineStr">');
+    expect(text).toContain('state="frozen"');
+    expect(text).toContain('xl/styles.xml');
   });
 
   it('handles an empty data set (header row only)', () => {
@@ -78,9 +89,9 @@ describe('buildWorkbook (multi-sheet)', () => {
       expect(text).toContain(`sheetId="${n}" r:id="rId${n}"`);
       expect(text).toContain(`Target="worksheets/sheet${n}.xml"`);
     }
-    // 4 fixed parts + 3 worksheets.
+    // 5 fixed parts (incl. styles) + 3 worksheets.
     const eocd = workbook.indexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-    expect(workbook.readUInt16LE(eocd + 10)).toBe(7);
+    expect(workbook.readUInt16LE(eocd + 10)).toBe(8);
   });
 
   it('keeps each sheet’s own rows on its own sheet', () => {

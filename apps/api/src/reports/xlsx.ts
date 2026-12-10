@@ -11,7 +11,7 @@ import type { ReportXlsxCell } from '@fit/types';
  *
  * We keep the workbook deliberately tiny: one worksheet, numbers written as bare
  * `<v>` values, text written as inline strings (`t="inlineStr"`) so there is no
- * shared-string table to maintain, and no styles part. Entries are stored
+ * shared-string table to maintain, and a styles part holding only a bold header. Entries are stored
  * uncompressed (ZIP method 0) with a hand-computed CRC-32 — no `zlib`, no archive
  * dependency — which is valid for every spreadsheet reader.
  */
@@ -77,7 +77,64 @@ function sanitizeSheetName(name: string): string {
   return cleaned.length > 0 ? cleaned : 'Report';
 }
 
-/** Render the `<sheetData>` body: a header row of inline strings, then the data rows. */
+/** Column width bounds, in Excel character units. */
+const MIN_COLUMN_WIDTH = 8;
+const MAX_DATA_COLUMN_WIDTH = 50;
+
+/**
+ * Approximate display width of a string in Excel character units. Georgian (and
+ * other non-Latin) glyphs render noticeably wider than the default font's digit,
+ * which is what the unit is measured in, so they count for more.
+ */
+function displayWidth(text: string): number {
+  let width = 0;
+  for (const ch of text) {
+    width += ch.charCodeAt(0) > 0x7f ? 1.3 : 1;
+  }
+  return width;
+}
+
+/**
+ * A width per column, wide enough that the header is never cut or wrapped and the
+ * data fits up to {@link MAX_DATA_COLUMN_WIDTH}.
+ */
+function columnWidths(headers: string[], rows: ReportXlsxCell[][]): number[] {
+  const count = Math.max(headers.length, ...rows.map((r) => r.length));
+  const widths: number[] = [];
+  for (let col = 0; col < count; col++) {
+    const header = displayWidth(headers[col] ?? '');
+    let data = 0;
+    for (const row of rows) {
+      const cell = row[col];
+      if (cell) data = Math.max(data, displayWidth(String(cell.value)));
+    }
+    const width = Math.max(MIN_COLUMN_WIDTH, header + 2, Math.min(data + 2, MAX_DATA_COLUMN_WIDTH));
+    widths.push(Math.ceil(width));
+  }
+  return widths;
+}
+
+/** Style index (see {@link STYLES_XML}) for the bold header row. */
+const HEADER_STYLE = 1;
+
+/** Two cell formats: the default, and a bold one for the header row. */
+const STYLES_XML =
+  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+  '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+  '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>' +
+  '<font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
+  '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
+  '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+  '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+  '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+  '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>' +
+  '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+  '</styleSheet>';
+
+/**
+ * Render a worksheet: the header row bold and frozen at the top, columns sized to
+ * their content, then the data rows.
+ */
 function sheetXml(headers: string[], rows: ReportXlsxCell[][]): string {
   const allRows: ReportXlsxCell[][] = [
     headers.map((h): ReportXlsxCell => ({ type: 'text', value: h })),
@@ -87,23 +144,40 @@ function sheetXml(headers: string[], rows: ReportXlsxCell[][]): string {
   let body = '';
   allRows.forEach((cells, rowIdx) => {
     const rowNum = rowIdx + 1;
+    const style = rowIdx === 0 ? ` s="${HEADER_STYLE}"` : '';
     let rowXml = `<row r="${rowNum}">`;
     cells.forEach((cell, colIdx) => {
       const ref = `${columnLetter(colIdx)}${rowNum}`;
       if (cell.type === 'number' && Number.isFinite(cell.value)) {
-        rowXml += `<c r="${ref}"><v>${cell.value}</v></c>`;
+        rowXml += `<c r="${ref}"${style}><v>${cell.value}</v></c>`;
       } else {
         const text = cell.type === 'text' ? cell.value : String(cell.value);
-        rowXml += `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(text)}</t></is></c>`;
+        rowXml += `<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(text)}</t></is></c>`;
       }
     });
     rowXml += '</row>';
     body += rowXml;
   });
 
+  const widths = columnWidths(headers, rows);
+  const cols =
+    widths.length > 0
+      ? `<cols>${widths
+          .map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`)
+          .join('')}</cols>`
+      : '';
+  const frozenHeader =
+    headers.length > 0
+      ? '<sheetViews><sheetView workbookViewId="0">' +
+        '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>' +
+        '</sheetView></sheetViews>'
+      : '';
+
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    frozenHeader +
+    cols +
     `<sheetData>${body}</sheetData>` +
     '</worksheet>'
   );
@@ -241,6 +315,7 @@ export function buildWorkbook(sheets: WorkbookSheet[]): Buffer {
           `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
       )
       .join('') +
+    '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
     '</Types>';
 
   const rootRels =
@@ -266,6 +341,7 @@ export function buildWorkbook(sheets: WorkbookSheet[]): Buffer {
           `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`,
       )
       .join('') +
+    `<Relationship Id="rId${safe.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
     '</Relationships>';
 
   const entries: ZipEntry[] = [
@@ -273,6 +349,7 @@ export function buildWorkbook(sheets: WorkbookSheet[]): Buffer {
     { name: '_rels/.rels', data: Buffer.from(rootRels, 'utf8') },
     { name: 'xl/workbook.xml', data: Buffer.from(workbook, 'utf8') },
     { name: 'xl/_rels/workbook.xml.rels', data: Buffer.from(workbookRels, 'utf8') },
+    { name: 'xl/styles.xml', data: Buffer.from(STYLES_XML, 'utf8') },
     ...safe.map((sheet, i) => ({
       name: `xl/worksheets/sheet${i + 1}.xml`,
       data: Buffer.from(sheetXml(sheet.headers, sheet.rows), 'utf8'),

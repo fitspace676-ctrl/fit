@@ -133,6 +133,30 @@ export const listMembersQuerySchema = z.object({
 export type ListMembersQuery = z.infer<typeof listMembersQuerySchema>;
 
 /**
+ * `GET /members/export` query: the roster's own filters (so the file is the view
+ * on screen, every page of it) plus an optional comma-separated `ids` for "export
+ * the selected rows".
+ */
+export const exportMembersQuerySchema = listMembersQuerySchema
+  .omit({ page: true, limit: true })
+  .extend({
+    ids: z
+      .string()
+      .max(50_000)
+      .optional()
+      .transform((value) => {
+        const ids = (value ?? '')
+          .split(',')
+          .map((id) => id.trim())
+          .filter(Boolean);
+        return ids.length > 0 ? ids : undefined;
+      }),
+  });
+
+/** Validated `GET /members/export` query — {@link exportMembersQuerySchema}. */
+export type ExportMembersQuery = z.infer<typeof exportMembersQuerySchema>;
+
+/**
  * A member's live plan, denormalised for the roster's PLAN cell (Planflow
  * "formacore"). Derived from the member's live {@link Subscription} + its
  * catalogue {@link SubscriptionPlan}: `name` is the plan name, `interval` its
