@@ -3,14 +3,17 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
   Patch,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { z } from 'zod';
 import {
   Permission,
@@ -18,6 +21,7 @@ import {
   createMemberNoteSchema,
   createMemberSchema,
   createMemberTaskSchema,
+  exportMembersQuerySchema,
   listMembersQuerySchema,
   sendMemberEmailSchema,
   updateMemberSchema,
@@ -34,7 +38,11 @@ import {
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { PermissionsGuard } from '../common/rbac/permissions.guard';
 import { TenantGuard } from '../common/tenant/tenant.guard';
+import { parseAcceptLanguage } from '../mail/email-locale';
 import { MembersService } from './members.service';
+
+/** MIME type for a `.xlsx` workbook. */
+const XLSX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 /**
  * Staff-console member management API (`/members`, T4.2).
@@ -62,6 +70,30 @@ export class MembersController {
   @RequirePermissions(Permission.MemberRead)
   async list(@Query() query: unknown): Promise<ListMembersResponse> {
     return this.members.listMembers(parse(listMembersQuerySchema, query));
+  }
+
+  /**
+   * `GET /members/export?…roster filters…&ids=` — the roster as an `.xlsx`
+   * download: every member the current view matches, or just the selected ids.
+   * Needs `ReportExport` on top of `MemberRead`: a file of every member's phone,
+   * address and personal ID is a bulk export, not a screen.
+   */
+  @Get('export')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.MemberRead, Permission.ReportExport)
+  async export(
+    @Query() query: unknown,
+    @Res() res: Response,
+    @Headers('accept-language') acceptLanguage?: string,
+  ): Promise<void> {
+    const workbook = await this.members.exportMembers(
+      parse(exportMembersQuerySchema, query),
+      parseAcceptLanguage(acceptLanguage) ?? 'ka',
+    );
+    res.setHeader('Content-Type', XLSX_CONTENT_TYPE);
+    res.setHeader('Content-Disposition', 'attachment; filename="members.xlsx"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(workbook);
   }
 
   /**

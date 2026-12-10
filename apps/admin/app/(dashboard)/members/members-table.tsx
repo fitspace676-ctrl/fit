@@ -32,7 +32,8 @@ import { Icon, useToast } from '@/components/ui';
 import { useActiveLocation } from '@/components/active-location';
 import { MEMBER_TRASH_RETENTION_DAYS } from '@fit/types';
 import { MembersFilters } from './members-filters';
-import { bulkExportMembersAction, setMemberTrashedAction } from './actions';
+import { setMemberTrashedAction } from './actions';
+import { adminPath } from '@/lib/base-path';
 import { useGymTimeZone } from '@/components/gym-timezone';
 import { createDateTimeFormat } from '@fit/i18n';
 
@@ -187,26 +188,6 @@ const styles = stylex.create({
     fontSize: '0.75rem',
     fontWeight: 500,
     color: 'var(--color-text-secondary)',
-  },
-  noticeCard: {
-    paddingInline: '0.75rem',
-    paddingBlock: '0.5rem',
-    backgroundColor: 'var(--color-accent-muted)',
-  },
-  noticeText: {
-    margin: 0,
-    fontSize: '0.875rem',
-    color: 'var(--color-text-accent)',
-  },
-  errorCard: {
-    paddingInline: '0.75rem',
-    paddingBlock: '0.5rem',
-    backgroundColor: 'var(--color-error-muted)',
-  },
-  errorText: {
-    margin: 0,
-    fontSize: '0.875rem',
-    color: 'var(--color-error)',
   },
   nameCell: {
     display: 'flex',
@@ -599,6 +580,7 @@ export function MembersTable({
   frozen,
   planId,
   canWrite,
+  canExport = false,
 }: {
   members: MemberRow[];
   total: number;
@@ -615,6 +597,8 @@ export function MembersTable({
   frozen: boolean;
   planId: string;
   canWrite: boolean;
+  /** `MemberRead` + `ReportExport`: may download the roster as an Excel file. */
+  canExport?: boolean;
 }) {
   const timeZone = useGymTimeZone();
   const t = useTranslations('admin.members');
@@ -638,9 +622,6 @@ export function MembersTable({
   const isTrashView = view === 'trash';
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [exporting, startExport] = useTransition();
-  const [exportNote, setExportNote] = useState<string | null>(null);
-  const [exportError, setExportError] = useState<string | null>(null);
 
   // The branch column earns its width only in "All locations" mode. With a branch
   // selected the switcher already names it in the chrome and every row repeats
@@ -729,22 +710,17 @@ export function MembersTable({
     });
   }
 
-  function exportSelected(): void {
-    setExportError(null);
-    setExportNote(null);
-    const ids = [...selected];
-    startExport(async () => {
-      const result = await bulkExportMembersAction(ids.length > 0 ? { ids } : {});
-      if (result.ok) {
-        setExportNote(
-          ids.length > 0
-            ? t('list.exportStartedSelected', { count: ids.length, jobId: result.data.jobId })
-            : t('list.exportStartedAll', { jobId: result.data.jobId }),
-        );
-      } else {
-        setExportError(result.error);
-      }
-    });
+  /**
+   * Download the roster as an Excel file: the view on screen (tab, search, plan,
+   * branch, sort), every page of it — or only the ticked rows. A plain navigation,
+   * so the browser saves the file; the basePath is not applied for us.
+   */
+  function exportToExcel(): void {
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('page');
+    params.delete('limit');
+    if (selected.size > 0) params.set('ids', [...selected].join(','));
+    window.location.assign(adminPath(`/members/export?${params.toString()}`));
   }
 
   /** Toggle sort on a column: same column flips direction, a new column starts ascending. */
@@ -893,20 +869,19 @@ export function MembersTable({
 
       {/* Selection + export toolbar. */}
       <div {...stylex.props(styles.toolbar)}>
-        <Button
-          variant="secondary"
-          size="inline"
-          icon={<Icon name="download" {...stylex.props(styles.btnGlyph)} />}
-          onClick={exportSelected}
-          loading={exporting}
-          label={
-            exporting
-              ? t('list.exportStarting')
-              : selected.size > 0
+        {canExport ? (
+          <Button
+            variant="secondary"
+            size="inline"
+            icon={<Icon name="download" {...stylex.props(styles.btnGlyph)} />}
+            onClick={exportToExcel}
+            label={
+              selected.size > 0
                 ? t('list.exportSelected', { count: selected.size })
                 : t('list.exportAll')
-          }
-        />
+            }
+          />
+        ) : null}
         {selected.size > 0 ? (
           <button
             type="button"
@@ -917,21 +892,6 @@ export function MembersTable({
           </button>
         ) : null}
       </div>
-
-      {exportNote ? (
-        <Card padding="none" xstyle={styles.noticeCard}>
-          <p role="status" {...stylex.props(styles.noticeText)}>
-            {exportNote}
-          </p>
-        </Card>
-      ) : null}
-      {exportError ? (
-        <Card padding="none" xstyle={styles.errorCard}>
-          <p role="alert" {...stylex.props(styles.errorText)}>
-            {exportError}
-          </p>
-        </Card>
-      ) : null}
 
       <DataTable<MemberRow>
         columns={columns}

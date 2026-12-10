@@ -67,7 +67,8 @@ import {
   requiredIntakeFields,
   resolveMemberKind,
 } from '@fit/types';
-import type { GymLanguage, MemberIntakeField } from '@fit/types';
+import type { ExportMembersQuery, GymLanguage, MemberIntakeField } from '@fit/types';
+import { buildMembersWorkbook, type MemberExportLang } from './members-export';
 import { AutomationExecutorService } from '../automation/automation-executor.service';
 import { atLocation } from '../common/location-filter.util';
 import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
@@ -202,6 +203,11 @@ const MEMBER_SELECT = (gymId: string) =>
     // address, hours and settings JSON across for one string.
     location: { select: { name: true } },
   }) satisfies Prisma.GymMemberSelect;
+
+/** Members read per query while building an export. */
+const MEMBER_EXPORT_BATCH = 500;
+/** The most rows one export will write. */
+const MEMBER_EXPORT_MAX_ROWS = 20_000;
 
 type MemberRecord = Prisma.GymMemberGetPayload<{ select: ReturnType<typeof MEMBER_SELECT> }>;
 type LiveSubscription = MemberRecord['subscriptions'][number];
@@ -1054,6 +1060,52 @@ export class MembersService {
     return Promise.resolve({ jobId: randomUUID() });
   }
 
+  /**
+   * `GET /members/export` — the roster as an Excel workbook: every member the
+   * current view matches (or just the selected `ids`), in the roster's order, with
+   * the profile columns the Add-Member form collects. Read in batches so a large
+   * gym never loads one giant result set; capped so a runaway export cannot hold
+   * the API.
+   */
+  async exportMembers(query: ExportMembersQuery, lang: MemberExportLang): Promise<Buffer> {
+    const { ids, ...filters } = query;
+    const listQuery = { ...filters, page: 1, limit: 1 };
+    const base = this.buildWhere(listQuery);
+    const where: Prisma.GymMemberWhereInput = ids ? { AND: [base, { id: { in: ids } }] } : base;
+    const orderBy = this.buildOrderBy(listQuery);
+
+    const gym = await this.prisma.client.gym.findFirst({
+      where: { id: this.tenant.gymId },
+      select: { settings: true },
+    });
+    const timeZone = gymSettingsStoredSchema.parse(gym?.settings ?? {}).locale.timezone;
+
+    const rows = [];
+    for (let skip = 0; skip < MEMBER_EXPORT_MAX_ROWS; skip += MEMBER_EXPORT_BATCH) {
+      const batch = await this.prisma.client.gymMember.findMany({
+        where,
+        select: MEMBER_SELECT(this.tenant.gymId),
+        orderBy,
+        skip,
+        take: Math.min(MEMBER_EXPORT_BATCH, MEMBER_EXPORT_MAX_ROWS - skip),
+      });
+      for (const record of batch) {
+        rows.push({
+          ...this.toRow(record),
+          joinedAt: record.joinedAt,
+          dateOfBirth: record.dateOfBirth,
+          gender: record.gender,
+          personalId: record.personalId,
+          address: record.address,
+          emergencyContactName: record.emergencyContactName,
+          emergencyContactPhone: record.emergencyContactPhone,
+        });
+      }
+      if (batch.length < MEMBER_EXPORT_BATCH) break;
+    }
+    return buildMembersWorkbook(rows, lang, timeZone);
+  }
+
   /* ---------------------------------------------------------------------- */
   /*  Roster aggregates                                                      */
   /* ---------------------------------------------------------------------- */
@@ -1167,8 +1219,11 @@ export class MembersService {
           { email: { contains: search, mode: 'insensitive' } },
         ],
       };
-      if (/^\d{4,10}$/.test(search)) {
-        and.push({ OR: [{ user }, { accessCardNumber: { startsWith: search } }] });
+      // A desk card reader types the number zero-padded to ten digits; cards are
+      // stored without the padding.
+      const card = /^\d{4,10}$/.test(search) ? search.replace(/^0+(?=\d)/, '') : '';
+      if (card.length >= 4) {
+        and.push({ OR: [{ user }, { accessCardNumber: { startsWith: card } }] });
       } else {
         where.user = user;
       }

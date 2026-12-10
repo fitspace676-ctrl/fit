@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { GymMemberStatus, Prisma, Role } from '@fit/db';
 import { gymMemberIntakeSettingsSchema, listMembersQuerySchema } from '@fit/types';
-import type { CreateMemberInput, GymMemberIntakeSettings, ListMembersQuery } from '@fit/types';
+import type {
+  CreateMemberInput,
+  ExportMembersQuery,
+  GymMemberIntakeSettings,
+  ListMembersQuery,
+} from '@fit/types';
 import { MembersService } from './members.service';
 import type { AutomationExecutorService } from '../automation/automation-executor.service';
 import type { GymMemberIntakeService } from '../gyms/gym-member-intake.service';
@@ -384,6 +389,58 @@ const row = (over?: Partial<MemberRecord>): MemberRecord => ({
 describe('MembersService', () => {
   afterEach(() => vi.clearAllMocks());
 
+  describe('exportMembers', () => {
+    const exportQuery = (over?: Partial<ExportMembersQuery>): ExportMembersQuery => {
+      const { page: _page, limit: _limit, ...rest } = query();
+      return { ...rest, ...over };
+    };
+
+    it('writes the roster view as a workbook, one row per member, with the profile columns', async () => {
+      const { service, findMany } = setup({
+        findMany: [
+          row({
+            user: { name: 'ლუიზა ფატიხოვა', email: 'luiza@example.com', phone: '591066687' },
+            gender: 'FEMALE',
+            address: 'მარჯანიშვილი 6',
+            dateOfBirth: new Date('1999-04-27T00:00:00.000Z'),
+          }),
+        ],
+      });
+
+      const workbook = await service.exportMembers(exportQuery({ kind: 'GUEST' }), 'ka');
+
+      const text = workbook.toString('utf8');
+      expect(text).toContain('ლუიზა ფატიხოვა');
+      expect(text).toContain('591066687');
+      expect(text).toContain('მდედრობითი');
+      expect(text).toContain('მარჯანიშვილი 6');
+      expect(text).toContain('1999-04-27');
+      expect(text).toContain('რეგისტრაციის თარიღი');
+      // The roster's own filters decide who is in the file, read in batches.
+      expect(findMany.mock.calls[0]?.[0]).toMatchObject({ skip: 0, take: 500 });
+    });
+
+    it('narrows to the selected ids on top of the view', async () => {
+      const { service, findMany } = setup({ findMany: [row()] });
+
+      await service.exportMembers(exportQuery({ ids: ['gm-1', 'gm-2'] }), 'en');
+
+      const where = findMany.mock.calls[0]?.[0]?.where;
+      expect(where?.AND).toEqual(expect.arrayContaining([{ id: { in: ['gm-1', 'gm-2'] } }]));
+    });
+
+    it('keeps reading until a batch comes back short', async () => {
+      const { service, findMany } = setup();
+      const full = Array.from({ length: 500 }, (_, i) => row({ id: `gm-${i}` }));
+      findMany.mockResolvedValueOnce(full).mockResolvedValueOnce([row({ id: 'gm-last' })]);
+
+      await service.exportMembers(exportQuery(), 'en');
+
+      expect(findMany).toHaveBeenCalledTimes(2);
+      expect(findMany.mock.calls[1]?.[0]).toMatchObject({ skip: 500, take: 500 });
+    });
+  });
+
   describe('listMembers', () => {
     it('uses the dashboard live-membership query for the header active figure', async () => {
       const { service, count } = setup();
@@ -640,7 +697,7 @@ describe('MembersService', () => {
       });
     });
 
-    it.each(['1234', '0012345678'])(
+    it.each(['1234', '12345678'])(
       'finds an exact card or prefix %s alongside name/email',
       async (search) => {
         const { service, findMany } = setup();
@@ -669,12 +726,24 @@ describe('MembersService', () => {
         expect((where as { deletedAt?: unknown } | undefined)?.deletedAt).toBeNull();
       },
     );
-    it.each(['123', '12345678901', '1234x'])('does not search cards for %s', async (search) => {
+    it('finds a card typed by a desk reader, zero-padded to ten digits', async () => {
       const { service, findMany } = setup();
-      await service.listMembers(query({ search }));
-      expect(findMany.mock.calls[0]?.[0]?.where?.user).toBeDefined();
-      expect(JSON.stringify(findMany.mock.calls[0]?.[0]?.where)).not.toContain('accessCardNumber');
+      await service.listMembers(query({ search: '0005551234' }));
+      expect(JSON.stringify(findMany.mock.calls[0]?.[0]?.where)).toContain(
+        '"accessCardNumber":{"startsWith":"5551234"}',
+      );
     });
+    it.each(['123', '12345678901', '1234x', '0000000123'])(
+      'does not search cards for %s',
+      async (search) => {
+        const { service, findMany } = setup();
+        await service.listMembers(query({ search }));
+        expect(findMany.mock.calls[0]?.[0]?.where?.user).toBeDefined();
+        expect(JSON.stringify(findMany.mock.calls[0]?.[0]?.where)).not.toContain(
+          'accessCardNumber',
+        );
+      },
+    );
 
     it('maps the sort column + direction to a Prisma orderBy', async () => {
       const { service, findMany } = setup();

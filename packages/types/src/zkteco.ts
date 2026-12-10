@@ -401,6 +401,8 @@ export const setMemberAccessCardSchema = z.object({
     .trim()
     .regex(/^\d{1,10}$/)
     .refine((value) => Number(value) <= 0xffffffff, 'Card number too large')
+    // A desk reader pads to ten digits; one card is one stored number.
+    .transform((value) => value.replace(/^0+(?=\d)/, ''))
     .nullable(),
 });
 export type SetMemberAccessCardInput = z.infer<typeof setMemberAccessCardSchema>;
