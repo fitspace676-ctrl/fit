@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type {
   ZktecoDoorTarget,
@@ -102,12 +103,26 @@ const DISCOVERY_PAGE_SIZE = 200;
 const DISCOVERY_MAX_PAGES = 10;
 /** A standalone device session is capped at 60s by the client; keep batches well under. */
 export const DEVICE_BATCH_SIZE = 40;
+/** Periodic durable catch-up repairs dropped/overflowed real-time queues. */
+export const C3_FULL_READ_MS = 15 * 60_000;
 /**
- * A C3 controller's transaction table cannot be read by range, only whole. When
- * its row count is unchanged the read is skipped, but at most this long, so a
- * full table that overwrites its oldest rows (same count) is still read.
+ * Measured on a C3-200 holding 46,000 passages: the panel takes about 30 s to
+ * hand over its transaction table and stays silent meanwhile, so the durable
+ * read gets its own limits; the ordinary 5 s command timeout always cut it off.
  */
-export const C3_FULL_READ_MS = 5 * 60_000;
+/** How far back a real-time record may be when durable reads are off. */
+export const C3_RT_ONLY_WINDOW_MS = 24 * 60 * 60_000;
+/**
+ * Reading the whole transaction table is opt-in (ZKTECO_C3_DURABLE_READ=on).
+ * On the first controller this ran against, evenings of table reads were each
+ * followed by the panel dropping off the network for 35 to 60 minutes, while
+ * single real-time reads 15 s apart never disturbed it. Off, passages come
+ * only from the real-time queue: nothing is repaired after a gap.
+ */
+export function c3DurableReadEnabled(): boolean {
+  return process.env.ZKTECO_C3_DURABLE_READ === 'on';
+}
+export const C3_FULL_READ_LIMITS = { timeoutMs: 90_000, sessionTimeoutMs: 180_000 };
 /** C3 event types that mean the door was opened for a verified person. */
 const C3_GRANTED_EVENTS = new Set([0, 1, 2, 3, 14, 15, 16, 17, 18, 19, 203]);
 /** C3 in/out states that mean an exit reader (firmware sources disagree: 1 or 3). */
@@ -124,6 +139,9 @@ const C3_EXIT_STATES = new Set([1, 3]);
  */
 @Injectable()
 export class ZktecoGateway {
+  // An incoming persisted cursor acknowledges the preceding batch. A restart,
+  // failed read or failed downstream persistence requires a durable catch-up.
+  private readonly c3ReturnedCursors = new Map<string, string>();
   constructor(
     private readonly zkbio: ZkbioClient,
     private readonly device: ZkDeviceClient,
@@ -503,10 +521,15 @@ export class ZktecoGateway {
   }
 
   /**
-   * The controller's transaction table, read whole and filtered to the window.
-   * The cursor is `c3:<rows>:<newest local wall clock>:<last full read, ms>`;
-   * while the row count is unchanged the read is skipped (for up to
-   * {@link C3_FULL_READ_MS}).
+   * Each GETRTLOG answers with exactly one record, oldest first, and a status
+   * record when nothing is queued (measured). One read per session is the
+   * rhythm the panel tolerated; several reads in a row were followed by it
+   * going quiet, so a queue longer than the polls keep up with is left to the
+   * durable read.
+   */
+  /** GETRTLOG for normal polls; the durable table repairs queue loss periodically.
+   * readAt remains the last FULL read's start, never a real-time watermark.
+   * This ensures later RT events cannot advance past a missed older event.
    */
   private async readC3Events(
     target: Extract<ZktecoTarget, { type: 'c3' }>,
@@ -515,55 +538,72 @@ export class ZktecoGateway {
   ): Promise<EventBatch> {
     const timeZone = target.options.timeZone;
     const stored = parseC3Cursor(cursor);
-    const sinceLocal =
-      stored?.newest ?? localWallTime(new Date(now.getTime() - EVENT_OVERLAP_MS), timeZone);
-    const windowStart = localWallTime(
-      new Date(wallTimeToInstant(sinceLocal, timeZone).getTime() - EVENT_OVERLAP_MS),
-      timeZone,
-    );
-    try {
-      return await this.c3.withSession(target.c3, async (session) => {
-        const rows = await session.countTransactions();
-        if (
-          stored &&
-          stored.rows === rows &&
-          now.getTime() - stored.readAt >= 0 &&
-          now.getTime() - stored.readAt < C3_FULL_READ_MS
+    const key = `${target.c3.host.toLowerCase()}:${target.c3.port ?? 4370}`;
+    const acknowledged = cursor !== null && this.c3ReturnedCursors.get(key) === cursor;
+    const durable = c3DurableReadEnabled();
+    const full =
+      durable &&
+      (!stored ||
+        !acknowledged ||
+        now.getTime() < stored.readAt ||
+        now.getTime() - stored.readAt >= C3_FULL_READ_MS);
+    // Start from the last durable scan, not the latest RT event. Old cursors
+    // retain their previous overlap semantics on the first upgraded poll.
+    const sinceLocal = stored
+      ? [stored.newest, localWallTime(new Date(stored.readAt), timeZone)].sort()[0]!
+      : localWallTime(new Date(now.getTime() - EVENT_OVERLAP_MS), timeZone);
+    // Without durable reads the real-time queue is the only source, and it can
+    // run hours behind after a quiet connection: accept anything from the last day.
+    const windowStart = durable
+      ? localWallTime(
+          new Date(wallTimeToInstant(sinceLocal, timeZone).getTime() - EVENT_OVERLAP_MS),
+          timeZone,
         )
-          return { events: [], skipped: 0, cursor };
-        const info = await session.checkConnection();
-        const sn = info.serialNumber ?? target.c3.host;
-        const records = await session.listTransactions(timeZone, windowStart);
-        const nowLocal = localWallTime(now, timeZone);
-        const events: TurnstileEvent[] = [];
-        let skipped = 0;
-        let newest = stored?.newest ?? null;
-        for (const record of records) {
-          const local = record.time.local;
-          if (local > nowLocal) continue;
-          if (!newest || local > newest) newest = local;
-          if (
-            !record.pin ||
-            !C3_GRANTED_EVENTS.has(record.eventType) ||
-            C3_EXIT_STATES.has(record.inOutState)
-          ) {
-            skipped += 1;
-            continue;
+      : localWallTime(new Date(now.getTime() - C3_RT_ONLY_WINDOW_MS), timeZone);
+    try {
+      const batch = await this.c3.withImportSession(
+        target.c3,
+        async (session) => {
+          const rows = full ? await session.countTransactions() : (stored?.rows ?? 0);
+          const sn = (await session.serialNumber()) ?? target.c3.host;
+          const records = full
+            ? await session.listTransactions(timeZone, windowStart)
+            : await session.readRtLog(timeZone);
+          const nowLocal = localWallTime(now, timeZone);
+          const events: TurnstileEvent[] = [];
+          let skipped = 0;
+          let newest = stored?.newest ?? null;
+          for (const record of records) {
+            const local = record.time.local;
+            if (local < windowStart || local > nowLocal) continue;
+            if (!newest || local > newest) newest = local;
+            if (
+              !record.pin ||
+              !C3_GRANTED_EVENTS.has(record.eventType) ||
+              C3_EXIT_STATES.has(record.inOutState)
+            ) {
+              skipped += 1;
+              continue;
+            }
+            events.push({
+              key: `c3:${sn}:${record.timeSecond}:${record.pin}:${record.doorId}`,
+              pin: String(record.pin),
+              at: wallTimeToInstant(local, timeZone),
+              deviceSn: sn,
+            });
           }
-          events.push({
-            key: `c3:${sn}:${record.timeSecond}:${record.pin}:${record.doorId}`,
-            pin: String(record.pin),
-            at: wallTimeToInstant(local, timeZone),
-            deviceSn: sn,
-          });
-        }
-        return {
-          events,
-          skipped,
-          cursor: `c3:${rows}:${newest ?? sinceLocal}:${now.getTime()}`,
-        };
-      });
+          return {
+            events,
+            skipped,
+            cursor: `c3:${rows}:${newest ?? sinceLocal}:${full || !stored ? now.getTime() : stored.readAt}:${randomUUID()}`,
+          };
+        },
+        full ? C3_FULL_READ_LIMITS : undefined,
+      );
+      this.c3ReturnedCursors.set(key, batch.cursor);
+      return batch;
     } catch (error) {
+      this.c3ReturnedCursors.delete(key);
       throw new ZktecoUnavailableError(c3Reason(error));
     }
   }
@@ -772,7 +812,10 @@ async function applyOnC3(
 function parseC3Cursor(
   cursor: string | null,
 ): { rows: number; newest: string; readAt: number } | null {
-  const match = /^c3:(\d{1,9}):(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d):(\d{1,15})$/.exec(cursor ?? '');
+  const match =
+    /^c3:(\d{1,9}):(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d):(\d{1,15})(?::[0-9a-f-]{36})?$/.exec(
+      cursor ?? '',
+    );
   if (!match) return null;
   return { rows: Number(match[1]), newest: match[2]!, readAt: Number(match[3]) };
 }

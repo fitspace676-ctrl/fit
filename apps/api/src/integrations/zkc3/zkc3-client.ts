@@ -11,6 +11,7 @@ import {
   MAX_BUFFER,
   c3TimeToWall,
   decodeRecords,
+  decodeRtLog,
   doorMask,
   encodeCount,
   encodeDeleteData,
@@ -403,6 +404,16 @@ export class ZkC3Session {
     });
   }
 
+  /** One parameter request; avoids table layout / user count on the hot poll path. */
+  serialNumber(): Promise<string | undefined> {
+    return this.exclusive(async () => (await this.params(['~SerialNumber']))['~SerialNumber']);
+  }
+
+  /** Destructive read of the volatile RT queue; durable table is untouched. */
+  readRtLog(timeZone: string): Promise<ZkC3Transaction[]> {
+    return this.exclusive(async () => decodeRtLog(await this.command(C3_CMD.RTLOG), timeZone));
+  }
+
   /** Release one door's lock for `seconds`. Never retried by this client. */
   openDoor(door: number, seconds: number): Promise<void> {
     return this.exclusive(async () => {
@@ -411,7 +422,42 @@ export class ZkC3Session {
   }
 }
 
+/** Per-call overrides: reading a large table takes the panel far longer than one command. */
+export interface SessionLimits {
+  timeoutMs?: number;
+  sessionTimeoutMs?: number;
+}
+
 export class ZkC3Client {
+  // Shared by clients in this process. Separate processes / other vendor clients
+  // are not coordinated; their sessions can still make the panel report busy.
+  private static readonly imports = new Map<
+    string,
+    { abort: AbortController; done: Promise<unknown> }
+  >();
+  private static readonly doors = new Set<string>();
+  private hostKey(c: ZkC3Connection): string {
+    return `${c.host.toLowerCase()}:${c.port ?? 4370}`;
+  }
+
+  /** Only read-only event imports may be interrupted by a door request. */
+  async withImportSession<T>(
+    c: ZkC3Connection,
+    fn: (s: ZkC3Session) => Promise<T>,
+    limits?: SessionLimits,
+  ): Promise<T> {
+    const key = this.hostKey(c);
+    if (ZkC3Client.doors.has(key) || ZkC3Client.imports.has(key)) throw new ZkC3Error('busy');
+    const abort = new AbortController();
+    const done = this.withSession(c, fn, abort.signal, limits);
+    ZkC3Client.imports.set(key, { abort, done });
+    try {
+      return await done;
+    } finally {
+      ZkC3Client.imports.delete(key);
+    }
+  }
+
   private readonly timeoutMs: number;
   private readonly sessionTimeoutMs: number;
   constructor(options: ClientOptions = {}) {
@@ -426,7 +472,10 @@ export class ZkC3Client {
     connection: ZkC3Connection,
     fn: (session: ZkC3Session) => Promise<T>,
     signal?: AbortSignal,
+    limits?: SessionLimits,
   ): Promise<T> {
+    const timeoutMs = limits?.timeoutMs ?? this.timeoutMs;
+    const sessionTimeoutMs = limits?.sessionTimeoutMs ?? this.sessionTimeoutMs;
     let wire: Wire | undefined;
     let session: ZkC3Session | undefined;
     let expired = false;
@@ -441,7 +490,7 @@ export class ZkC3Client {
     const abort = () => stop('aborted');
     const limit = new Promise<never>((_resolve, reject) => {
       rejectDeadline = reject;
-      deadline = setTimeout(() => stop('timeout'), this.sessionTimeoutMs);
+      deadline = setTimeout(() => stop('timeout'), sessionTimeoutMs);
     });
     // The deadline may win the race after work() settled; never leave it unhandled.
     limit.catch(() => undefined);
@@ -477,7 +526,7 @@ export class ZkC3Client {
         family: addresses[0]!.family,
         port,
       });
-      wire = new Wire(socket, this.timeoutMs);
+      wire = new Wire(socket, timeoutMs);
       session = new ZkC3Session(wire);
       await session.connect(password);
       return fn(session);
@@ -516,7 +565,20 @@ export class ZkC3Client {
   listTransactions(c: ZkC3Connection, timeZone: string, since?: string) {
     return this.withSession(c, (s) => s.listTransactions(timeZone, since));
   }
-  openDoor(c: ZkC3Connection, door: number, seconds: number) {
-    return this.withSession(c, (s) => s.openDoor(door, seconds));
+  async openDoor(c: ZkC3Connection, door: number, seconds: number) {
+    const key = this.hostKey(c);
+    if (ZkC3Client.doors.has(key)) throw new ZkC3Error('busy');
+    ZkC3Client.doors.add(key);
+    try {
+      const active = ZkC3Client.imports.get(key);
+      if (active) {
+        active.abort.abort(); // destroys the socket, including a buffered read
+        await active.done.catch(() => undefined);
+      }
+      // Never retry CONTROL: a lost reply must not pulse the lock twice.
+      return await this.withSession(c, (s) => s.openDoor(door, seconds));
+    } finally {
+      ZkC3Client.doors.delete(key);
+    }
   }
 }

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment -- asymmetric matchers are typed any */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GymMemberStatus, SubscriptionStatus } from '@fit/db';
 import { DEFAULT_ZKTECO_C3_SETTINGS, ZKTECO_CAPABILITIES, connectZktecoSchema } from '@fit/types';
@@ -44,11 +45,13 @@ function push(overrides: Partial<MemberPush> = {}): MemberPush {
 function setup() {
   const session = {
     checkConnection: vi.fn().mockResolvedValue({ serialNumber: 'C3-SN' }),
+    serialNumber: vi.fn().mockResolvedValue('C3-SN'),
     listPins: vi.fn().mockResolvedValue([]),
     upsertUser: vi.fn().mockResolvedValue(undefined),
     deleteUser: vi.fn().mockResolvedValue(undefined),
     countTransactions: vi.fn().mockResolvedValue(2),
     listTransactions: vi.fn().mockResolvedValue([]),
+    readRtLog: vi.fn().mockResolvedValue([]),
   };
   const c3 = {
     checkConnection: vi.fn().mockResolvedValue({
@@ -60,6 +63,9 @@ function setup() {
     }),
     listPins: vi.fn().mockResolvedValue([20001, 7]),
     openDoor: vi.fn().mockResolvedValue(undefined),
+    withImportSession: vi.fn(async (_c: unknown, fn: (s: ZkC3Session) => Promise<unknown>) =>
+      fn(session as unknown as ZkC3Session),
+    ),
     withSession: vi.fn(async (_c: unknown, fn: (s: ZkC3Session) => Promise<unknown>) =>
       fn(session as unknown as ZkC3Session),
     ),
@@ -73,6 +79,7 @@ function setup() {
 }
 let ctx: ReturnType<typeof setup>;
 beforeEach(() => {
+  process.env.ZKTECO_C3_DURABLE_READ = 'on';
   ctx = setup();
 });
 
@@ -147,7 +154,7 @@ describe('ZktecoGateway with a C3 controller', () => {
   it('lists remote PINs as strings', async () => {
     expect(await ctx.gateway.listRemotePins(c3Target, now)).toEqual(new Set(['20001', '7']));
   });
-  it('imports entries only, keyed per controller, and skips an unchanged log', async () => {
+  it('imports entries with stable keys and polls RT even when the count changes', async () => {
     const at = (local: string) => ({ local, timeZone: 'Asia/Tbilisi' });
     const row = { cardNumber: 1, verified: 4, doorId: 1, inOutState: 0, timeSecond: 864000000 };
     ctx.session.listTransactions.mockResolvedValue([
@@ -166,22 +173,120 @@ describe('ZktecoGateway with a C3 controller', () => {
       },
     ]);
     expect(batch.skipped).toBe(3);
-    expect(batch.cursor).toBe(`c3:2:2026-11-20T11:58:30:${now.getTime()}`);
-    // Same row count soon after: no table read at all.
+    expect(batch.cursor).toMatch(new RegExp(`^c3:2:2026-11-20T11:58:30:${now.getTime()}:`));
+    // A growing log must use RT, never trigger another full read.
+    ctx.session.countTransactions.mockResolvedValue(46224);
     ctx.session.listTransactions.mockClear();
     const soon = new Date(now.getTime() + 60_000);
     expect(await ctx.gateway.readEvents(c3Target, batch.cursor, soon)).toEqual({
       events: [],
       skipped: 0,
-      cursor: batch.cursor,
+      cursor: expect.stringMatching(new RegExp(`^c3:2:2026-11-20T11:58:30:${now.getTime()}:`)),
     });
     expect(ctx.session.listTransactions).not.toHaveBeenCalled();
+    expect(ctx.session.readRtLog).toHaveBeenCalledWith('Asia/Tbilisi');
     // Same count but long after: read again (a full log overwrites its oldest rows).
     const late = new Date(now.getTime() + C3_FULL_READ_MS);
     await ctx.gateway.readEvents(c3Target, batch.cursor, late);
     expect(ctx.session.listTransactions).toHaveBeenCalledWith(
       'Asia/Tbilisi',
       '2026-11-20T11:48:30',
+    );
+  });
+  it('repairs a consumed RT batch when persistence fails, even with no new timestamp', async () => {
+    const first = await ctx.gateway.readEvents(c3Target, null, now);
+    const consumed = await ctx.gateway.readEvents(
+      c3Target,
+      first.cursor,
+      new Date(now.getTime() + 30_000),
+    );
+    expect(consumed.cursor).not.toBe(first.cursor);
+    ctx.session.listTransactions.mockClear();
+    // Caller still has first.cursor: the RT batch was not committed.
+    await ctx.gateway.readEvents(c3Target, first.cursor, new Date(now.getTime() + 60_000));
+    expect(ctx.session.listTransactions).toHaveBeenCalledTimes(1);
+  });
+  it('recovers after a partial RT failure without advancing past missing passes', async () => {
+    const first = await ctx.gateway.readEvents(c3Target, null, now);
+    ctx.session.readRtLog.mockRejectedValueOnce(new ZkC3Error('protocol'));
+    await expect(
+      ctx.gateway.readEvents(c3Target, first.cursor, new Date(now.getTime() + 30_000)),
+    ).rejects.toBeInstanceOf(ZktecoUnavailableError);
+    ctx.session.listTransactions.mockClear();
+    ctx.session.listTransactions.mockResolvedValue([
+      {
+        cardNumber: 123,
+        pin: 201,
+        verified: 4,
+        doorId: 1,
+        eventType: 0,
+        inOutState: 0,
+        timeSecond: 864000001,
+        time: { local: '2026-11-20T12:00:10', timeZone: 'Asia/Tbilisi' },
+      },
+    ]);
+    const repaired = await ctx.gateway.readEvents(
+      c3Target,
+      first.cursor,
+      new Date(now.getTime() + 60_000),
+    );
+    expect(repaired.events.map((e) => e.key)).toEqual(['c3:C3-SN:864000001:201:1']);
+    expect(ctx.session.listTransactions).toHaveBeenCalledTimes(1);
+  });
+  it('repairs on restart and accepts a legacy cursor', async () => {
+    await ctx.gateway.readEvents(c3Target, `c3:2:2026-11-20T11:58:30:${now.getTime()}`, now);
+    expect(ctx.session.listTransactions).toHaveBeenCalled();
+    expect(ctx.session.readRtLog).not.toHaveBeenCalled();
+  });
+  it('with durable reads off, only the real-time queue is read and an hours-old record is kept', async () => {
+    delete process.env.ZKTECO_C3_DURABLE_READ;
+    ctx.session.listTransactions.mockClear();
+    ctx.session.countTransactions.mockClear();
+    ctx.session.readRtLog.mockResolvedValueOnce([
+      {
+        cardNumber: 777,
+        pin: 404,
+        verified: 4,
+        doorId: 1,
+        eventType: 0,
+        inOutState: 0,
+        timeSecond: 864000404,
+        time: { local: '2026-11-20T03:10:00', timeZone: 'Asia/Tbilisi' },
+      },
+    ]);
+    const batch = await ctx.gateway.readEvents(c3Target, null, now);
+    expect(batch.events.map((e) => e.pin)).toEqual(['404']);
+    expect(ctx.session.listTransactions).not.toHaveBeenCalled();
+    expect(ctx.session.countTransactions).not.toHaveBeenCalled();
+    const later = new Date(now.getTime() + 20 * 60_000);
+    const next = await ctx.gateway.readEvents(c3Target, batch.cursor, later);
+    expect(next.events).toEqual([]);
+    expect(ctx.session.listTransactions).not.toHaveBeenCalled();
+  });
+  it('periodic repair stays anchored to the full scan despite newer RT events', async () => {
+    const first = await ctx.gateway.readEvents(c3Target, null, now);
+    ctx.session.readRtLog.mockResolvedValueOnce([
+      {
+        cardNumber: 123,
+        pin: 202,
+        verified: 4,
+        doorId: 1,
+        eventType: 0,
+        inOutState: 0,
+        timeSecond: 864000002,
+        time: { local: '2026-11-20T12:04:00', timeZone: 'Asia/Tbilisi' },
+      },
+    ]);
+    const rt = await ctx.gateway.readEvents(
+      c3Target,
+      first.cursor,
+      new Date(now.getTime() + 240_000),
+    );
+    ctx.session.listTransactions.mockClear();
+    await ctx.gateway.readEvents(c3Target, rt.cursor, new Date(now.getTime() + C3_FULL_READ_MS));
+    expect(ctx.session.listTransactions).toHaveBeenCalledWith(
+      'Asia/Tbilisi',
+      '2026-11-20T11:50:00',
     );
   });
   it('opens the chosen door once and maps failures', async () => {

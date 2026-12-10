@@ -337,6 +337,79 @@ describe('fake C3 controller', () => {
     expect(commands()).toContain(C3_CMD.BUFFER_FREE);
     expect(state.pending).toBeNull();
   });
+  it('polls RT without reading the transaction table or deleting anything', async () => {
+    override = (f, _body, socket) => {
+      if (f.command !== C3_CMD.RTLOG) return false;
+      const event = Buffer.alloc(16);
+      event.writeUInt32LE(123, 0);
+      event.writeUInt32LE(201, 4);
+      event.set([4, 1, 0, 0], 8);
+      event.writeUInt32LE(864233860, 12);
+      reply(socket, C3_REPLY.OK, event);
+      return true;
+    };
+    const rows = await client().withImportSession(connection(), (s) => s.readRtLog('Asia/Tbilisi'));
+    expect(rows).toMatchObject([{ pin: 201, cardNumber: 123, timeSecond: 864233860 }]);
+    expect(commands()).toEqual([C3_CMD.CONNECT_SESSION, C3_CMD.RTLOG, C3_CMD.DISCONNECT]);
+  });
+  it('aborts a stalled buffered import before issuing exactly one door command', async () => {
+    state.bufferChunk = 8;
+    state.transactions.push({
+      Cardno: 123,
+      Pin: 201,
+      Verified: 4,
+      DoorID: 1,
+      EventType: 0,
+      InOutState: 0,
+      Time_second: 864233860,
+    });
+    let reading!: () => void;
+    const started = new Promise<void>((resolve) => {
+      reading = resolve;
+    });
+    override = (f) => {
+      if (f.command !== C3_CMD.BUFFER_READ) return false;
+      reading();
+      return true; // never answer the long read
+    };
+    const c = new ZkC3Client({ timeoutMs: 10000, sessionTimeoutMs: 20000 });
+    const pending = c.withImportSession(connection(), (s) => s.listTransactions('Asia/Tbilisi'));
+    const rejected = expect(pending).rejects.toMatchObject({ reason: 'aborted' });
+    await started;
+    // A separate client instance shares the host's import arbitration.
+    await client().openDoor(connection(), 1, 3);
+    await rejected;
+    expect(commands().filter((command) => command === C3_CMD.CONTROL)).toHaveLength(1);
+    expect(state.transactions).toHaveLength(1);
+    expect(commands()).not.toContain(C3_CMD.DELETE_DATA);
+    override = () => false;
+    const recovered = await c.withImportSession(connection(), (s) =>
+      s.listTransactions('Asia/Tbilisi'),
+    );
+    expect(recovered).toMatchObject([{ pin: 201 }]);
+  });
+  it('refuses another import while a door command is in flight', async () => {
+    let controlling!: () => void;
+    let finish!: () => void;
+    const started = new Promise<void>((resolve) => {
+      controlling = resolve;
+    });
+    override = (f, _body, socket) => {
+      if (f.command !== C3_CMD.CONTROL) return false;
+      finish = () => reply(socket, C3_REPLY.OK);
+      controlling();
+      return true;
+    };
+    const c = client();
+    const door = c.openDoor(connection(), 1, 3);
+    await started;
+    await expect(
+      c.withImportSession(connection(), (s) => s.readRtLog('UTC')),
+    ).rejects.toMatchObject({ reason: 'busy' });
+    finish();
+    await door;
+    expect(commands()).not.toContain(C3_CMD.RTLOG);
+  });
   it('opens one door for the given seconds', async () => {
     await client().openDoor(connection(), 2, 5);
     expect(seen.find((s) => s.command === C3_CMD.CONTROL)?.body.toString('hex')).toBe('0102010500');

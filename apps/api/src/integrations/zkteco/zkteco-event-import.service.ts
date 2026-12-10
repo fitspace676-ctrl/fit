@@ -9,7 +9,7 @@ import { ZktecoGateway, ZktecoUnavailableError, type ZktecoTarget } from './zkte
 export const MIN_POLL_MS: Record<ZktecoTarget['type'], number> = {
   zkbio: 10_000,
   device: 30_000,
-  c3: 30_000,
+  c3: 15_000,
 };
 /**
  * One visit often crosses two readers (the street gate, then the hall door).
@@ -149,18 +149,22 @@ export class ZktecoEventImport {
       }
     }
 
+    // RTLOG consumes the volatile queue. Do not acknowledge a partially
+    // processed C3 batch: the next poll must repair it from the durable table.
+    const eventCursor =
+      target.type === 'c3' && summary.failed > 0 ? (state?.eventCursor ?? null) : batch.cursor;
     await db.zktecoSyncState.upsert({
       where: { gymId },
       create: {
         gymId,
-        eventCursor: batch.cursor,
+        eventCursor,
         lastImportAt: now,
         lastEventAt: newest,
         eventsImported: summary.imported,
         eventsIgnored: summary.ignoredUnknown,
       },
       update: {
-        eventCursor: batch.cursor,
+        eventCursor,
         lastImportAt: now,
         lastEventAt: newest,
         eventsImported: { increment: summary.imported },

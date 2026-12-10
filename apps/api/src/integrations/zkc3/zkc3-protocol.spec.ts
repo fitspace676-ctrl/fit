@@ -5,6 +5,7 @@ import {
   c3TimeToWall,
   crc16,
   decodeRecords,
+  decodeRtLog,
   doorMask,
   encodeDeleteData,
   encodeFrame,
@@ -140,5 +141,42 @@ describe('C3 values', () => {
       timeZone: 'Asia/Tbilisi',
     });
     expect(wallToC3Time('2026-11-21T16:57:40')).toBe(864233860);
+  });
+});
+
+describe('C3 real-time logs', () => {
+  const record = (size: number, event = 0) => {
+    const row = Buffer.alloc(size);
+    row.writeUInt32LE(12345, 0);
+    if (size === 16) row.writeUInt32LE(201, 4);
+    else row.write('201', 4, 'ascii');
+    const tail = size - 8;
+    row.set([4, 2, event, 0], tail);
+    row.writeUInt32LE(wallToC3Time('2026-11-20T12:00:00'), tail + 4);
+    return row;
+  };
+  it.each([16, 36])('decodes %i-byte events, omitting status records', (size) => {
+    const rows = decodeRtLog(Buffer.concat([record(size), record(size, 255)]), 'Asia/Tbilisi');
+    expect(rows).toEqual([
+      {
+        cardNumber: 12345,
+        pin: 201,
+        verified: 4,
+        doorId: 2,
+        eventType: 0,
+        inOutState: 0,
+        timeSecond: wallToC3Time('2026-11-20T12:00:00'),
+        time: { local: '2026-11-20T12:00:00', timeZone: 'Asia/Tbilisi' },
+      },
+    ]);
+  });
+  it('rejects partial, ambiguous and nonnumeric records so catch-up can recover', () => {
+    expect(decodeRtLog(Buffer.alloc(0), 'UTC')).toEqual([]);
+    for (const data of [record(16).subarray(1), Buffer.alloc(144)]) {
+      expect(() => decodeRtLog(data, 'UTC')).toThrow(ZkC3Error);
+    }
+    const invalid = record(36);
+    invalid.write('abc', 4);
+    expect(() => decodeRtLog(invalid, 'UTC')).toThrow(ZkC3Error);
   });
 });
