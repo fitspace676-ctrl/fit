@@ -220,7 +220,12 @@ function setup(overrides?: {
   const auditCreate = vi.fn().mockResolvedValue({});
   const client: Record<string, unknown> = {
     auditLog: { create: auditCreate },
-    user: { findUnique: userFindUnique, create: userCreate, update: userUpdate, updateMany: userUpdateMany },
+    user: {
+      findUnique: userFindUnique,
+      create: userCreate,
+      update: userUpdate,
+      updateMany: userUpdateMany,
+    },
     gymCredential: { upsert: credentialUpsert },
     gym: {
       findFirst: gymFindFirst,
@@ -922,20 +927,31 @@ describe('MembersService', () => {
         where: { id: 'u-1', realm: 'gym-1:member', email: 'imported-example@no-login.fit.local' },
         data: { email: 'new.member@example.com', emailVerifiedAt: null },
       });
-      expect(ctx.credentialUpsert).toHaveBeenCalledWith(expect.objectContaining({
-        create: expect.objectContaining({ passwordHash: null, emailVerifiedAt: null }),
-        update: { name: 'Example Member', phone: null, emailVerifiedAt: null },
-      }));
-      expect(ctx.auditCreate).toHaveBeenCalledWith(expect.objectContaining({
-        data: expect.objectContaining({ action: 'member.email_added', targetId: 'gm-1', gymId: 'gym-1' }),
-      }));
+      /* eslint-disable @typescript-eslint/no-unsafe-assignment -- asymmetric matchers are typed any */
+      expect(ctx.credentialUpsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({ passwordHash: null, emailVerifiedAt: null }),
+          update: { name: 'Example Member', phone: null, emailVerifiedAt: null },
+        }),
+      );
+      expect(ctx.auditCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            action: 'member.email_added',
+            targetId: 'gm-1',
+            gymId: 'gym-1',
+          }),
+        }),
+      );
+      /* eslint-enable @typescript-eslint/no-unsafe-assignment */
     });
 
     it('rejects a real email even if the submitted address is unchanged', async () => {
       const member = row();
       const ctx = setup({ findFirst: member });
-      await expect(ctx.service.updateMember('gm-1', { ...emailInput, email: member.user.email }))
-        .rejects.toMatchObject({ response: { code: 'EMAIL_IMMUTABLE' } });
+      await expect(
+        ctx.service.updateMember('gm-1', { ...emailInput, email: member.user.email }),
+      ).rejects.toMatchObject({ response: { code: 'EMAIL_IMMUTABLE' } });
       expect(ctx.userUpdateMany).not.toHaveBeenCalled();
       expect(ctx.credentialUpsert).not.toHaveBeenCalled();
     });
@@ -954,9 +970,11 @@ describe('MembersService', () => {
       await expect(ctx.service.updateMember('other-gym-member', emailInput)).rejects.toMatchObject({
         response: { code: 'MEMBER_NOT_FOUND' },
       });
-      expect(ctx.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-        where: { id: 'other-gym-member', gymId: 'gym-1', role: Role.MEMBER, deletedAt: null },
-      }));
+      expect(ctx.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'other-gym-member', gymId: 'gym-1', role: Role.MEMBER, deletedAt: null },
+        }),
+      );
       expect(ctx.userFindUnique).not.toHaveBeenCalled();
     });
 
@@ -971,21 +989,29 @@ describe('MembersService', () => {
 
     it('maps a concurrent unique constraint failure to the same conflict code', async () => {
       const ctx = setup({ findFirst: placeholderRow() });
-      ctx.userUpdateMany.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('duplicate', {
-        code: 'P2002', clientVersion: 'test',
-      }));
+      ctx.userUpdateMany.mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('duplicate', {
+          code: 'P2002',
+          clientVersion: 'test',
+        }),
+      );
       await expect(ctx.service.updateMember('gm-1', emailInput)).rejects.toMatchObject({
         response: { code: 'EMAIL_IN_USE' },
       });
     });
 
-    it.each(['invalid', 'another@no-login.fit.local', ''])('rejects invalid or synthetic email %s', async (email) => {
-      const ctx = setup({ findFirst: placeholderRow() });
-      await expect(ctx.service.updateMember('gm-1', { ...emailInput, email })).rejects.toMatchObject({
-        response: { code: 'INVALID_EMAIL' },
-      });
-      expect(ctx.userUpdateMany).not.toHaveBeenCalled();
-    });
+    it.each(['invalid', 'another@no-login.fit.local', ''])(
+      'rejects invalid or synthetic email %s',
+      async (email) => {
+        const ctx = setup({ findFirst: placeholderRow() });
+        await expect(
+          ctx.service.updateMember('gm-1', { ...emailInput, email }),
+        ).rejects.toMatchObject({
+          response: { code: 'INVALID_EMAIL' },
+        });
+        expect(ctx.userUpdateMany).not.toHaveBeenCalled();
+      },
+    );
 
     it('upserts only the gym credential and returns the detail', async () => {
       const { service, findFirst, userUpdate, credentialUpsert } = setup({

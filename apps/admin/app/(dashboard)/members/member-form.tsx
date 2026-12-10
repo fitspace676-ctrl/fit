@@ -566,7 +566,9 @@ export function MemberForm(props: Props) {
                 isDisabled={emailLocked}
                 disabledMessage={emailLocked ? t('form.emailReadonlyHint') : undefined}
                 description={
-                  isEdit ? t(emailLocked ? 'form.emailReadonlyHint' : 'form.emailAddHint') : undefined
+                  isEdit
+                    ? t(emailLocked ? 'form.emailReadonlyHint' : 'form.emailAddHint')
+                    : undefined
                 }
                 size="lg"
                 width="100%"

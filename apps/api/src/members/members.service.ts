@@ -645,7 +645,10 @@ export class MembersService {
   async updateMember(id: string, input: UpdateMemberInput): Promise<UpdateMemberResponse> {
     const parsedEmail = updateMemberSchema.shape.email.safeParse(input.email);
     if (!parsedEmail.success || (parsedEmail.data && isPlaceholderEmail(parsedEmail.data))) {
-      throw new BadRequestException({ message: 'A valid email is required', code: 'INVALID_EMAIL' });
+      throw new BadRequestException({
+        message: 'A valid email is required',
+        code: 'INVALID_EMAIL',
+      });
     }
     const email = parsedEmail.data;
     if (input.locationId) await this.resolveHomeBranch(input.locationId);
@@ -672,7 +675,10 @@ export class MembersService {
             select: { id: true },
           });
           if (clash && clash.id !== member.userId) {
-            throw new ConflictException({ message: 'Email is already in use', code: 'EMAIL_IN_USE' });
+            throw new ConflictException({
+              message: 'Email is already in use',
+              code: 'EMAIL_IN_USE',
+            });
           }
           // Compare-and-set prevents two concurrent edits from replacing the
           // first real address. The unique constraint also guards concurrent claims.

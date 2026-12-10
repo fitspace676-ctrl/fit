@@ -336,7 +336,11 @@ describe('MemberForm — first sign-in email', () => {
 
   it('keeps an existing email disabled and omits it from the update', async () => {
     renderWithIntl(<MemberForm mode="edit" memberId="m-1" initial={existing} />);
-    expect(screen.getByLabelText<HTMLInputElement>(/^Email/).disabled).toBe(true);
+    // The design system keeps a field with a disabled message focusable for its tooltip.
+    const locked = screen.getByLabelText<HTMLInputElement>(/^Email/);
+    expect(
+      locked.disabled || locked.readOnly || locked.getAttribute('aria-disabled') === 'true',
+    ).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(updateMemberAction).toHaveBeenCalledTimes(1));
     expect(vi.mocked(updateMemberAction).mock.calls[0]![1].email).toBeUndefined();
@@ -349,20 +353,29 @@ describe('MemberForm — first sign-in email', () => {
     expect(vi.mocked(updateMemberAction).mock.calls[0]![1].email).toBeUndefined();
   });
 
-  it.each([{ locale: 'en', messages: en }, { locale: 'ka', messages: ka }])(
+  it.each([
+    { locale: 'en', messages: en },
+    { locale: 'ka', messages: ka },
+  ])(
     'shows the $locale conflict beside the email and clears it on correction',
     async ({ locale, messages }) => {
       vi.mocked(updateMemberAction).mockResolvedValueOnce({
-        ok: false, error: messages.admin.members.errors.emailInUse, field: 'email',
+        ok: false,
+        error: messages.admin.members.errors.emailInUse,
+        field: 'email',
       });
       render(
         <NextIntlClientProvider locale={locale} messages={messages}>
           <MemberForm mode="edit" memberId="m-1" initial={{ ...existing, email: '' }} />
         </NextIntlClientProvider>,
       );
-      const email = screen.getByRole<HTMLInputElement>('textbox', { name: messages.admin.members.form.email });
+      const email = screen.getByRole<HTMLInputElement>('textbox', {
+        name: messages.admin.members.form.email,
+      });
       fireEvent.change(email, { target: { value: 'taken@example.com' } });
-      fireEvent.click(screen.getByRole('button', { name: messages.admin.members.form.saveChanges }));
+      fireEvent.click(
+        screen.getByRole('button', { name: messages.admin.members.form.saveChanges }),
+      );
       const alert = await screen.findByRole('alert');
       expect(alert.textContent).toBe(messages.admin.members.errors.emailInUse);
       expect(alert.closest('[role="group"]')?.contains(email)).toBe(true);

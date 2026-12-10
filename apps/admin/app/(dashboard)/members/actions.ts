@@ -215,9 +215,12 @@ export async function updateMemberAction(
       error instanceof ApiError &&
       ['EMAIL_IN_USE', 'EMAIL_IMMUTABLE', 'INVALID_EMAIL'].includes(error.message)
     ) {
-      const key = error.message === 'EMAIL_IN_USE'
-        ? 'emailInUse'
-        : error.message === 'EMAIL_IMMUTABLE' ? 'emailImmutable' : 'emailInvalid';
+      const key =
+        error.message === 'EMAIL_IN_USE'
+          ? 'emailInUse'
+          : error.message === 'EMAIL_IMMUTABLE'
+            ? 'emailImmutable'
+            : 'emailInvalid';
       return { ok: false, error: t(`errors.${key}`), field: 'email' };
     }
     return { ok: false, error: toMessage(error, t) };
