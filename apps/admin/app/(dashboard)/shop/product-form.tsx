@@ -11,7 +11,9 @@ import {
   MAX_PRODUCT_IMAGES,
   DEFAULT_LOW_STOCK_THRESHOLD,
   MAX_PRODUCT_VARIANTS,
+  PRODUCT_CHANNELS,
   type AdminProductCategory,
+  type ProductChannel,
   type ProductStatus,
   type ProductVariant,
 } from '@fit/types';
@@ -255,6 +257,28 @@ const styles = stylex.create({
     fontSize: '0.8125rem',
     color: 'var(--color-text-secondary)',
   },
+  channelRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    columnGap: '1.5rem',
+    rowGap: '0.5rem',
+  },
+  channelOption: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '0.625rem',
+    fontSize: '0.875rem',
+    fontWeight: 500,
+    color: 'var(--color-text-primary)',
+    cursor: 'pointer',
+  },
+  checkbox: {
+    width: '1rem',
+    height: '1rem',
+    margin: 0,
+    accentColor: 'var(--color-accent)',
+    cursor: 'pointer',
+  },
   // The picker and its "New category" escape hatch share a row, so creating a
   // shelf reads as part of choosing one rather than a separate errand.
   categoryRow: {
@@ -457,6 +481,10 @@ type Initial = {
   categoryId: string | null;
   /** The one branch the product is sold at; `null` (or omitted) is every branch. */
   locationId?: string | null;
+  /** Where the product is listed; omitted is listed (the create default). */
+  visibleMobile?: boolean;
+  visibleMember?: boolean;
+  visiblePos?: boolean;
 };
 
 /**
@@ -565,6 +593,12 @@ export function ProductForm(props: Props) {
     initial.lowStockThreshold === null ? '' : String(initial.lowStockThreshold),
   );
   const [status, setStatus] = useState<ProductStatus>('ACTIVE');
+  // A new product is listed everywhere until someone switches a channel off.
+  const [channels, setChannels] = useState<Record<ProductChannel, boolean>>({
+    mobile: initial.visibleMobile ?? true,
+    member: initial.visibleMember ?? true,
+    pos: initial.visiblePos ?? true,
+  });
   /**
    * How many variants this product already had when the form opened. Their counts
    * are the ledger's to move, not this form's — the save carries them over from
@@ -733,6 +767,9 @@ export function ProductForm(props: Props) {
       lowStockThreshold: threshold.trim() === '' ? null : Number(threshold.trim()),
       categoryId: categoryId === '' ? null : categoryId,
       locationId: branch.locationId,
+      visibleMobile: channels.mobile,
+      visibleMember: channels.member,
+      visiblePos: channels.pos,
     };
 
     startTransition(async () => {
@@ -1157,6 +1194,28 @@ export function ProductForm(props: Props) {
           <p {...stylex.props(styles.marginHint)}>{tCommon('branchExclusiveHint')}</p>
         </div>
       ) : null}
+
+      {/* Where members and the till can find the product. The shop pages here always show it. */}
+      <fieldset {...stylex.props(styles.fieldset)}>
+        <legend {...stylex.props(styles.legend)}>{t('channelsLabel')}</legend>
+        <div {...stylex.props(styles.channelRow)}>
+          {PRODUCT_CHANNELS.map((channel) => (
+            <label key={channel} {...stylex.props(styles.channelOption)}>
+              <input
+                type="checkbox"
+                name={`channel-${channel}`}
+                checked={channels[channel]}
+                onChange={(event) =>
+                  setChannels((prev) => ({ ...prev, [channel]: event.target.checked }))
+                }
+                {...stylex.props(styles.checkbox)}
+              />
+              {t(`channel.${channel}`)}
+            </label>
+          ))}
+        </div>
+        <p {...stylex.props(styles.marginHint)}>{t('channelsHint')}</p>
+      </fieldset>
 
       {!isEdit ? (
         <div {...stylex.props(styles.fieldGroup)}>

@@ -52,7 +52,7 @@ describe('ProductsService', () => {
     it("narrows a branch to its exclusives plus gym-wide products, not another branch's", async () => {
       const { service, findMany } = setup();
 
-      await service.listProducts({ gymId: 'gym-1', locationId: 'loc-1' });
+      await service.listProducts({ gymId: 'gym-1', locationId: 'loc-1', channel: 'mobile' });
 
       expect(findMany.mock.calls[0]![0]).toMatchObject({
         where: {
@@ -66,7 +66,7 @@ describe('ProductsService', () => {
     it('adds no branch predicate when no branch is resolved', async () => {
       const { service, findMany } = setup();
 
-      await service.listProducts({ gymId: 'gym-1' });
+      await service.listProducts({ gymId: 'gym-1', channel: 'mobile' });
 
       expect(findMany.mock.calls[0]![0].where).not.toHaveProperty('AND');
     });
@@ -74,21 +74,31 @@ describe('ProductsService', () => {
     it('scopes the query to the gym and only ACTIVE products, ordered by name', async () => {
       const { service, findMany } = setup();
 
-      const result = await service.listProducts({ gymId: 'gym-1' });
+      const result = await service.listProducts({ gymId: 'gym-1', channel: 'mobile' });
 
       expect(findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { gymId: 'gym-1', status: ProductStatus.ACTIVE },
+          where: { gymId: 'gym-1', status: ProductStatus.ACTIVE, visibleMobile: true },
           orderBy: { name: 'asc' },
         }),
       );
       expect(result).toEqual({ products: [] });
     });
 
+    it('lists only the products marked for the channel that asks', async () => {
+      const { service, findMany } = setup();
+
+      await service.listProducts({ gymId: 'gym-1', channel: 'member' });
+
+      const where = findMany.mock.calls[0]![0].where;
+      expect(where).toMatchObject({ visibleMember: true });
+      expect(where).not.toHaveProperty('visibleMobile');
+    });
+
     it('projects a row to the public summary: primary image + resolved variants', async () => {
       const { service } = setup([row()]);
 
-      const { products } = await service.listProducts({ gymId: 'gym-1' });
+      const { products } = await service.listProducts({ gymId: 'gym-1', channel: 'mobile' });
 
       expect(products).toEqual([
         {
@@ -111,7 +121,7 @@ describe('ProductsService', () => {
     it('maps a product with no images to a null imageUrl', async () => {
       const { service } = setup([row({ images: [], variants: [] })]);
 
-      const { products } = await service.listProducts({ gymId: 'gym-1' });
+      const { products } = await service.listProducts({ gymId: 'gym-1', channel: 'mobile' });
 
       expect(products[0]?.imageUrl).toBeNull();
       expect(products[0]?.variants).toEqual([]);
@@ -120,7 +130,7 @@ describe('ProductsService', () => {
     it('falls back to an empty variant list when the stored JSON is malformed', async () => {
       const { service } = setup([row({ variants: { not: 'an array' } })]);
 
-      const { products } = await service.listProducts({ gymId: 'gym-1' });
+      const { products } = await service.listProducts({ gymId: 'gym-1', channel: 'mobile' });
 
       expect(products[0]?.variants).toEqual([]);
     });

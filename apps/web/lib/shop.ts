@@ -26,7 +26,12 @@ export async function fetchProducts({
   gymId,
   signal,
 }: FetchProductsArgs): Promise<ProductSummary[]> {
-  const body = (await fetchPortalListing('products', { gymId }, { signal, label: 'products' })) as {
+  const body = (await fetchPortalListing(
+    'products',
+    // The portal lists only the products the gym marks for it.
+    { gymId, channel: 'member' },
+    { signal, label: 'products' },
+  )) as {
     products?: unknown;
   } | null;
   return productSummarySchema.array().parse(body?.products ?? []);

@@ -215,6 +215,13 @@ export const UNCATEGORISED_FILTER = 'none';
 export type ListAdminProductsQuery = z.infer<typeof listAdminProductsQuerySchema>;
 
 /**
+ * Where a product is listed besides the admin shop pages: the mobile app's shop,
+ * the member portal's shop and the POS till. Same three as the plans'.
+ */
+export const PRODUCT_CHANNELS = ['mobile', 'member', 'pos'] as const;
+export type ProductChannel = (typeof PRODUCT_CHANNELS)[number];
+
+/**
  * One product as the roster grid renders it. `imageUrl` is the primary (first)
  * gallery image, or `null` when the product has no images (the card renders a
  * placeholder). `priceAmount` is the base price in `currency`'s minor units the
@@ -314,6 +321,12 @@ export interface AdminProductDetail extends AdminProductRow {
    * at every branch"**, the select's default option rather than a missing value.
    */
   locationId: string | null;
+  /** Listed in the mobile app's shop ({@link PRODUCT_CHANNELS}). */
+  visibleMobile: boolean;
+  /** Listed in the member portal's shop. */
+  visibleMember: boolean;
+  /** Listed on the POS till. */
+  visiblePos: boolean;
   updatedAt: string;
 }
 
@@ -428,6 +441,10 @@ const productProfileFields = {
 export const createProductSchema = z.object({
   ...productProfileFields,
   status: productStatusSchema.default('ACTIVE'),
+  // A new product is listed everywhere until someone switches a channel off.
+  visibleMobile: z.boolean().default(true),
+  visibleMember: z.boolean().default(true),
+  visiblePos: z.boolean().default(true),
 });
 
 /** Validated `POST /admin/products` body — {@link createProductSchema}. */
@@ -441,7 +458,13 @@ export type CreateProductData = z.infer<typeof createProductSchema>;
  * profile fields as create; `status` is changed through the dedicated deactivate /
  * reactivate actions, not here.
  */
-export const updateProductSchema = z.object(productProfileFields);
+export const updateProductSchema = z.object({
+  ...productProfileFields,
+  // Optional, so an edit that does not send them leaves the channels as they are.
+  visibleMobile: z.boolean().optional(),
+  visibleMember: z.boolean().optional(),
+  visiblePos: z.boolean().optional(),
+});
 
 /** Validated `PATCH /admin/products/:id` body — {@link updateProductSchema}. */
 export type UpdateProductInput = z.input<typeof updateProductSchema>;
