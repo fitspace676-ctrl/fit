@@ -687,7 +687,7 @@ describe('MembersService', () => {
       });
     });
 
-    it.each(['1234', '0012345678'])(
+    it.each(['1234', '12345678'])(
       'finds an exact card or prefix %s alongside name/email',
       async (search) => {
         const { service, findMany } = setup();
@@ -716,12 +716,24 @@ describe('MembersService', () => {
         expect((where as { deletedAt?: unknown } | undefined)?.deletedAt).toBeNull();
       },
     );
-    it.each(['123', '12345678901', '1234x'])('does not search cards for %s', async (search) => {
+    it('finds a card typed by a desk reader, zero-padded to ten digits', async () => {
       const { service, findMany } = setup();
-      await service.listMembers(query({ search }));
-      expect(findMany.mock.calls[0]?.[0]?.where?.user).toBeDefined();
-      expect(JSON.stringify(findMany.mock.calls[0]?.[0]?.where)).not.toContain('accessCardNumber');
+      await service.listMembers(query({ search: '0005551234' }));
+      expect(JSON.stringify(findMany.mock.calls[0]?.[0]?.where)).toContain(
+        '"accessCardNumber":{"startsWith":"5551234"}',
+      );
     });
+    it.each(['123', '12345678901', '1234x', '0000000123'])(
+      'does not search cards for %s',
+      async (search) => {
+        const { service, findMany } = setup();
+        await service.listMembers(query({ search }));
+        expect(findMany.mock.calls[0]?.[0]?.where?.user).toBeDefined();
+        expect(JSON.stringify(findMany.mock.calls[0]?.[0]?.where)).not.toContain(
+          'accessCardNumber',
+        );
+      },
+    );
 
     it('maps the sort column + direction to a Prisma orderBy', async () => {
       const { service, findMany } = setup();

@@ -1164,8 +1164,11 @@ export class MembersService {
           { email: { contains: search, mode: 'insensitive' } },
         ],
       };
-      if (/^\d{4,10}$/.test(search)) {
-        and.push({ OR: [{ user }, { accessCardNumber: { startsWith: search } }] });
+      // A desk card reader types the number zero-padded to ten digits; cards are
+      // stored without the padding.
+      const card = /^\d{4,10}$/.test(search) ? search.replace(/^0+(?=\d)/, '') : '';
+      if (card.length >= 4) {
+        and.push({ OR: [{ user }, { accessCardNumber: { startsWith: card } }] });
       } else {
         where.user = user;
       }

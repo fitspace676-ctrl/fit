@@ -67,8 +67,12 @@ describe('ZKTeco contracts', () => {
     expect(ZKTECO_CAPABILITIES.zkbio.onExpiry).toEqual(['remove_access', 'disable', 'delete']);
   });
   it('takes digit card numbers that fit a device', () => {
+    // A desk reader pads to ten digits; the padding is not part of the number.
     expect(setMemberAccessCardSchema.parse({ cardNumber: ' 0012345 ' })).toEqual({
-      cardNumber: '0012345',
+      cardNumber: '12345',
+    });
+    expect(setMemberAccessCardSchema.parse({ cardNumber: '0004933991' })).toEqual({
+      cardNumber: '4933991',
     });
     expect(setMemberAccessCardSchema.parse({ cardNumber: null })).toEqual({ cardNumber: null });
     for (const cardNumber of ['', 'A1', '4294967296', '12345678901']) {

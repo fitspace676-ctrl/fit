@@ -83,7 +83,7 @@ describe('ZktecoController', () => {
     expect(service.getMemberCard).toHaveBeenCalledWith('m1');
     expect(() => controller.getMemberCard('')).toThrow();
     void controller.setMemberCard('m1', { cardNumber: '00123' });
-    expect(service.setMemberCard).toHaveBeenCalledWith('m1', '00123');
+    expect(service.setMemberCard).toHaveBeenCalledWith('m1', '123');
     expect(() => controller.setMemberCard('m1', { cardNumber: '12a' })).toThrow();
     void controller.sync();
     expect(service.requestSync).toHaveBeenCalledOnce();
