@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
-import { JetBrains_Mono, Noto_Sans_Georgian } from 'next/font/google';
+import localFont from 'next/font/local';
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages, setRequestLocale } from 'next-intl/server';
 import { isLocale } from '@fit/i18n';
@@ -35,13 +35,17 @@ import '@astryxdesign/core/astryx.css';
  * weight. Manrope/Archivo (the Aurora-glass pair this replaces) ship no Georgian
  * coverage, so every Georgian string fell back to a system face mid-paragraph —
  * two type systems fighting inside one heading. Noto Sans Georgian covers both
- * scripts, and the `georgian` subset is loaded explicitly because the portal's
- * default locale is `ka`. The full 400–900 range is requested: the direction
+ * scripts in one variable file. The full weight range is kept: the direction
  * leans on weight for hierarchy, and headings sit at 800/900.
+ *
+ * Both font files live in the app's `fonts` folder (variable woff2, from Google
+ * Fonts, SIL Open Font License) rather than coming from `next/font/google`: that
+ * one downloads them during `next build`, and a bad answer from Google failed
+ * the whole deploy.
  */
-const notoGeorgian = Noto_Sans_Georgian({
-  subsets: ['georgian', 'latin'],
-  weight: ['400', '500', '600', '700', '800', '900'],
+const notoGeorgian = localFont({
+  src: '../fonts/noto-sans-georgian.woff2',
+  weight: '100 900',
   variable: '--font-noto-georgian',
   display: 'swap',
 });
@@ -51,8 +55,9 @@ const notoGeorgian = Noto_Sans_Georgian({
  * direction's signature move is the giant cropped numeral (a class time, a
  * credit balance, a total), so this family carries the page's visual accent.
  */
-const jetbrains = JetBrains_Mono({
-  subsets: ['latin'],
+const jetbrains = localFont({
+  src: '../fonts/jetbrains-mono.woff2',
+  weight: '100 800',
   variable: '--font-jetbrains',
   display: 'swap',
 });
