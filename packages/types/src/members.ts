@@ -697,11 +697,22 @@ export type CreateMemberInput = z.infer<typeof createMemberSchema>;
  * Body for `PATCH /members/:id` — edit a member's profile (T4.3). A full-profile
  * edit of the mutable contact fields: `name` is required and `phone` is sent on
  * every save, with an empty value clearing it (`null`) rather than being ignored.
- * An email may be added once to a placeholder identity; status is changed through the
- * dedicated deactivate/reactivate actions, not here.
+ * `email` is the sign-in address: absent leaves it alone, an empty one (`null` on
+ * the wire) takes it off the member so someone else can use it. Status is changed
+ * through the dedicated deactivate/reactivate actions, not here.
  */
 export const updateMemberSchema = z.object({
-  email: z.string().trim().toLowerCase().email('A valid email is required').max(200).optional(),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(200)
+    .refine((value) => value === '' || z.string().email().safeParse(value).success, {
+      message: 'A valid email is required',
+    })
+    .nullable()
+    .transform((value) => (value ? value : null))
+    .optional(),
   name: z.string().trim().min(1, 'Name is required').max(120),
   // Required (a save always states the phone) but nullable, so a cleared phone
   // survives the console→API round trip — see {@link editableText}.
@@ -720,6 +731,16 @@ export const updateMemberSchema = z.object({
    */
   locationId: z.string().min(1).optional(),
 });
+
+/**
+ * `data` on the `409` that refuses an email another member holds
+ * (`MEMBER_EXISTS` on create, `EMAIL_IN_USE` on edit): whose it is, so staff can
+ * go and take it off them.
+ */
+export interface MemberEmailHolder {
+  memberId: string;
+  memberName: string;
+}
 
 /** Validated `PATCH /members/:id` body — {@link updateMemberSchema}. */
 export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;

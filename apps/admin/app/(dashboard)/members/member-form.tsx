@@ -10,7 +10,13 @@ import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { requiredIntakeFields } from '@fit/types';
-import type { Gender, GymMemberIntakeSettings, MemberIntakeField, MemberStatus } from '@fit/types';
+import type {
+  Gender,
+  GymMemberIntakeSettings,
+  MemberEmailHolder,
+  MemberIntakeField,
+  MemberStatus,
+} from '@fit/types';
 import { Button, Card } from '@fit/ui-kit';
 import { Icon } from '@/components/ui';
 import { useActiveLocation } from '@/components/active-location';
@@ -141,6 +147,12 @@ const styles = stylex.create({
     margin: 0,
     fontSize: '0.875rem',
     color: 'var(--color-error)',
+  },
+  holderLink: {
+    fontWeight: 600,
+    textDecoration: 'underline',
+    whiteSpace: 'nowrap',
+    color: 'inherit',
   },
   actions: {
     display: 'flex',
@@ -299,8 +311,7 @@ function LabeledField({
  * The create / edit member form (T4.3, extended T4.x). One component serves both
  * flows: `create` collects the full profile (contact, personal, emergency contact,
  * medical notes) plus an optional membership plan enrolment + initial status;
- * `edit` allows the first email on a directory identity and omits the plan /
- * status controls. On success it navigates to the member's detail page (or closes
+ * `edit` may change or clear the sign-in email and omits the plan / status controls. On success it navigates to the member's detail page (or closes
  * the drawer). The discriminated {@link ActionResult} surfaces API errors inline.
  */
 export function MemberForm(props: Props) {
@@ -309,11 +320,13 @@ export function MemberForm(props: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [emailError, setEmailError] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<{
+    message: string;
+    holder?: MemberEmailHolder;
+  } | null>(null);
 
   const isEdit = props.mode === 'edit';
   const seed = isEdit ? props.initial : null;
-  const emailLocked = isEdit && Boolean(seed?.email);
 
   // Enrolment is a create-only block, and the till opts out of it entirely.
   const enrolment = props.mode === 'create' ? props.enrolment !== false : false;
@@ -461,7 +474,8 @@ export function MemberForm(props: Props) {
       // member to hand back — `onSuccess` is typed differently on each branch.
       if (props.mode === 'edit') {
         const result = await updateMemberAction(props.memberId, {
-          ...(!emailLocked && email.trim() ? { email } : {}),
+          // Only a changed address is sent: changing it signs the member out.
+          ...(email.trim().toLowerCase() !== seed?.email.toLowerCase() ? { email } : {}),
           name: composedName,
           phone,
           ...profile,
@@ -471,8 +485,9 @@ export function MemberForm(props: Props) {
           locationId: locationId || undefined,
         });
         if (!result.ok) {
-          if (result.field === 'email') setEmailError(result.error);
-          else setError(result.error);
+          if (result.field === 'email') {
+            setEmailError({ message: result.error, holder: result.holder });
+          } else setError(result.error);
           return;
         }
         if (props.onSuccess) {
@@ -499,7 +514,9 @@ export function MemberForm(props: Props) {
         locationId: locationId || undefined,
       });
       if (!result.ok) {
-        setError(result.error);
+        if (result.field === 'email' && show('email')) {
+          setEmailError({ message: result.error, holder: result.holder });
+        } else setError(result.error);
         return;
       }
       if (props.onSuccess) {
@@ -563,12 +580,8 @@ export function MemberForm(props: Props) {
                 htmlName="email"
                 type="email"
                 isRequired={!isEdit}
-                isDisabled={emailLocked}
-                disabledMessage={emailLocked ? t('form.emailReadonlyHint') : undefined}
                 description={
-                  isEdit
-                    ? t(emailLocked ? 'form.emailReadonlyHint' : 'form.emailAddHint')
-                    : undefined
+                  isEdit ? t(seed?.email ? 'form.emailChangeHint' : 'form.emailAddHint') : undefined
                 }
                 size="lg"
                 width="100%"
@@ -581,7 +594,17 @@ export function MemberForm(props: Props) {
               />
               {emailError ? (
                 <p id="member-email-error" role="alert" {...stylex.props(styles.errorText)}>
-                  {emailError}
+                  {emailError.message}{' '}
+                  {emailError.holder ? (
+                    // A new tab, so what is typed here survives the detour.
+                    <Link
+                      href={`/members/${emailError.holder.memberId}/edit`}
+                      target="_blank"
+                      {...stylex.props(styles.holderLink)}
+                    >
+                      {t('form.openEmailHolder')}
+                    </Link>
+                  ) : null}
                 </p>
               ) : null}
             </div>

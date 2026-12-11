@@ -1,6 +1,6 @@
 import { activeMemberWhere } from '../common/live-membership.util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { GymMemberStatus, Prisma, Role } from '@fit/db';
 import { gymMemberIntakeSettingsSchema, listMembersQuerySchema } from '@fit/types';
 import type {
@@ -222,6 +222,8 @@ function setup(overrides?: {
   );
 
   const userUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+  const refreshTokenDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
+  const pushTokenDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
   const auditCreate = vi.fn().mockResolvedValue({});
   const client: Record<string, unknown> = {
     auditLog: { create: auditCreate },
@@ -232,6 +234,8 @@ function setup(overrides?: {
       updateMany: userUpdateMany,
     },
     gymCredential: { upsert: credentialUpsert },
+    refreshToken: { deleteMany: refreshTokenDeleteMany },
+    pushToken: { deleteMany: pushTokenDeleteMany },
     gym: {
       findFirst: gymFindFirst,
       findUnique: vi.fn(() =>
@@ -314,6 +318,8 @@ function setup(overrides?: {
     service,
     userUpdateMany,
     auditCreate,
+    refreshTokenDeleteMany,
+    pushTokenDeleteMany,
     redisSet,
     automationDispatch,
     loyaltyAward,
@@ -867,7 +873,7 @@ describe('MembersService', () => {
       await service.createMember(createInput());
       expect(redisSet).toHaveBeenCalledWith(
         expect.stringMatching(/^password-reset:/),
-        JSON.stringify({ userId: 'u-new', gymId: 'gym-1' }),
+        JSON.stringify({ userId: 'u-new', gymId: 'gym-1', email: createInput().email }),
         'EX',
         expect.any(Number),
       );
@@ -945,25 +951,32 @@ describe('MembersService', () => {
       });
     });
 
-    it("reuses this gym's member account (e.g. after a purge) instead of duplicating it", async () => {
-      const { service, userCreate, gymMemberCreate, findFirst } = setup({
-        userFindUnique: { id: 'u-existing' },
-        findFirst: row({ id: 'gm-2', userId: 'u-existing' }),
+    it('frees an address held only by a deleted member and creates a fresh account', async () => {
+      const ctx = setup({
+        userFindUnique: { id: 'u-old' },
+        userCreate: { id: 'u-new' },
+        findFirst: row({ id: 'gm-2', userId: 'u-new' }),
         gymMemberCreate: { id: 'gm-2' },
       });
-      // First `findFirst` is the duplicate-membership guard (must miss so the
-      // create proceeds); the default row then satisfies the post-create re-read.
-      findFirst.mockResolvedValueOnce(null);
+      // No LIVE member holds it (a trashed one is filtered out by the query).
+      ctx.findFirst.mockResolvedValueOnce(null);
 
-      await service.createMember(createInput({ email: 'existing@example.com' }));
+      await ctx.service.createMember(createInput({ email: 'existing@example.com' }));
 
-      expect(userCreate).not.toHaveBeenCalled();
-      // Duplicate check is scoped to this gym by the tenant extension.
-      expect(findFirst.mock.calls[0]?.[0]?.where).toMatchObject({ userId: 'u-existing' });
-      expect(gymMemberCreate.mock.calls[0]?.[0]?.data).toMatchObject({
-        userId: 'u-existing',
-        role: Role.MEMBER,
+      expect(ctx.findFirst.mock.calls[0]?.[0]?.where).toEqual({
+        userId: 'u-old',
+        deletedAt: null,
       });
+      const freed = ctx.userUpdate.mock.calls[0]![0] as unknown as {
+        where: unknown;
+        data: Record<string, unknown>;
+      };
+      expect(freed.where).toEqual({ id: 'u-old' });
+      expect(freed.data).toMatchObject({ emailVerifiedAt: null, googleId: null, appleId: null });
+      expect(freed.data.email).toMatch(/@no-login\.fit\.local$/);
+      expect(ctx.refreshTokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 'u-old' } });
+      expect(ctx.pushTokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 'u-old' } });
+      expect(ctx.gymMemberCreate.mock.calls[0]?.[0]?.data).toMatchObject({ userId: 'u-new' });
     });
 
     it('throws 409 MEMBER_EXISTS when the person is already a member of this gym', async () => {
@@ -972,7 +985,12 @@ describe('MembersService', () => {
         findFirst: row({ userId: 'u-existing' }),
       });
 
-      await expect(service.createMember(createInput())).rejects.toBeInstanceOf(ConflictException);
+      await expect(service.createMember(createInput())).rejects.toMatchObject({
+        response: {
+          code: 'MEMBER_EXISTS',
+          data: { memberId: 'gm-1', memberName: row().user.name },
+        },
+      });
       expect(gymMemberCreate).not.toHaveBeenCalled();
     });
   });
@@ -985,7 +1003,7 @@ describe('MembersService', () => {
       return member;
     }
 
-    it('sets and normalises the first email, audits it and prepares an unverified credential', async () => {
+    it('sets and normalises the first email, audits it and makes it usable at once', async () => {
       const ctx = setup({ findFirst: placeholderRow() });
       await ctx.service.updateMember('gm-1', emailInput);
       expect(ctx.userFindUnique).toHaveBeenCalledWith({
@@ -994,13 +1012,16 @@ describe('MembersService', () => {
       });
       expect(ctx.userUpdateMany).toHaveBeenCalledWith({
         where: { id: 'u-1', realm: 'gym-1:member', email: 'imported-example@no-login.fit.local' },
-        data: { email: 'new.member@example.com', emailVerifiedAt: null },
+        data: { email: 'new.member@example.com', emailVerifiedAt: expect.any(Date) as Date },
       });
       /* eslint-disable @typescript-eslint/no-unsafe-assignment -- asymmetric matchers are typed any */
       expect(ctx.credentialUpsert).toHaveBeenCalledWith(
         expect.objectContaining({
-          create: expect.objectContaining({ passwordHash: null, emailVerifiedAt: null }),
-          update: { name: 'Example Member', phone: null, emailVerifiedAt: null },
+          create: expect.objectContaining({
+            passwordHash: null,
+            emailVerifiedAt: expect.any(Date),
+          }),
+          update: { name: 'Example Member', phone: null, emailVerifiedAt: expect.any(Date) },
         }),
       );
       expect(ctx.auditCreate).toHaveBeenCalledWith(
@@ -1015,23 +1036,97 @@ describe('MembersService', () => {
       /* eslint-enable @typescript-eslint/no-unsafe-assignment */
     });
 
-    it('rejects a real email even if the submitted address is unchanged', async () => {
+    it('leaves the account alone when the submitted address is unchanged', async () => {
       const member = row();
       const ctx = setup({ findFirst: member });
-      await expect(
-        ctx.service.updateMember('gm-1', { ...emailInput, email: member.user.email }),
-      ).rejects.toMatchObject({ response: { code: 'EMAIL_IMMUTABLE' } });
+      await ctx.service.updateMember('gm-1', { ...emailInput, email: member.user.email });
       expect(ctx.userUpdateMany).not.toHaveBeenCalled();
-      expect(ctx.credentialUpsert).not.toHaveBeenCalled();
+      expect(ctx.refreshTokenDeleteMany).not.toHaveBeenCalled();
+      expect(ctx.auditCreate).not.toHaveBeenCalled();
+      expect(ctx.credentialUpsert).toHaveBeenCalledWith(
+        expect.objectContaining({ update: { name: 'Example Member', phone: null } }),
+      );
     });
 
-    it('rejects another user in this realm without exposing account details', async () => {
-      const ctx = setup({ findFirst: placeholderRow(), userFindUnique: { id: 'other-user' } });
+    it('changes a real email: signs the member out everywhere and audits both addresses', async () => {
+      const member = row();
+      const ctx = setup({ findFirst: member });
+      await ctx.service.updateMember('gm-1', emailInput);
+      expect(ctx.userUpdateMany).toHaveBeenCalledWith({
+        where: { id: 'u-1', realm: 'gym-1:member', email: member.user.email },
+        data: {
+          email: 'new.member@example.com',
+          emailVerifiedAt: expect.any(Date) as Date,
+          googleId: null,
+          appleId: null,
+          tokenVersion: { increment: 1 },
+        },
+      });
+      expect(ctx.refreshTokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 'u-1' } });
+      expect(ctx.pushTokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 'u-1' } });
+      expect(ctx.auditCreate.mock.calls[0]?.[0]).toMatchObject({
+        data: {
+          action: 'member.email_changed',
+          metadata: { userId: 'u-1', from: member.user.email, to: 'new.member@example.com' },
+        },
+      });
+    });
+
+    it('removes the email but not the member or their password', async () => {
+      const member = row();
+      const ctx = setup({ findFirst: member });
+      await ctx.service.updateMember('gm-1', { ...emailInput, email: '' });
+      const freed = ctx.userUpdate.mock.calls[0]![0] as unknown as {
+        where: unknown;
+        data: Record<string, unknown>;
+      };
+      expect(freed.where).toEqual({ id: 'u-1' });
+      expect(freed.data.email).toMatch(/@no-login\.fit\.local$/);
+      expect(ctx.refreshTokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 'u-1' } });
+      expect(ctx.auditCreate.mock.calls[0]?.[0]).toMatchObject({
+        data: { action: 'member.email_removed', metadata: { from: member.user.email, to: null } },
+      });
+      // The credential keeps its password and verification: phone sign-in still works.
+      expect(ctx.credentialUpsert).toHaveBeenCalledWith(
+        expect.objectContaining({ update: { name: 'Example Member', phone: null } }),
+      );
+    });
+
+    it('does nothing when an already empty email is saved empty', async () => {
+      const ctx = setup({ findFirst: placeholderRow() });
+      await ctx.service.updateMember('gm-1', { ...emailInput, email: null });
+      expect(ctx.userUpdate).not.toHaveBeenCalled();
+      expect(ctx.auditCreate).not.toHaveBeenCalled();
+    });
+
+    it('names the live member who holds the address', async () => {
+      const ctx = setup({ findFirst: row(), userFindUnique: { id: 'other-user' } });
+      ctx.findFirst.mockResolvedValueOnce(row());
+      ctx.findFirst.mockResolvedValueOnce(
+        row({
+          id: 'gm-other',
+          userId: 'other-user',
+          user: { name: 'Nino Beridze', email: 'new.member@example.com', phone: null },
+        }),
+      );
       await expect(ctx.service.updateMember('gm-1', emailInput)).rejects.toMatchObject({
-        response: { code: 'EMAIL_IN_USE', message: 'Email is already in use' },
+        response: {
+          code: 'EMAIL_IN_USE',
+          data: { memberId: 'gm-other', memberName: 'Nino Beridze' },
+        },
       });
       expect(ctx.userUpdateMany).not.toHaveBeenCalled();
+      expect(ctx.userUpdate).not.toHaveBeenCalled();
       expect(ctx.auditCreate).not.toHaveBeenCalled();
+    });
+
+    it('takes the address off a deleted member who held it', async () => {
+      const ctx = setup({ findFirst: row(), userFindUnique: { id: 'u-deleted' } });
+      ctx.findFirst.mockResolvedValueOnce(row());
+      ctx.findFirst.mockResolvedValueOnce(null);
+      await ctx.service.updateMember('gm-1', emailInput);
+      expect(ctx.userUpdate.mock.calls[0]?.[0]).toMatchObject({ where: { id: 'u-deleted' } });
+      expect(ctx.userUpdateMany).toHaveBeenCalledTimes(1);
     });
 
     it('returns not found for another gym’s member before checking its email', async () => {
@@ -1047,11 +1142,11 @@ describe('MembersService', () => {
       expect(ctx.userFindUnique).not.toHaveBeenCalled();
     });
 
-    it('rejects a concurrent replacement of the placeholder', async () => {
+    it('rejects a concurrent change of the email', async () => {
       const ctx = setup({ findFirst: placeholderRow() });
       ctx.userUpdateMany.mockResolvedValueOnce({ count: 0 });
       await expect(ctx.service.updateMember('gm-1', emailInput)).rejects.toMatchObject({
-        response: { code: 'EMAIL_IMMUTABLE' },
+        response: { code: 'EMAIL_CHANGED' },
       });
       expect(ctx.credentialUpsert).not.toHaveBeenCalled();
     });
@@ -1069,7 +1164,7 @@ describe('MembersService', () => {
       });
     });
 
-    it.each(['invalid', 'another@no-login.fit.local', ''])(
+    it.each(['invalid', 'another@no-login.fit.local'])(
       'rejects invalid or synthetic email %s',
       async (email) => {
         const ctx = setup({ findFirst: placeholderRow() });
@@ -1259,41 +1354,21 @@ describe('MembersService', () => {
   });
 
   describe('createMember — gym credential', () => {
-    it.each([null, { id: 'u-other-gym' }])(
-      'creates a password-less credential for identity %j',
-      async (userFindUnique) => {
-        const ctx = setup({ userFindUnique, findFirst: null });
-        // The read after creation projects the member; the initial duplicate check finds none.
-        ctx.findFirst.mockResolvedValue(row());
-        if (userFindUnique) ctx.findFirst.mockResolvedValueOnce(null);
-        await ctx.service.createMember(createInput());
-        expect(ctx.credentialUpsert).toHaveBeenCalledWith({
-          where: { userId_gymId: { userId: userFindUnique?.id ?? 'u-new', gymId: 'gym-1' } },
-          create: {
-            userId: userFindUnique?.id ?? 'u-new',
-            gymId: 'gym-1',
-            passwordHash: null,
-            name: createInput().name,
-            phone: null,
-          },
-          update: {},
-        });
-        expect(ctx.userUpdate).not.toHaveBeenCalled();
-      },
-    );
-  });
-
-  describe('createMember — trashed collision', () => {
-    it('throws 409 MEMBER_TRASHED (not MEMBER_EXISTS) when the person is in trash', async () => {
-      const { service, gymMemberCreate } = setup({
-        userFindUnique: { id: 'u-existing' },
-        findFirst: row({ id: 'gm-trashed', userId: 'u-existing', deletedAt: new Date() }),
+    it('creates a password-less credential for the new account', async () => {
+      const ctx = setup({ findFirst: row() });
+      await ctx.service.createMember(createInput());
+      expect(ctx.credentialUpsert).toHaveBeenCalledWith({
+        where: { userId_gymId: { userId: 'u-new', gymId: 'gym-1' } },
+        create: {
+          userId: 'u-new',
+          gymId: 'gym-1',
+          passwordHash: null,
+          name: createInput().name,
+          phone: null,
+        },
+        update: {},
       });
-
-      await expect(service.createMember(createInput())).rejects.toMatchObject({
-        response: { code: 'MEMBER_TRASHED', memberId: 'gm-trashed' },
-      });
-      expect(gymMemberCreate).not.toHaveBeenCalled();
+      expect(ctx.userUpdate).not.toHaveBeenCalled();
     });
   });
 

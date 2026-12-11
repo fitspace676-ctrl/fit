@@ -107,6 +107,8 @@ function resetKey(token: string): string {
 interface TokenSubject {
   userId: string;
   gymId: string | null;
+  /** The address the link went to; the link dies once the account leaves it. */
+  email?: string;
 }
 
 /** Serialise a token subject for Redis. */
@@ -124,9 +126,13 @@ function decodeTokenSubject(raw: string): TokenSubject {
     try {
       const parsed: unknown = JSON.parse(raw);
       if (typeof parsed === 'object' && parsed !== null) {
-        const { userId, gymId } = parsed as { userId?: unknown; gymId?: unknown };
+        const { userId, gymId, email } = parsed as Record<string, unknown>;
         if (typeof userId === 'string' && userId.length > 0) {
-          return { userId, gymId: typeof gymId === 'string' && gymId.length > 0 ? gymId : null };
+          return {
+            userId,
+            gymId: typeof gymId === 'string' && gymId.length > 0 ? gymId : null,
+            ...(typeof email === 'string' ? { email } : {}),
+          };
         }
       }
     } catch {
@@ -482,7 +488,7 @@ export class AuthService {
     const token = generateVerificationToken();
     await this.redis.client.set(
       verifyKey(token),
-      encodeTokenSubject({ userId, gymId: gym.id }),
+      encodeTokenSubject({ userId, gymId: gym.id, email: input.email }),
       'EX',
       env.EMAIL_VERIFICATION_TTL,
     );
@@ -656,7 +662,7 @@ export class AuthService {
     const token = generateVerificationToken();
     await this.redis.client.set(
       verifyKey(token),
-      encodeTokenSubject({ userId, gymId: gym.id }),
+      encodeTokenSubject({ userId, gymId: gym.id, email: input.email }),
       'EX',
       env.EMAIL_VERIFICATION_TTL,
     );
@@ -907,7 +913,8 @@ export class AuthService {
       throw tokenInvalid('Verification');
     }
 
-    const { userId, gymId } = decodeTokenSubject(raw);
+    const { userId, gymId, email } = decodeTokenSubject(raw);
+    await this.assertStillAddressed(userId, email, 'Verification');
     await this.stampVerified(userId, gymId);
 
     const gymSlug = gymId ? await this.gymSlugById(gymId) : undefined;
@@ -935,6 +942,26 @@ export class AuthService {
       where: { id: userId, emailVerifiedAt: null },
       data: { emailVerifiedAt: now },
     });
+  }
+
+  /**
+   * Refuse an emailed link once the account no longer has the address it went to:
+   * staff can move a member's sign-in off a mistyped or someone else's address, and
+   * a link already in that inbox must not open the account.
+   */
+  private async assertStillAddressed(
+    userId: string,
+    email: string | undefined,
+    kind: Parameters<typeof tokenInvalid>[0],
+  ): Promise<void> {
+    if (email === undefined) return;
+    const user = await this.prisma.client.user.findUnique({
+      where: { id: userId },
+      select: { email: true },
+    });
+    if (user?.email !== email) {
+      throw tokenInvalid(kind);
+    }
   }
 
   /** The slug of a gym by id, or `undefined` once the gym is gone. */
@@ -984,7 +1011,8 @@ export class AuthService {
     if (!raw) {
       throw tokenInvalid('Activation');
     }
-    const { userId, gymId } = decodeTokenSubject(raw);
+    const { userId, gymId, email } = decodeTokenSubject(raw);
+    await this.assertStillAddressed(userId, email, 'Activation');
 
     if (tenantSlug) {
       const onHost = gymId
@@ -1129,7 +1157,7 @@ export class AuthService {
       const token = generateVerificationToken();
       await this.redis.client.set(
         resetKey(token),
-        encodeTokenSubject({ userId: target.userId, gymId: target.gymId }),
+        encodeTokenSubject({ userId: target.userId, gymId: target.gymId, email: input.email }),
         'EX',
         env.PASSWORD_RESET_TTL,
       );
@@ -1203,7 +1231,8 @@ export class AuthService {
       throw tokenInvalid('Reset');
     }
 
-    const { userId, gymId } = decodeTokenSubject(raw);
+    const { userId, gymId, email } = decodeTokenSubject(raw);
+    await this.assertStillAddressed(userId, email, 'Reset');
     const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
     await this.writePassword(userId, gymId, passwordHash);
 

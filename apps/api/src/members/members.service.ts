@@ -12,7 +12,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { contactEmail, isPlaceholderEmail } from '../common/directory-identity';
+import { contactEmail, isPlaceholderEmail, placeholderEmail } from '../common/directory-identity';
 import { randomUUID } from 'node:crypto';
 import {
   AutomationTriggerType,
@@ -46,6 +46,7 @@ import type {
   MemberStanding,
   MemberCurrentPlan,
   MemberDetail,
+  MemberEmailHolder,
   MemberNoteEntry,
   MemberPlan,
   MemberPlanMix,
@@ -127,6 +128,16 @@ const LIVE_SUBSCRIPTION_SELECT = {
   freezeDaysUsed: true,
   plan: { select: { name: true, freezeDaysPerPeriod: true } },
 } satisfies Prisma.SubscriptionSelect;
+
+/**
+ * What ends an account's old way in when its sign-in address changes: every
+ * access token (`tokenVersion`) and the Google / Apple identity tied to it.
+ */
+const SIGNED_OUT_USER = {
+  googleId: null,
+  appleId: null,
+  tokenVersion: { increment: 1 },
+} satisfies Prisma.UserUpdateInput;
 
 /**
  * Shape the roster/detail queries select off `GymMember`, joined to the
@@ -223,8 +234,8 @@ type LiveSubscription = MemberRecord['subscriptions'][number];
  * own gym's members — there is no `gymId` to pass or to forget. The roster is the
  * gym's `MEMBER`-role memberships (staff are managed separately in T4.7),
  * paginated server-side. A member is the gym's member ACCOUNT (a `User` in the
- * gym's member realm, see `auth/account-realm`), so create finds that account by
- * email or makes one; staff of the gym and other gyms' accounts are never linked.
+ * gym's member realm, see `auth/account-realm`), so create makes one; staff of the
+ * gym and other gyms' accounts are never linked.
  *
  * Every "formacore" figure is a REAL tenant-scoped query: each row's `plan` +
  * `nextBilling` come from the member's live `Subscription`, `lastVisitAt` from the
@@ -372,18 +383,17 @@ export class MembersService {
 
   /**
    * Create a member (T4.3). The member is the gym's own member account for the
-   * email (a `User` in the gym's member realm): a member account whose membership
-   * was purged is reused, anything else mints a new account. An address that is
-   * on this gym's staff, or known at another gym, gets a separate member account
-   * and those accounts stay untouched. A duplicate within the caller's own gym is
-   * a `409 MEMBER_EXISTS`. Wrapped in a transaction so a failed membership insert
+   * email (a `User` in the gym's member realm). An address that is on this gym's
+   * staff, or known at another gym, gets a separate member account and those
+   * accounts stay untouched. An address a live member of this gym holds is a
+   * `409 MEMBER_EXISTS` naming them; one held by a deleted member is free, and is
+   * taken off the old account. Wrapped in a transaction so a failed membership insert
    * never leaves an orphan user behind. Returns the new member's detail (`201`).
    *
    * The whole flow runs on the tenant-scoped client: `gymMember` reads/writes are
    * auto-constrained to (and stamped with) the caller's gym, so there is no
    * `gymId` to pass — the duplicate check and the insert are both this-gym-only by
-   * construction. A reused account's `name`/`phone` is left untouched; edit it
-   * afterwards via {@link updateMember} if needed.
+   * construction.
    */
   async createMember(input: CreateMemberInput): Promise<CreateMemberResponse> {
     const { name, email, phone, status, planId, startDate, locationId } = input;
@@ -402,31 +412,21 @@ export class MembersService {
       });
 
       if (existing) {
-        const already = await tx.gymMember.findFirst({
-          where: { userId: existing.id },
-          select: { id: true, deletedAt: true },
-        });
-        if (already) {
-          // A trashed prior membership occupies the `@@unique([userId, gymId])`
-          // slot — re-adding would collide, so steer staff to restore instead
-          // (the response carries the member id the client links to).
-          if (already.deletedAt) {
-            throw new ConflictException({
-              message: 'This person is in your gym’s trash — restore them instead of re-adding.',
-              code: 'MEMBER_TRASHED',
-              memberId: already.id,
-            });
-          }
+        const holder = await this.emailHolder(tx, existing.id);
+        if (holder) {
           throw new ConflictException({
             message: 'This person is already a member of your gym',
             code: 'MEMBER_EXISTS',
+            data: holder,
           });
         }
+        await this.releaseEmail(tx, existing.id);
       }
 
-      const userId =
-        existing?.id ??
-        (await tx.user.create({ data: { name, email, phone, realm }, select: { id: true } })).id;
+      const { id: userId } = await tx.user.create({
+        data: { name, email, phone, realm },
+        select: { id: true },
+      });
 
       // `gymId` is read from the request's tenant context. The tenant extension
       // also stamps it on create, so this is belt-and-braces — and it satisfies
@@ -518,7 +518,7 @@ export class MembersService {
       // Same tenant-bound, single-use subject consumed by AuthService.resetPassword.
       await this.redis.client.set(
         `password-reset:${token}`,
-        JSON.stringify({ userId: created.userId, gymId: this.tenant.gymId }),
+        JSON.stringify({ userId: created.userId, gymId: this.tenant.gymId, email }),
         'EX',
         env.PASSWORD_RESET_TTL,
       );
@@ -647,7 +647,7 @@ export class MembersService {
 
   /**
    * Edit a live member in this gym. A placeholder identity can receive its first
-   * email; real sign-in addresses remain immutable through this route.
+   * email, which staff may change or take off the member.
    */
   async updateMember(id: string, input: UpdateMemberInput): Promise<UpdateMemberResponse> {
     const parsedEmail = updateMemberSchema.shape.email.safeParse(input.email);
@@ -669,46 +669,69 @@ export class MembersService {
         if (!member) {
           throw new NotFoundException({ message: 'Member not found', code: 'MEMBER_NOT_FOUND' });
         }
-        if (email !== undefined) {
-          const immutable = () =>
-            new BadRequestException({
-              message: 'The member already has a sign-in email and it cannot be changed here',
-              code: 'EMAIL_IMMUTABLE',
-            });
-          if (!isPlaceholderEmail(member.user.email)) throw immutable();
+        const current = member.user.email;
+        const held = isPlaceholderEmail(current) ? null : current;
+        if (email !== undefined && email !== held) {
           const realm = memberRealm(gymId);
-          const clash = await tx.user.findUnique({
-            where: { email_realm: { email, realm } },
-            select: { id: true },
-          });
-          if (clash && clash.id !== member.userId) {
-            throw new ConflictException({
-              message: 'Email is already in use',
-              code: 'EMAIL_IN_USE',
+          if (email) {
+            const clash = await tx.user.findUnique({
+              where: { email_realm: { email, realm } },
+              select: { id: true },
             });
+            if (clash) {
+              const holder = await this.emailHolder(tx, clash.id);
+              if (holder) {
+                throw new ConflictException({
+                  message: 'Email is already in use',
+                  code: 'EMAIL_IN_USE',
+                  data: holder,
+                });
+              }
+              await this.releaseEmail(tx, clash.id);
+            }
           }
-          // Compare-and-set prevents two concurrent edits from replacing the
-          // first real address. The unique constraint also guards concurrent claims.
-          const changed = await tx.user.updateMany({
-            where: { id: member.userId, realm, email: member.user.email },
-            data: { email, emailVerifiedAt: null },
-          });
-          if (changed.count !== 1) throw immutable();
+          if (email) {
+            // Compare-and-set, so of two concurrent edits only one wins. The unique
+            // constraint also guards concurrent claims.
+            const changed = await tx.user.updateMany({
+              where: { id: member.userId, realm, email: current },
+              data: {
+                email,
+                emailVerifiedAt: new Date(),
+                ...(held ? SIGNED_OUT_USER : {}),
+              },
+            });
+            if (changed.count !== 1) {
+              throw new ConflictException({
+                message: 'The email was just changed by someone else',
+                code: 'EMAIL_CHANGED',
+              });
+            }
+            if (held) await this.endSessions(tx, member.userId);
+          } else {
+            await this.releaseEmail(tx, member.userId);
+          }
           await tx.auditLog.create({
             data: {
               gymId,
               actorId: this.tenant.userId!,
-              action: 'member.email_added',
+              action: !held
+                ? 'member.email_added'
+                : email
+                  ? 'member.email_changed'
+                  : 'member.email_removed',
               targetId: id,
-              metadata: { userId: member.userId },
+              metadata: { userId: member.userId, from: held, to: email },
             },
           });
         }
-        if (input.name !== undefined || input.phone !== undefined || email !== undefined) {
+        if (input.name !== undefined || input.phone !== undefined || email) {
           const data = {
             name: input.name,
             phone: input.phone,
-            ...(email !== undefined ? { emailVerifiedAt: null } : {}),
+            // Staff vouch for the address: the member signs in with it at once,
+            // with the password they already have.
+            ...(email && email !== held ? { emailVerifiedAt: new Date() } : {}),
           };
           await tx.gymCredential.upsert({
             where: { userId_gymId: { userId: member.userId, gymId } },
@@ -735,6 +758,44 @@ export class MembersService {
       throw error;
     }
     return this.getMember(id);
+  }
+
+  /** The live member of this gym signing in with account `userId`, if there is one. */
+  private async emailHolder(
+    tx: Pick<TenantPrismaService['client'], 'gymMember'>,
+    userId: string,
+  ): Promise<MemberEmailHolder | null> {
+    const row = await tx.gymMember.findFirst({
+      where: { userId, deletedAt: null },
+      select: { id: true, user: { select: memberUserSelect(this.tenant.gymId) } },
+    });
+    if (!row) return null;
+    const name = memberDisplayFields(row).name ?? contactEmail(row.user.email);
+    return { memberId: row.id, memberName: name };
+  }
+
+  /**
+   * Take the sign-in address off an account, so another member can have it. The
+   * account stays — with its history, its phone and its password — but whoever
+   * reached it through the address no longer does.
+   */
+  private async releaseEmail(
+    tx: Pick<TenantPrismaService['client'], 'user' | 'refreshToken' | 'pushToken'>,
+    userId: string,
+  ): Promise<void> {
+    await tx.user.update({
+      where: { id: userId },
+      data: { email: placeholderEmail(), emailVerifiedAt: null, ...SIGNED_OUT_USER },
+    });
+    await this.endSessions(tx, userId);
+  }
+
+  private async endSessions(
+    tx: Pick<TenantPrismaService['client'], 'refreshToken' | 'pushToken'>,
+    userId: string,
+  ): Promise<void> {
+    await tx.refreshToken.deleteMany({ where: { userId } });
+    await tx.pushToken.deleteMany({ where: { userId } });
   }
 
   /**
