@@ -32,6 +32,10 @@ vi.mock('./class-type-actions', () => ({
   updateClassTypeAction: vi.fn(() => Promise.resolve({ ok: true, data: { id: 'ct-1' } })),
   deleteClassTypeAction: vi.fn(() => Promise.resolve({ ok: true, data: { id: 'ct-1' } })),
 }));
+vi.mock('@/components/ui', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useToast: () => ({ toast: vi.fn() }),
+}));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 
 function renderWithIntl(ui: React.ReactElement) {
