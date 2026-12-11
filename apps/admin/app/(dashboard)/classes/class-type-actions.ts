@@ -15,6 +15,7 @@ import {
   activateClassType,
   createClassType,
   deactivateClassType,
+  deleteClassType,
   fetchClassType,
   updateClassType,
 } from '@/lib/api';
@@ -34,6 +35,12 @@ function toMessage(error: unknown, t: ErrorT): string {
   if (error instanceof ApiError) {
     if (error.message === 'CLASS_TYPE_NOT_FOUND') {
       return t('classTypeNotFound');
+    }
+    if (error.message === 'CLASS_TYPE_ACTIVE') {
+      return t('classTypeActive');
+    }
+    if (error.message === 'CLASS_TYPE_HAS_UPCOMING_CLASSES') {
+      return t('classTypeHasUpcoming');
     }
     return t('requestFailed', { status: error.status, message: error.message });
   }
@@ -129,6 +136,20 @@ export async function setClassTypeActiveAction(
   }
   try {
     await (active ? activateClassType(id) : deactivateClassType(id));
+    return { ok: true, data: { id } };
+  } catch (error) {
+    return { ok: false, error: toMessage(error, t) };
+  }
+}
+
+/** Delete an inactive class type. */
+export async function deleteClassTypeAction(id: string): Promise<ActionResult<{ id: string }>> {
+  const t = await getTranslations('admin.classes.errors');
+  if (!(await requireClassWrite())) {
+    return { ok: false, error: t('notAuthorized') };
+  }
+  try {
+    await deleteClassType(id);
     return { ok: true, data: { id } };
   } catch (error) {
     return { ok: false, error: toMessage(error, t) };

@@ -16,6 +16,8 @@ import type { RelationOption } from './class-template-form';
 
 const styles = stylex.create({
   drawer: {
+    // The drawer sits inside the roster's right-aligned actions cell.
+    textAlign: 'start',
     height: 'calc(100dvh - 1.5rem)',
     borderRadius: 'var(--radius-container)',
     borderWidth: '1px',

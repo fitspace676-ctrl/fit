@@ -3,7 +3,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { en } from '@fit/i18n';
 import { ClassTypeForm, type ClassTypeInitial } from './class-type-form';
-import { createClassTypeAction, updateClassTypeAction } from './class-type-actions';
+import {
+  createClassTypeAction,
+  deleteClassTypeAction,
+  updateClassTypeAction,
+} from './class-type-actions';
 
 /**
  * The console's active branch, as the top-bar switcher reports it. Hoisted so the
@@ -26,6 +30,7 @@ vi.mock('@/components/active-location', () => ({
 vi.mock('./class-type-actions', () => ({
   createClassTypeAction: vi.fn(() => Promise.resolve({ ok: true, data: { id: 'ct-1' } })),
   updateClassTypeAction: vi.fn(() => Promise.resolve({ ok: true, data: { id: 'ct-1' } })),
+  deleteClassTypeAction: vi.fn(() => Promise.resolve({ ok: true, data: { id: 'ct-1' } })),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 
@@ -104,5 +109,40 @@ describe('ClassTypeForm — branch exclusivity', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(updateClassTypeAction).toHaveBeenCalledTimes(1));
     expect(vi.mocked(updateClassTypeAction).mock.calls[0]![1].locationId).toBeNull();
+  });
+});
+
+describe('ClassTypeForm — delete', () => {
+  afterEach(() => vi.clearAllMocks());
+
+  const inactive: ClassTypeInitial = { ...existing, status: 'INACTIVE' };
+
+  it('is not offered for an active type, even while the status select says inactive', () => {
+    renderWithIntl(<ClassTypeForm mode="edit" typeId="ct-1" initial={existing} plans={[]} />);
+
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'INACTIVE' } });
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  it('asks first, then deletes an inactive type and closes', async () => {
+    const onSuccess = vi.fn();
+    renderWithIntl(
+      <ClassTypeForm
+        mode="edit"
+        typeId="ct-1"
+        initial={inactive}
+        plans={[]}
+        onSuccess={onSuccess}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(deleteClassTypeAction).not.toHaveBeenCalled();
+    const buttons = await screen.findAllByRole('button', { name: 'Delete' });
+    fireEvent.click(buttons[buttons.length - 1]!);
+
+    await waitFor(() => expect(deleteClassTypeAction).toHaveBeenCalledWith('ct-1'));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(updateClassTypeAction).not.toHaveBeenCalled();
   });
 });
