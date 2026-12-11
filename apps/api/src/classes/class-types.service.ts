@@ -1,5 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { ClassTypeStatus, Prisma } from '@fit/db';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ClassTypeStatus, InstanceStatus, Prisma } from '@fit/db';
 import type {
   AdminClassTypeDetail,
   AdminClassTypeOption,
@@ -46,7 +46,8 @@ type ClassTypeRecord = Prisma.ClassTypeGetPayload<{ select: typeof CLASS_TYPE_SE
  * so staff only ever read or mutate their own gym's types — there is no `gymId`
  * to pass or to forget. A type carries the reusable defaults a scheduled
  * occurrence inherits; it owns no schedule of its own. `status` soft-retires a
- * type (INACTIVE) rather than deleting it, so its past occurrences survive.
+ * type (INACTIVE); deleting one only stamps `deletedAt`, so its past occurrences
+ * keep their name and capacity.
  */
 @Injectable()
 export class ClassTypesService {
@@ -88,7 +89,7 @@ export class ClassTypesService {
    */
   async listActiveOptions(): Promise<AdminClassTypeOption[]> {
     const rows = await this.prisma.client.classType.findMany({
-      where: { status: ClassTypeStatus.ACTIVE },
+      where: { status: ClassTypeStatus.ACTIVE, deletedAt: null },
       select: {
         id: true,
         name: true,
@@ -124,7 +125,7 @@ export class ClassTypesService {
    */
   async getClassType(id: string): Promise<GetAdminClassTypeResponse> {
     const row = await this.prisma.client.classType.findFirst({
-      where: { id },
+      where: { id, deletedAt: null },
       select: CLASS_TYPE_SELECT,
     });
     if (!row) {
@@ -204,6 +205,33 @@ export class ClassTypesService {
     return this.setStatus(id, ClassTypeStatus.ACTIVE);
   }
 
+  /**
+   * Delete a type for good. Only an `INACTIVE` one (`409 CLASS_TYPE_ACTIVE`), and
+   * only once nothing of it is still on the calendar (`409
+   * CLASS_TYPE_HAS_UPCOMING_CLASSES`) — members may be booked into those. The row
+   * is kept, stamped `deletedAt`, for the classes already held.
+   */
+  async deleteClassType(id: string): Promise<void> {
+    const type = await this.requireClassType(id);
+    if (type.status !== ClassTypeStatus.INACTIVE) {
+      throw new ConflictException({
+        message: 'Deactivate this class type before deleting it',
+        code: 'CLASS_TYPE_ACTIVE',
+      });
+    }
+    const now = new Date();
+    const upcoming = await this.prisma.client.classInstance.count({
+      where: { classTypeId: id, status: InstanceStatus.SCHEDULED, endsAt: { gt: now } },
+    });
+    if (upcoming > 0) {
+      throw new ConflictException({
+        message: 'This class type still has scheduled classes',
+        code: 'CLASS_TYPE_HAS_UPCOMING_CLASSES',
+      });
+    }
+    await this.prisma.client.classType.update({ where: { id }, data: { deletedAt: now } });
+  }
+
   private async setStatus(id: string, status: ClassTypeStatus): Promise<AdminClassTypeDetail> {
     await this.requireClassType(id);
     await this.prisma.client.classType.update({ where: { id }, data: { status } });
@@ -211,14 +239,15 @@ export class ClassTypesService {
   }
 
   /** Assert the type exists in the caller's gym; a miss is a `404 CLASS_TYPE_NOT_FOUND`. */
-  private async requireClassType(id: string): Promise<void> {
+  private async requireClassType(id: string): Promise<{ status: ClassTypeStatus }> {
     const row = await this.prisma.client.classType.findFirst({
-      where: { id },
-      select: { id: true },
+      where: { id, deletedAt: null },
+      select: { id: true, status: true },
     });
     if (!row) {
       throw this.notFound();
     }
+    return row;
   }
 
   private notFound(): NotFoundException {
@@ -242,7 +271,10 @@ export class ClassTypesService {
    * everywhere, and scheduling one somewhere does not narrow where it is offered.
    */
   private buildWhere(query: ListAdminClassTypesQuery): Prisma.ClassTypeWhereInput {
-    const where: Prisma.ClassTypeWhereInput = { ...availableAtLocation(query.locationId) };
+    const where: Prisma.ClassTypeWhereInput = {
+      deletedAt: null,
+      ...availableAtLocation(query.locationId),
+    };
     if (query.status) {
       where.status = query.status;
     }

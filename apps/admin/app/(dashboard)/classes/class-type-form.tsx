@@ -5,11 +5,15 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import * as stylex from '@stylexjs/stylex';
 import type { ClassPricingRule, ClassTypeStatus } from '@fit/types';
-import { Button, Card } from '@fit/ui-kit';
-import { Icon } from '@/components/ui';
+import { Button, Card, ConfirmDialog } from '@fit/ui-kit';
+import { Icon, useToast } from '@/components/ui';
 import { useBranchExclusivity } from '@/hooks/use-branch-exclusivity';
 import type { RelationOption } from './class-template-form';
-import { createClassTypeAction, updateClassTypeAction } from './class-type-actions';
+import {
+  createClassTypeAction,
+  deleteClassTypeAction,
+  updateClassTypeAction,
+} from './class-type-actions';
 
 /** The preset calendar colours a class type can wear (matches the reference swatches). */
 const COLOR_SWATCHES = [
@@ -188,6 +192,10 @@ const styles = stylex.create({
     alignItems: 'center',
     gap: '0.75rem',
   },
+  // Pushed away from Save so the two are not pressed for each other.
+  deleteSlot: {
+    marginInlineStart: 'auto',
+  },
   cancelButton: {
     appearance: 'none',
     border: 'none',
@@ -246,7 +254,9 @@ function majorToMinor(value: string): number | null {
 export function ClassTypeForm(props: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const { toast } = useToast();
   const [error, setError] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const isEdit = props.mode === 'edit';
   const initial: ClassTypeInitial = isEdit
@@ -309,6 +319,21 @@ export function ClassTypeForm(props: Props) {
         ? await updateClassTypeAction(props.typeId, profile)
         : await createClassTypeAction(profile);
       if (result.ok) {
+        router.refresh();
+        props.onSuccess?.();
+      } else {
+        setError(result.error);
+      }
+    });
+  }
+
+  function onDelete(typeId: string) {
+    setError(null);
+    startTransition(async () => {
+      const result = await deleteClassTypeAction(typeId);
+      setConfirmingDelete(false);
+      if (result.ok) {
+        toast(t('typeForm.deleted'), { tone: 'success', icon: 'check' });
         router.refresh();
         props.onSuccess?.();
       } else {
@@ -550,7 +575,33 @@ export function ClassTypeForm(props: Props) {
             {t('typeForm.cancel')}
           </button>
         ) : null}
+        {/* By the saved status: an active type has to be saved inactive first. */}
+        {isEdit && initial.status === 'INACTIVE' ? (
+          <div {...stylex.props(styles.deleteSlot)}>
+            <Button
+              variant="destructive"
+              size="card"
+              type="button"
+              disabled={pending}
+              onClick={() => setConfirmingDelete(true)}
+              label={t('typeForm.delete')}
+            />
+          </div>
+        ) : null}
       </div>
+      {isEdit ? (
+        <ConfirmDialog
+          open={confirmingDelete}
+          onClose={() => setConfirmingDelete(false)}
+          onConfirm={() => onDelete(props.typeId)}
+          loading={pending}
+          confirmVariant="destructive"
+          confirmLabel={t('typeForm.delete')}
+          cancelLabel={t('typeForm.cancel')}
+          title={t('typeForm.deleteTitle', { name: initial.name })}
+          description={t('typeForm.deleteBody')}
+        />
+      ) : null}
     </form>
   );
 }

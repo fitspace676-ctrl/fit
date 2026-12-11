@@ -1628,6 +1628,16 @@ export async function activateClassType(id: string): Promise<AdminClassTypeDetai
   return unwrap<AdminClassTypeDetail>(res);
 }
 
+/** `DELETE /admin/class-types/:id` — delete an inactive class type. */
+export async function deleteClassType(id: string): Promise<void> {
+  const res = await fetch(`${apiBaseUrl()}/admin/class-types/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: await authHeaders(),
+    cache: 'no-store',
+  });
+  if (!res.ok) await unwrap(res);
+}
+
 // ── Staff (T4.7) ──────────────────────────────────────────────────────────────
 
 /** `GET /staff` — the gym's active staff plus its pending invitations. */

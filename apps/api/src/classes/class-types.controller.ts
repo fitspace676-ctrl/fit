@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -34,7 +35,7 @@ import { ClassTypesService } from './class-types.service';
  * then schedule single occurrences of on the calendar. Every route is tenant-scoped
  * staff access — {@link TenantGuard} pins the request to one gym and
  * {@link PermissionsGuard} enforces the capability. Reads require
- * {@link Permission.ClassRead}; the writes — create, edit, and activate/deactivate —
+ * {@link Permission.ClassRead}; the writes — create, edit, activate/deactivate, delete —
  * require {@link Permission.ClassWrite} (the same read/write split as class-template
  * and schedule management). The service runs on the tenant-scoped Prisma client, so
  * no handler passes a `gymId`.
@@ -123,6 +124,17 @@ export class ClassTypesController {
   @RequirePermissions(Permission.ClassWrite)
   async activate(@Param('id') id: string): Promise<AdminClassTypeDetail> {
     return this.classTypes.activateClassType(id);
+  }
+
+  /**
+   * `DELETE /admin/class-types/:id` — delete an inactive type (`204`). An active
+   * one, or one with classes still to come, is a `409`; `404`-on-miss.
+   */
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequirePermissions(Permission.ClassWrite)
+  async remove(@Param('id') id: string): Promise<void> {
+    await this.classTypes.deleteClassType(id);
   }
 }
 

@@ -252,7 +252,7 @@ export class PtSessionsService {
   /** Resolve the workout type (a class type) — tenant-scoped, so a cross-tenant id is a `404`. */
   private async requireGymClassType(classTypeId: string): Promise<void> {
     const classType = await this.prisma.client.classType.findFirst({
-      where: { id: classTypeId },
+      where: { id: classTypeId, deletedAt: null },
       select: { id: true },
     });
     if (!classType) {

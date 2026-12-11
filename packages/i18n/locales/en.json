@@ -4248,7 +4248,9 @@
         "classTemplateNotFound": "That class template no longer exists.",
         "classTypeNotFound": "That class type no longer exists.",
         "requestFailed": "Request failed ({status}): {message}",
-        "unexpected": "Unexpected error"
+        "unexpected": "Unexpected error",
+        "classTypeActive": "An active type cannot be deleted. Make it inactive first.",
+        "classTypeHasUpcoming": "This type still has classes on the schedule. Cancel them or wait until they finish."
       },
       "typesPage": {
         "title": "Classes",
@@ -4342,7 +4344,11 @@
         "saving": "Saving…",
         "submitSave": "Save changes",
         "submitCreate": "Add class type",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "delete": "Delete",
+        "deleteTitle": "Delete “{name}”?",
+        "deleteBody": "The class type is removed from the list for good. Classes already held stay in reports.",
+        "deleted": "Class type deleted"
       },
       "addClassDrawer": {
         "defaultTrigger": "New class",

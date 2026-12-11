@@ -2126,6 +2126,9 @@ model ClassType {
   /// It also says a real thing an operator wants to say: a branch with no pool
   /// cannot run Aqua Aerobics, however many instances of it exist elsewhere.
   locationId      String?
+  /// Set when staff delete the type. The row stays so the classes already held
+  /// keep their name and capacity; the catalogue and the pickers skip it.
+  deletedAt       DateTime?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
