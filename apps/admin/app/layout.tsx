@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { cookies } from 'next/headers';
-import { JetBrains_Mono, Noto_Sans_Georgian } from 'next/font/google';
+import localFont from 'next/font/local';
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages } from 'next-intl/server';
 import './globals.css';
@@ -30,9 +30,15 @@ import { gymMetadata, gymViewport } from '@/lib/gym-metadata';
  * whose staff work in Georgian. Noto Sans Georgian covers Georgian and Latin on
  * the same skeleton at every weight, so a heading holds together. The member
  * portal made the same swap; this puts the two apps on one face.
+ *
+ * Both font files live in the app's `fonts` folder (variable woff2, from Google
+ * Fonts, SIL Open Font License) rather than coming from `next/font/google`: that
+ * one downloads them during `next build`, and a bad answer from Google failed
+ * the whole deploy.
  */
-const notoGeorgian = Noto_Sans_Georgian({
-  subsets: ['latin', 'georgian'],
+const notoGeorgian = localFont({
+  src: './fonts/noto-sans-georgian.woff2',
+  weight: '100 900',
   variable: '--font-noto-georgian',
   display: 'swap',
 });
@@ -41,8 +47,9 @@ const notoGeorgian = Noto_Sans_Georgian({
  * direction treats numerals as its primary visual accent, so every id, price,
  * count and clock time in the console is set in it.
  */
-const jetbrains = JetBrains_Mono({
-  subsets: ['latin'],
+const jetbrains = localFont({
+  src: './fonts/jetbrains-mono.woff2',
+  weight: '100 800',
   variable: '--font-jetbrains',
   display: 'swap',
 });

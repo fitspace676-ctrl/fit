@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { JetBrains_Mono, Noto_Sans_Georgian } from 'next/font/google';
+import localFont from 'next/font/local';
 import { Theme } from '@astryxdesign/core/theme';
 import { formacoreTheme } from '@fit/astryx-theme/formacore';
 import './globals.css';
@@ -14,16 +14,23 @@ import { SentryInit } from './sentry-init';
  * The one UI family — Noto Sans Georgian, body AND display. The same face the
  * console and the member portal wear: it covers Georgian and Latin on one
  * skeleton at every weight, so a heading that mixes them holds together.
+ *
+ * Both font files live in the app's `fonts` folder (variable woff2, from Google
+ * Fonts, SIL Open Font License) rather than coming from `next/font/google`: that
+ * one downloads them during `next build`, and a bad answer from Google failed
+ * the whole deploy.
  */
-const notoGeorgian = Noto_Sans_Georgian({
-  subsets: ['latin', 'georgian'],
+const notoGeorgian = localFont({
+  src: './fonts/noto-sans-georgian.woff2',
+  weight: '100 900',
   variable: '--font-noto-georgian',
   display: 'swap',
 });
 
 /** Data/mono face — every id, count and timestamp in the console is set in it. */
-const jetbrains = JetBrains_Mono({
-  subsets: ['latin'],
+const jetbrains = localFont({
+  src: './fonts/jetbrains-mono.woff2',
+  weight: '100 800',
   variable: '--font-jetbrains',
   display: 'swap',
 });
