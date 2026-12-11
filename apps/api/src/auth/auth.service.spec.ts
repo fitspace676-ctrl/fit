@@ -281,8 +281,8 @@ function setup() {
 }
 
 /** The Redis value an emailed token resolves to — see `TokenSubject` in the service. */
-function subject(userId: string, gymId: string | null = null): string {
-  return JSON.stringify({ userId, gymId });
+function subject(userId: string, gymId: string | null = null, email?: string): string {
+  return JSON.stringify({ userId, gymId, email });
 }
 
 /**
@@ -462,7 +462,7 @@ describe('AuthService', () => {
       });
       expect(ctx.set).toHaveBeenCalledWith(
         expect.any(String),
-        subject('user-1', 'gym-1'),
+        subject('user-1', 'gym-1', input.email),
         'EX',
         86400,
       );
@@ -859,7 +859,9 @@ describe('AuthService', () => {
         },
       });
       // …the verification link is for THIS gym's credential.
-      expect(ctx.set.mock.calls[0]?.[1]).toBe(subject('user-existing', 'gym-1'));
+      expect(ctx.set.mock.calls[0]?.[1]).toBe(
+        subject('user-existing', 'gym-1', 'nino@example.com'),
+      );
       expect(pair).toEqual({ accessToken: 'access', refreshToken: 'refresh' });
     });
 
@@ -875,7 +877,7 @@ describe('AuthService', () => {
       expect(ctx.credentialUpsert.mock.calls[0]?.[0]).toMatchObject({
         create: { userId: 'user-1', gymId: 'gym-1', passwordHash: 'argon2-hash' },
       });
-      expect(ctx.set.mock.calls[0]?.[1]).toBe(subject('user-1', 'gym-1'));
+      expect(ctx.set.mock.calls[0]?.[1]).toBe(subject('user-1', 'gym-1', 'nino@example.com'));
     });
   });
 
@@ -1017,7 +1019,7 @@ describe('AuthService', () => {
       // Token stored under password-reset:<token> -> the platform account, 1h TTL.
       const [key, value, ex, ttl] = ctx.set.mock.calls[0]!;
       expect(key).toMatch(/^password-reset:.+/);
-      expect(value).toBe(subject('user-p'));
+      expect(value).toBe(subject('user-p', null, 'a@b.com'));
       expect(ex).toBe('EX');
       expect(ttl).toBe(3_600);
       const emailedToken = key.slice('password-reset:'.length);
@@ -1038,7 +1040,7 @@ describe('AuthService', () => {
       await ctx.service.requestPasswordReset({ email: 'a@b.com' }, 'ka', 'downtown');
 
       expect(ctx.set).toHaveBeenCalledTimes(1);
-      expect(ctx.set.mock.calls[0]?.[1]).toBe(subject('user-dm', 'gym-downtown'));
+      expect(ctx.set.mock.calls[0]?.[1]).toBe(subject('user-dm', 'gym-downtown', 'a@b.com'));
       expect(ctx.sendPasswordResetEmail).toHaveBeenCalledWith(
         'a@b.com',
         expect.any(String),
@@ -1061,7 +1063,7 @@ describe('AuthService', () => {
       );
 
       expect(ctx.set).toHaveBeenCalledTimes(1);
-      expect(ctx.set.mock.calls[0]?.[1]).toBe(subject('user-ds', 'gym-downtown'));
+      expect(ctx.set.mock.calls[0]?.[1]).toBe(subject('user-ds', 'gym-downtown', 'a@b.com'));
       // A staff account's link opens the admin console's reset page.
       expect(ctx.sendPasswordResetEmail).toHaveBeenCalledWith(
         'a@b.com',
@@ -1079,7 +1081,7 @@ describe('AuthService', () => {
 
       await ctx.service.requestPasswordReset({ email: 'a@b.com' }, null, 'downtown');
 
-      expect(ctx.set.mock.calls[0]?.[1]).toBe(subject('user-ds', 'gym-downtown'));
+      expect(ctx.set.mock.calls[0]?.[1]).toBe(subject('user-ds', 'gym-downtown', 'a@b.com'));
     });
 
     it("prefers the gym the body names (the mobile app's remembered gym) over the host", async () => {
@@ -1091,7 +1093,7 @@ describe('AuthService', () => {
         'downtown',
       );
 
-      expect(ctx.set.mock.calls[0]?.[1]).toBe(subject('user-rm', 'gym-riverside'));
+      expect(ctx.set.mock.calls[0]?.[1]).toBe(subject('user-rm', 'gym-riverside', 'a@b.com'));
       expect(ctx.sendPasswordResetEmail).toHaveBeenCalledWith(
         'a@b.com',
         expect.any(String),
@@ -1139,8 +1141,8 @@ describe('AuthService', () => {
       await ctx.service.requestPasswordReset({ email: 'a@b.com' });
 
       expect(ctx.set.mock.calls.map((call) => call[1])).toEqual([
-        subject('user-dm', 'gym-downtown'),
-        subject('user-rm', 'gym-riverside'),
+        subject('user-dm', 'gym-downtown', 'a@b.com'),
+        subject('user-rm', 'gym-riverside', 'a@b.com'),
       ]);
       expect(ctx.sendPasswordResetEmail.mock.calls.map((call) => call[4])).toEqual([
         'downtown',
@@ -1167,6 +1169,33 @@ describe('AuthService', () => {
       });
       // The token was still persisted despite the delivery failure.
       expect(ctx.set).toHaveBeenCalled();
+    });
+  });
+
+  describe('a link sent to an address the account has since left', () => {
+    beforeEach(() => {
+      ctx.get.mockResolvedValue(subject('user-1', 'gym-1', 'old@example.com'));
+      ctx.findUnique.mockResolvedValue({ id: 'user-1', email: 'new@example.com' } as never);
+    });
+
+    it.each([
+      ['verifyEmail', () => ctx.service.verifyEmail('tok')],
+      ['resetPassword', () => ctx.service.resetPassword({ token: 'tok', password: 'new-secret' })],
+      [
+        'activateAccount',
+        () => ctx.service.activateAccount({ token: 'tok', password: 'new-secret' }),
+      ],
+    ])('is refused by %s', async (_name, redeem) => {
+      await expect(redeem()).rejects.toBeInstanceOf(BadRequestException);
+      expect(ctx.issueTokenPair).not.toHaveBeenCalled();
+      expect(ctx.credentialUpsert).not.toHaveBeenCalled();
+      expect(ctx.credentialUpdateMany).not.toHaveBeenCalled();
+    });
+
+    it('still works while the account keeps the address', async () => {
+      ctx.findUnique.mockResolvedValue({ id: 'user-1', email: 'old@example.com' } as never);
+      await ctx.service.verifyEmail('tok');
+      expect(ctx.issueTokenPair).toHaveBeenCalled();
     });
   });
 

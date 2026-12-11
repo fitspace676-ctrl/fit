@@ -47,7 +47,12 @@ describe('createMemberSchema', () => {
 });
 
 describe('updateMemberSchema', () => {
-  it('accepts and normalises an optional first email', () => {
+  it('reads an emptied email as "remove it", and an omitted one as "leave it"', () => {
+    expect(updateMemberSchema.parse({ name: 'Ana', phone: null, email: ' ' }).email).toBeNull();
+    expect(updateMemberSchema.parse({ name: 'Ana', phone: null }).email).toBeUndefined();
+  });
+
+  it('accepts and normalises an optional email', () => {
     expect(
       updateMemberSchema.parse({
         name: 'Example Member',

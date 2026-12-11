@@ -104,8 +104,7 @@ const styles = stylex.create({
  * Edit-a-member page (T4.3). Like {@link NewMemberPage} it gates on the
  * `MemberWrite` capability (not linear by role) before rendering, and reuses the
  * shared {@link MemberForm} prefilled from `GET /members/:id`. A `404` from the
- * API — unknown or cross-tenant id — becomes Next's `notFound()`; the email is
- * shown read-only as the immutable auth identity.
+ * API — unknown or cross-tenant id — becomes Next's `notFound()`.
  */
 export default async function EditMemberPage({ params }: { params: Promise<{ id: string }> }) {
   const gymBrand = getActiveGymBrand();

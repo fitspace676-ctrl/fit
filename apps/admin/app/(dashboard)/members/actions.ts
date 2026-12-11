@@ -17,6 +17,7 @@ import {
   type EmailTemplateOption,
   type FreezeSubscriptionInput,
   type MemberDetail,
+  type MemberEmailHolder,
   type SendMemberEmailInput,
   type UpdateMemberInput,
 } from '@fit/types';
@@ -68,7 +69,7 @@ export interface PlanOption {
 /** Discriminated result returned to the client component — never throws across the boundary. */
 export type ActionResult<T = undefined> =
   | { ok: true; data: T }
-  | { ok: false; error: string; field?: 'email' };
+  | { ok: false; error: string; field?: 'email'; holder?: MemberEmailHolder };
 
 /** Translator for the `admin.members` namespace (from `getTranslations`). */
 type Translator = Awaited<ReturnType<typeof getTranslations>>;
@@ -89,6 +90,20 @@ const requireMemberRead = () => sessionHas(Permission.MemberRead);
 const requireMemberWrite = () => sessionHas(Permission.MemberWrite);
 const requireMembershipManage = () => sessionHas(Permission.MembershipManage);
 const requirePtPackageSell = () => sessionHas(Permission.PtPackageSell);
+
+/** Whose the refused email is, when the API said so. */
+function emailHolder(error: unknown): MemberEmailHolder | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.message !== 'EMAIL_IN_USE' && error.message !== 'MEMBER_EXISTS') return null;
+  const data = error.data as Partial<MemberEmailHolder> | undefined;
+  return data?.memberId && data.memberName
+    ? { memberId: data.memberId, memberName: data.memberName }
+    : null;
+}
+
+function emailHeldBy(holder: MemberEmailHolder, t: Translator): string {
+  return t('errors.emailHeldBy', { name: holder.memberName });
+}
 
 /** Map a thrown API error to a short, staff-facing message. */
 function toMessage(error: unknown, t: Translator): string {
@@ -182,12 +197,16 @@ export async function createMemberAction(
       data: { id: member.id, name: member.name, email: member.email, phone: member.phone },
     };
   } catch (error) {
+    const holder = emailHolder(error);
+    if (holder) {
+      return { ok: false, error: emailHeldBy(holder, t), field: 'email', holder };
+    }
     return { ok: false, error: toMessage(error, t) };
   }
 }
 
 /**
- * Edit a member's profile (`name` / `phone`). Enforces `MemberWrite`, re-validates
+ * Edit a member's profile. Enforces `MemberWrite`, re-validates
  * the body, and refreshes both the roster and the member's detail page on success.
  */
 export async function updateMemberAction(
@@ -211,15 +230,19 @@ export async function updateMemberAction(
     revalidatePath(`/members/${id}`);
     return { ok: true, data: { id } };
   } catch (error) {
+    const holder = emailHolder(error);
+    if (holder) {
+      return { ok: false, error: emailHeldBy(holder, t), field: 'email', holder };
+    }
     if (
       error instanceof ApiError &&
-      ['EMAIL_IN_USE', 'EMAIL_IMMUTABLE', 'INVALID_EMAIL'].includes(error.message)
+      ['EMAIL_IN_USE', 'EMAIL_CHANGED', 'INVALID_EMAIL'].includes(error.message)
     ) {
       const key =
         error.message === 'EMAIL_IN_USE'
           ? 'emailInUse'
-          : error.message === 'EMAIL_IMMUTABLE'
-            ? 'emailImmutable'
+          : error.message === 'EMAIL_CHANGED'
+            ? 'emailChanged'
             : 'emailInvalid';
       return { ok: false, error: t(`errors.${key}`), field: 'email' };
     }
