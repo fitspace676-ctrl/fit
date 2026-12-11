@@ -1289,7 +1289,7 @@ export class AuthService {
         phoneLoginKey(account.phone) === phoneLoginKey(phone)
           ? account.phone
           : ownCredential(account)?.phone;
-      await this.sms.send(gym.id, {
+      const result = await this.sms.send(gym.id, {
         to,
         content:
           (locale ?? DEFAULT_EMAIL_LOCALE) === 'ka'
@@ -1297,6 +1297,14 @@ export class AuthService {
             : `${gym.name}: password reset code ${code}. Valid for 10 min.`,
         kind: 'informational',
       });
+      if (result.status !== 'sent') {
+        // The caller is told nothing either way, so this line is the only trace of
+        // a code that never left: an empty balance, a stored number that is not a
+        // mobile. The gym and the reason only, never the number or the code.
+        this.logger.warn(
+          `Phone password-reset SMS for gym ${gym.id} was not sent: ${result.status} (${result.reason})`,
+        );
+      }
     } catch {
       // Delivery/configuration failures must not reveal that the number exists.
       this.logger.error('Failed to send phone password-reset SMS');

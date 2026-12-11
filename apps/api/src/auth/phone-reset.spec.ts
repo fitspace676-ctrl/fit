@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { account, GYM, INPUT, KEY, PHONE, phoneResetFixture } from '../test/phone-reset.fixture';
 
@@ -89,6 +90,18 @@ describe('phone password reset', () => {
     );
     await ctx.service.resetPassword(INPUT);
     expect(ctx.client.gymCredential.upsert).toHaveBeenCalledTimes(8);
+  });
+
+  it('leaves a trace when the provider refuses the SMS, without the number or the code', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    ctx.sms.send.mockResolvedValue({ status: 'failed', reason: 'rejected' });
+    await expect(
+      ctx.service.requestPasswordReset({ phone: PHONE, gymSlug: GYM.slug }),
+    ).resolves.toEqual(acknowledgement);
+    expect(warn).toHaveBeenCalledWith(
+      `Phone password-reset SMS for gym ${GYM.id} was not sent: failed (rejected)`,
+    );
+    warn.mockRestore();
   });
 
   it('keeps provider failure generic', async () => {
