@@ -128,7 +128,12 @@ function setup() {
   // named a gym it couldn't be given, the membership-status gate. Default to "no
   // memberships" so login/refresh succeed unless a test opts into a membership.
   const gymMemberFindFirst = vi.fn<
-    (args: unknown) => Promise<{ id?: string; status?: string } | null>
+    (args: unknown) => Promise<{
+      id?: string;
+      status?: string;
+      archivedAt?: Date | null;
+      deletedAt?: Date | null;
+    } | null>
   >(() => Promise.resolve(null));
   // The "are you already a member of this gym?" lookup `signupMember` runs on a
   // taken address. Default to "no membership" → the plain EMAIL_TAKEN answer.
@@ -1344,6 +1349,7 @@ describe('AuthService', () => {
         where: {
           userId: 'user-1',
           status: GymMemberStatus.ACTIVE,
+          deletedAt: null,
           gym: { slug: 'riverside', status: 'ACTIVE' },
         },
         select: { id: true },
@@ -2102,6 +2108,30 @@ describe('AuthService', () => {
       expect((error as ForbiddenException).getResponse()).toMatchObject({
         code: 'MEMBERSHIP_NOT_ACTIVE',
       });
+    });
+
+    it('throws 403 MEMBERSHIP_NOT_ACTIVE for a member staff moved to the trash', async () => {
+      ctx.findMany.mockResolvedValue([DOWNTOWN_MEMBER]);
+      passwords({ 'member-hash': 'supersecret' });
+      membership(ctx, { hasAny: true, hasActive: true });
+      ctx.gymMemberFindFirst.mockResolvedValueOnce({
+        status: GymMemberStatus.ACTIVE,
+        archivedAt: null,
+        deletedAt: new Date(),
+      });
+      // The trashed membership is not one the session may bind to.
+      ctx.gymMemberFindMany.mockResolvedValue([]);
+
+      const error = await ctx.service.login(VALID_LOGIN, 'downtown').catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ForbiddenException);
+      expect((error as ForbiddenException).getResponse()).toMatchObject({
+        code: 'MEMBERSHIP_NOT_ACTIVE',
+      });
+      expect(ctx.gymMemberFindMany.mock.calls[0]?.[0]).toMatchObject({
+        where: { deletedAt: null, archivedAt: null, status: GymMemberStatus.ACTIVE },
+      });
+      expect(ctx.issueTokenPair).not.toHaveBeenCalled();
     });
 
     describe('a staff invite token on the sign-in', () => {
