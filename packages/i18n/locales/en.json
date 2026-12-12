@@ -2147,6 +2147,21 @@
         "FROZEN": "Frozen",
         "GUEST": "Guest",
         "INACTIVE": "Inactive"
+      },
+      "resetPassword": {
+        "button": "Password: personal ID",
+        "confirmTitle": "Reset password to personal ID",
+        "confirmMessage": "The member's password becomes their current personal ID. They sign in with their phone number and personal ID. A password they chose is replaced and they are signed out everywhere.",
+        "confirm": "Reset",
+        "toast": "The password is now the member's personal ID",
+        "errors": {
+          "off": "Turn on Settings → Membership → First password: personal ID.",
+          "noPhone": "The member has no phone number. Add one first.",
+          "noPersonalId": "The member has no personal ID. Enter it first.",
+          "tooShort": "The personal ID is too short. Enter the correct personal ID.",
+          "isPhone": "The personal ID field holds a phone number. Enter the correct personal ID.",
+          "samePhoneAndId": "Another member already has the same phone and personal ID. Merge or remove the duplicate first."
+        }
       }
     },
     "trainers": {

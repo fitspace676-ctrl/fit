@@ -71,6 +71,14 @@ export interface StartingPasswordDb {
   };
 }
 
+/** Why a member cannot sign in with phone + personal id. */
+export type StartingPasswordProblem =
+  | 'no_phone'
+  | 'no_personal_id'
+  | 'short_personal_id'
+  | 'id_is_phone'
+  | 'same_phone_and_id';
+
 /**
  * The starting password of a member staff add: their personal id, when they also
  * have a phone number to sign in with. `null` leaves them without one (as before):
@@ -85,9 +93,24 @@ export async function startingPasswordHash(
   /** The member's own account, when they already have one: not a twin of itself. */
   selfUserId?: string,
 ): Promise<string | null> {
+  const result = await startingPassword(prisma, gymId, phone, personalId, selfUserId);
+  return 'hash' in result ? result.hash : null;
+}
+
+/** {@link startingPasswordHash}, saying why when there is none. */
+export async function startingPassword(
+  prisma: StartingPasswordDb,
+  gymId: string,
+  phone: string | null | undefined,
+  personalId: string | null | undefined,
+  selfUserId?: string,
+): Promise<{ hash: string } | { problem: StartingPasswordProblem }> {
   const key = phoneLoginKey(phone);
   const password = personalIdPassword(personalId);
-  if (!key || password.length < MIN_PASSWORD || idIsPhone(password, key)) return null;
+  if (!key) return { problem: 'no_phone' };
+  if (!password) return { problem: 'no_personal_id' };
+  if (password.length < MIN_PASSWORD) return { problem: 'short_personal_id' };
+  if (idIsPhone(password, key)) return { problem: 'id_is_phone' };
   // Same lookup as sign-in (`AuthService.findAccountsByPhone`), in this gym's member realm.
   const realm = memberRealm(gymId);
   const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
@@ -108,11 +131,11 @@ export async function startingPasswordHash(
     });
     for (const { passwordHash } of hashes) {
       if (passwordHash && (await argon2.verify(passwordHash, password).catch(() => false))) {
-        return null;
+        return { problem: 'same_phone_and_id' };
       }
     }
   }
-  return argon2.hash(password, { type: argon2.argon2id });
+  return { hash: await argon2.hash(password, { type: argon2.argon2id }) };
 }
 
 /**

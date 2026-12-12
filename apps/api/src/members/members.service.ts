@@ -88,7 +88,12 @@ import { resolveEmailLocale } from '../mail/email-locale';
 import { emailStrings } from '../mail/email-strings';
 import { runningSubscriptionWhere } from '../subscriptions/subscription-periods';
 import { buildMemberMergeValues } from './member-merge-values';
-import { personalIdPasswordAfterEdit, startingPasswordHash } from './phone-passwords';
+import {
+  personalIdPasswordAfterEdit,
+  startingPassword,
+  startingPasswordHash,
+  type StartingPasswordProblem,
+} from './phone-passwords';
 
 /** A subscription is "live" (occupies the member's slot) in these states — including
  *  TRIAL, a free trial that still holds the slot before it converts (T5.6). */
@@ -795,6 +800,82 @@ export class MembersService {
       throw error;
     }
     return this.getMember(id);
+  }
+
+  /**
+   * Staff reset the member's password to their personal id, so they sign in with
+   * their phone number and that id (a password they chose is replaced). Only where
+   * the gym signs members in that way (Settings → Membership). Every session of
+   * the member ends.
+   */
+  async resetPasswordToPersonalId(id: string): Promise<{ ok: true }> {
+    if (!(await this.personalIdPasswordEnabled())) {
+      throw new BadRequestException({
+        message: 'Signing in with phone + personal id is off for this gym',
+        code: 'PERSONAL_ID_PASSWORD_OFF',
+      });
+    }
+    const gymId = this.tenant.gymId;
+    const member = await this.prisma.client.gymMember.findFirst({
+      where: { id, gymId, role: Role.MEMBER, deletedAt: null },
+      select: { userId: true, personalId: true, user: { select: { phone: true } } },
+    });
+    if (!member) {
+      throw new NotFoundException({ message: 'Member not found', code: 'MEMBER_NOT_FOUND' });
+    }
+    const credential = await this.prisma.client.gymCredential.findUnique({
+      where: { userId_gymId: { userId: member.userId, gymId } },
+      select: { phone: true, emailVerifiedAt: true },
+    });
+    const result = await startingPassword(
+      this.prisma.client,
+      gymId,
+      credential?.phone || member.user.phone,
+      member.personalId,
+      member.userId,
+    );
+    if ('problem' in result) {
+      const codes: Record<StartingPasswordProblem, string> = {
+        no_phone: 'MEMBER_NO_PHONE',
+        no_personal_id: 'MEMBER_NO_PERSONAL_ID',
+        short_personal_id: 'PERSONAL_ID_TOO_SHORT',
+        id_is_phone: 'PERSONAL_ID_IS_PHONE',
+        same_phone_and_id: 'SAME_PHONE_AND_ID',
+      };
+      const body = {
+        message: 'Cannot sign in with phone + personal id',
+        code: codes[result.problem],
+      };
+      throw result.problem === 'same_phone_and_id'
+        ? new ConflictException(body)
+        : new BadRequestException(body);
+    }
+    await this.prisma.client.$transaction(async (tx) => {
+      const now = new Date();
+      await tx.gymCredential.upsert({
+        where: { userId_gymId: { userId: member.userId, gymId } },
+        create: { userId: member.userId, gymId, passwordHash: result.hash, emailVerifiedAt: now },
+        update: {
+          passwordHash: result.hash,
+          ...(credential?.emailVerifiedAt ? {} : { emailVerifiedAt: now }),
+        },
+      });
+      await tx.user.update({
+        where: { id: member.userId },
+        data: { tokenVersion: { increment: 1 } },
+      });
+      await this.endSessions(tx, member.userId);
+      await tx.auditLog.create({
+        data: {
+          gymId,
+          actorId: this.tenant.userId!,
+          action: 'member.password_reset_to_personal_id',
+          targetId: id,
+          metadata: { userId: member.userId },
+        },
+      });
+    });
+    return { ok: true };
   }
 
   /**

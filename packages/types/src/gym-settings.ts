@@ -1173,6 +1173,8 @@ export interface MemberIntakeSettingsResponse {
   memberIntake: GymMemberIntakeSettings;
   startDatePolicy: GymStartDatePolicy;
   timezone: string;
+  /** Members sign in with phone + personal id (Settings → Membership → member login). */
+  personalIdPassword: boolean;
 }
 
 /** Successful `PATCH /gyms/settings` response — the full, updated settings. */

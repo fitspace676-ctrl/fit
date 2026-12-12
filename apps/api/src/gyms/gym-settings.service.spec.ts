@@ -164,6 +164,7 @@ describe('GymSettingsService', () => {
         memberIntake: { ...defaults.memberIntake, email: false, personalId: false },
         startDatePolicy: defaults.startDatePolicy,
         timezone: 'Asia/Tbilisi',
+        personalIdPassword: false,
       });
     });
 
@@ -174,6 +175,7 @@ describe('GymSettingsService', () => {
         memberIntake: defaults.memberIntake,
         startDatePolicy: defaults.startDatePolicy,
         timezone: defaults.locale.timezone,
+        personalIdPassword: false,
       });
     });
   });
