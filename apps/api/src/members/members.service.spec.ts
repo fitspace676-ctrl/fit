@@ -9,6 +9,7 @@ import type {
   GymMemberIntakeSettings,
   ListMembersQuery,
 } from '@fit/types';
+import * as argon2 from 'argon2';
 import { MembersService } from './members.service';
 import type { AutomationExecutorService } from '../automation/automation-executor.service';
 import type { GymMemberIntakeService } from '../gyms/gym-member-intake.service';
@@ -119,6 +120,8 @@ function setup(overrides?: {
    * mechanics; the intake-policy tests opt fields in explicitly.
    */
   intake?: Partial<GymMemberIntakeSettings>;
+  /** Settings → Membership → first password is the personal id. */
+  personalIdPassword?: boolean;
 }) {
   const findMany = vi.fn<(args: FindManyArgs) => Promise<MemberRecord[]>>(() =>
     Promise.resolve(overrides?.findMany ?? []),
@@ -222,6 +225,19 @@ function setup(overrides?: {
   );
 
   const userUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+  // The same-number lookup behind a new member's starting password.
+  const gymFindUnique = vi.fn((_args?: unknown) =>
+    Promise.resolve({
+      name: 'ჩვენი დარბაზი',
+      slug: 'our-gym',
+      settings: {
+        locale: { language: 'ka' },
+        memberLogin: { personalIdPassword: overrides?.personalIdPassword ?? false },
+      },
+    }),
+  );
+  const queryRaw = vi.fn().mockResolvedValue([]);
+  const credentialFindMany = vi.fn().mockResolvedValue([]);
   const refreshTokenDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
   const pushTokenDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
   const auditCreate = vi.fn().mockResolvedValue({});
@@ -233,18 +249,13 @@ function setup(overrides?: {
       update: userUpdate,
       updateMany: userUpdateMany,
     },
-    gymCredential: { upsert: credentialUpsert },
+    gymCredential: { upsert: credentialUpsert, findMany: credentialFindMany },
+    $queryRaw: queryRaw,
     refreshToken: { deleteMany: refreshTokenDeleteMany },
     pushToken: { deleteMany: pushTokenDeleteMany },
     gym: {
       findFirst: gymFindFirst,
-      findUnique: vi.fn(() =>
-        Promise.resolve({
-          name: 'ჩვენი დარბაზი',
-          slug: 'our-gym',
-          settings: { locale: { language: 'ka' } },
-        }),
-      ),
+      findUnique: gymFindUnique,
     },
     location: { findFirst: locationFindFirst },
     gymMember: {
@@ -320,6 +331,8 @@ function setup(overrides?: {
     auditCreate,
     refreshTokenDeleteMany,
     pushTokenDeleteMany,
+    queryRaw,
+    credentialFindMany,
     redisSet,
     automationDispatch,
     loyaltyAward,
@@ -1350,6 +1363,63 @@ describe('MembersService', () => {
         role: Role.MEMBER,
         deletedAt: null,
       });
+    });
+  });
+
+  describe('createMember — starting password', () => {
+    type Upsert = { create: { passwordHash: string | null; emailVerifiedAt?: Date } };
+    const withIds = { phone: '593 10 07 33', personalId: '010 010-12345' };
+
+    it('is the personal id when the member has a phone number, and lets them in', async () => {
+      const ctx = setup({ findFirst: row(), personalIdPassword: true });
+      await ctx.service.createMember(createInput(withIds));
+      const { create } = ctx.credentialUpsert.mock.calls[0]![0] as Upsert;
+      expect(create.passwordHash).toMatch(/^\$argon2id\$/);
+      expect(await argon2.verify(create.passwordHash!, '01001012345')).toBe(true);
+      expect(create.emailVerifiedAt).toBeInstanceOf(Date);
+      // Looked up in this gym's member realm by the last 9 digits.
+      expect(ctx.queryRaw.mock.calls[0]?.[0]).toMatchObject({
+        values: ['gym-1:member', '593100733', 'gym-1:member', 'gym-1', '593100733'],
+      });
+    });
+
+    it('stays empty in a gym that has not switched it on', async () => {
+      const ctx = setup({ findFirst: row() });
+      await ctx.service.createMember(createInput(withIds));
+      expect((ctx.credentialUpsert.mock.calls[0]![0] as Upsert).create.passwordHash).toBeNull();
+      expect(ctx.queryRaw).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['no phone', { personalId: '01001012345' }],
+      ['no personal id', { phone: '593100733' }],
+      ['a short id', { phone: '593100733', personalId: '123' }],
+    ])('stays empty with %s', async (_what, ids) => {
+      const ctx = setup({ findFirst: row(), personalIdPassword: true });
+      await ctx.service.createMember(createInput(ids));
+      const { create } = ctx.credentialUpsert.mock.calls[0]![0] as Upsert;
+      expect(create.passwordHash).toBeNull();
+      expect(create.emailVerifiedAt).toBeUndefined();
+    });
+
+    it('stays empty when another member already signs in with the same number and id', async () => {
+      const ctx = setup({ findFirst: row(), personalIdPassword: true });
+      ctx.queryRaw.mockResolvedValueOnce([{ id: 'u-twin' }]);
+      ctx.credentialFindMany.mockResolvedValueOnce([
+        { passwordHash: await argon2.hash('01001012345', { type: argon2.argon2id }) },
+      ]);
+      await ctx.service.createMember(createInput(withIds));
+      expect((ctx.credentialUpsert.mock.calls[0]![0] as Upsert).create.passwordHash).toBeNull();
+    });
+
+    it('is still set for a family member sharing the number', async () => {
+      const ctx = setup({ findFirst: row(), personalIdPassword: true });
+      ctx.queryRaw.mockResolvedValueOnce([{ id: 'u-parent' }]);
+      ctx.credentialFindMany.mockResolvedValueOnce([
+        { passwordHash: await argon2.hash('01001099999', { type: argon2.argon2id }) },
+      ]);
+      await ctx.service.createMember(createInput(withIds));
+      expect((ctx.credentialUpsert.mock.calls[0]![0] as Upsert).create.passwordHash).not.toBeNull();
     });
   });
 

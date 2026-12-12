@@ -10,7 +10,7 @@ import {
 } from './phone-passwords';
 
 /**
- * `pnpm --filter @fit/api jobs:phone-passwords --gym <slug> [--list] [--apply [--limit N]]`
+ * `pnpm --filter @fit/api jobs:phone-passwords --gym <slug> [--only-11-digits] [--list] [--apply [--limit N]]`
  * `pnpm --filter @fit/api jobs:phone-passwords --rollback <journal>`
  * `pnpm --filter @fit/api jobs:phone-passwords --gym <slug> --clear [--apply]`
  *
@@ -27,7 +27,9 @@ const REASONS: Record<SkipReason, string> = {
   no_phone: 'no phone number',
   no_personal_id: 'no personal id',
   short_personal_id: 'personal id under 6 characters',
+  id_is_phone: 'personal id field holds the phone number',
   same_phone_and_id: 'same phone + id as another member (duplicate)',
+  not_11_digits: 'personal id not 11 digits (--only-11-digits)',
 };
 
 function arg(name: string): string | undefined {
@@ -68,7 +70,7 @@ async function main(): Promise<void> {
       return;
     }
 
-    const plan = await planPhonePasswords(prisma, gym);
+    const plan = await planPhonePasswords(prisma, gym, { only11Digits: flag('--only-11-digits') });
     const counts = new Map<SkipReason, number>();
     for (const s of plan.skipped) counts.set(s.reason, (counts.get(s.reason) ?? 0) + 1);
     const name = await prisma.gym.findUnique({ where: { slug: gym }, select: { name: true } });

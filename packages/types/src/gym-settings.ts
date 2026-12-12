@@ -504,6 +504,18 @@ export const gymFreeAccountSettingsSchema = z.object({
   description: z.string().trim().max(240).default(''),
 });
 
+/**
+ * How the members staff add get into their account. With `personalIdPassword` on,
+ * a member added with a phone number and a personal id signs in with those two
+ * straight away, until they choose a password of their own. For gyms whose members
+ * cannot receive the emailed or texted first-password link. Off by default.
+ */
+export const gymMemberLoginSettingsSchema = z.object({
+  personalIdPassword: z.boolean().default(false),
+});
+
+export type GymMemberLoginSettings = z.infer<typeof gymMemberLoginSettingsSchema>;
+
 /** The gym's free-account offer — {@link gymFreeAccountSettingsSchema}. */
 export type GymFreeAccountSettings = z.infer<typeof gymFreeAccountSettingsSchema>;
 
@@ -1004,6 +1016,7 @@ export const gymSettingsStoredSchema = z.object({
   guestPass: gymGuestPassSettingsSchema.default({}),
   trial: gymTrialSettingsSchema.default({}),
   freeAccount: gymFreeAccountSettingsSchema.default({}),
+  memberLogin: gymMemberLoginSettingsSchema.default({}),
   memberTerms: gymMemberTermsSettingsSchema.default({}),
   memberIntake: gymMemberIntakeSettingsSchema.default({}),
   startDatePolicy: gymStartDatePolicySchema.default({}),
@@ -1042,6 +1055,7 @@ export interface GymSettings {
   guestPass: GymGuestPassSettings;
   trial: GymTrialSettings;
   freeAccount: GymFreeAccountSettings;
+  memberLogin: GymMemberLoginSettings;
   memberTerms: GymMemberTermsSettings;
   memberIntake: GymMemberIntakeSettings;
   startDatePolicy: GymStartDatePolicy;
@@ -1097,6 +1111,7 @@ export const updateGymSettingsSchema = z
     guestPass: gymGuestPassSettingsSchema.partial().strict().optional(),
     trial: gymTrialSettingsSchema.partial().strict().optional(),
     freeAccount: gymFreeAccountSettingsSchema.partial().strict().optional(),
+    memberLogin: gymMemberLoginSettingsSchema.partial().strict().optional(),
     memberTerms: gymMemberTermsSettingsSchema.partial().strict().optional(),
     memberIntake: gymMemberIntakeSettingsSchema.partial().strict().optional(),
     startDatePolicy: gymStartDatePolicySchema.partial().strict().optional(),
