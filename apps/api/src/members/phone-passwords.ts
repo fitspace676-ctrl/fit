@@ -82,6 +82,8 @@ export async function startingPasswordHash(
   gymId: string,
   phone: string | null | undefined,
   personalId: string | null | undefined,
+  /** The member's own account, when they already have one: not a twin of itself. */
+  selfUserId?: string,
 ): Promise<string | null> {
   const key = phoneLoginKey(phone);
   const password = personalIdPassword(personalId);
@@ -98,9 +100,10 @@ export async function startingPasswordHash(
      WHERE c."gymId" = ${gymId}
        AND right(regexp_replace(c."phone", '\\D', '', 'g'), 9) = ${key}
   `);
-  if (rows.length > 0) {
+  const others = rows.filter((row) => row.id !== selfUserId);
+  if (others.length > 0) {
     const hashes = await prisma.gymCredential.findMany({
-      where: { gymId, userId: { in: rows.map((row) => row.id) }, passwordHash: { not: null } },
+      where: { gymId, userId: { in: others.map((row) => row.id) }, passwordHash: { not: null } },
       select: { passwordHash: true },
     });
     for (const { passwordHash } of hashes) {
@@ -110,6 +113,32 @@ export async function startingPasswordHash(
     }
   }
   return argon2.hash(password, { type: argon2.argon2id });
+}
+
+/**
+ * After staff edit a member: the hash to store so the member signs in with the
+ * personal id now on file, or `null` to leave the password as it is. A member
+ * without a password gets one (a phone or id was just added or fixed); a member
+ * whose password is still their previous personal id follows the corrected id.
+ * A password the member chose themselves is never touched.
+ */
+export async function personalIdPasswordAfterEdit(
+  prisma: StartingPasswordDb,
+  edit: {
+    gymId: string;
+    userId: string;
+    phone: string | null | undefined;
+    previousPersonalId: string | null | undefined;
+    personalId: string | null | undefined;
+    currentHash: string | null;
+  },
+): Promise<string | null> {
+  if (edit.currentHash) {
+    const previous = personalIdPassword(edit.previousPersonalId);
+    if (!previous || personalIdPassword(edit.personalId) === previous) return null;
+    if (!(await argon2.verify(edit.currentHash, previous).catch(() => false))) return null;
+  }
+  return startingPasswordHash(prisma, edit.gymId, edit.phone, edit.personalId, edit.userId);
 }
 
 export async function planPhonePasswords(

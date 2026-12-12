@@ -88,7 +88,7 @@ import { resolveEmailLocale } from '../mail/email-locale';
 import { emailStrings } from '../mail/email-strings';
 import { runningSubscriptionWhere } from '../subscriptions/subscription-periods';
 import { buildMemberMergeValues } from './member-merge-values';
-import { startingPasswordHash } from './phone-passwords';
+import { personalIdPasswordAfterEdit, startingPasswordHash } from './phone-passwords';
 
 /** A subscription is "live" (occupies the member's slot) in these states — including
  *  TRIAL, a free trial that still holds the slot before it converts (T5.6). */
@@ -668,6 +668,9 @@ export class MembersService {
     const email = parsedEmail.data;
     if (input.locationId) await this.resolveHomeBranch(input.locationId);
     const gymId = this.tenant.gymId;
+    // Hashed before the transaction: argon2 is slow, and the write below only
+    // lands if the password is still the one read here.
+    const password = await this.personalIdPasswordChange(id, input);
     try {
       await this.prisma.client.$transaction(async (tx) => {
         const member = await tx.gymMember.findFirst({
@@ -754,6 +757,32 @@ export class MembersService {
         if (Object.keys(profile).length > 0) {
           await tx.gymMember.update({ where: { id }, data: profile });
         }
+        if (password) {
+          const changed = await tx.gymCredential.updateMany({
+            where: { userId: password.userId, gymId, passwordHash: password.from },
+            // Staff vouch for the member, as when they add one with the setting on.
+            data: {
+              passwordHash: password.hash,
+              ...(password.from ? {} : { emailVerifiedAt: new Date() }),
+            },
+          });
+          if (changed.count === 0 && !password.from) {
+            const exists = await tx.gymCredential.findUnique({
+              where: { userId_gymId: { userId: password.userId, gymId } },
+              select: { id: true },
+            });
+            if (!exists) {
+              await tx.gymCredential.create({
+                data: {
+                  userId: password.userId,
+                  gymId,
+                  passwordHash: password.hash,
+                  emailVerifiedAt: new Date(),
+                },
+              });
+            }
+          }
+        }
       });
     } catch (error) {
       if (
@@ -766,6 +795,40 @@ export class MembersService {
       throw error;
     }
     return this.getMember(id);
+  }
+
+  /**
+   * Where the gym signs members in with phone + personal id (Settings → Membership),
+   * an edit to the phone or the personal id carries over to the password: see
+   * {@link personalIdPasswordAfterEdit}. `null` when nothing changes.
+   */
+  private async personalIdPasswordChange(
+    id: string,
+    input: UpdateMemberInput,
+  ): Promise<{ userId: string; from: string | null; hash: string } | null> {
+    if (input.personalId === undefined && input.phone === undefined) return null;
+    if (!(await this.personalIdPasswordEnabled())) return null;
+    const gymId = this.tenant.gymId;
+    const member = await this.prisma.client.gymMember.findFirst({
+      where: { id, gymId, role: Role.MEMBER, deletedAt: null },
+      select: { userId: true, personalId: true, user: { select: { phone: true } } },
+    });
+    if (!member) return null;
+    const credential = await this.prisma.client.gymCredential.findUnique({
+      where: { userId_gymId: { userId: member.userId, gymId } },
+      select: { passwordHash: true, phone: true },
+    });
+    const from = credential?.passwordHash ?? null;
+    const hash = await personalIdPasswordAfterEdit(this.prisma.client, {
+      gymId,
+      userId: member.userId,
+      // Sign-in matches the number on this gym's credential or on the account.
+      phone: input.phone || credential?.phone || member.user.phone,
+      previousPersonalId: member.personalId,
+      personalId: input.personalId !== undefined ? input.personalId : member.personalId,
+      currentHash: from,
+    });
+    return hash ? { userId: member.userId, from, hash } : null;
   }
 
   private async personalIdPasswordEnabled(): Promise<boolean> {
