@@ -3131,6 +3131,12 @@
           "pairHint": "Manage includes View: switching Manage on switches View on, and switching View off switches Manage off. A role that may change what it cannot open would get a hidden page over a working API.",
           "singleHint": "Staff, gym settings and reports have one switch rather than two, because a single capability covers reading and changing them together."
         }
+      },
+      "memberLogin": {
+        "title": "Member sign-in",
+        "subtitle": "How a member added at the desk or the till gets into their account.",
+        "personalIdPasswordLabel": "First password is the personal ID",
+        "personalIdPasswordDescription": "A member added with a phone number and a personal ID signs in straight away with the phone number and the personal ID as the password. Use it when members cannot get the emailed or texted link. A personal ID is not a secret, so ask members to change it."
       }
     },
     "memberPortal": {

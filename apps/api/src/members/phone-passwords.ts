@@ -20,7 +20,9 @@ export type SkipReason =
   | 'no_phone'
   | 'no_personal_id'
   | 'short_personal_id'
-  | 'same_phone_and_id';
+  | 'id_is_phone'
+  | 'same_phone_and_id'
+  | 'not_11_digits';
 
 export interface PlannedMember {
   memberId: string;
@@ -53,6 +55,11 @@ export function personalIdPassword(raw: string | null | undefined): string {
 
 const MIN_PASSWORD = 6;
 
+/** The "personal id" holds the phone number itself: anyone with the number would be in. */
+function idIsPhone(password: string, phoneKey: string): boolean {
+  return password.replace(/\D/g, '').includes(phoneKey);
+}
+
 /** The two reads {@link startingPasswordHash} makes; the tenant client qualifies. */
 export interface StartingPasswordDb {
   $queryRaw<T>(query: Prisma.Sql): Prisma.PrismaPromise<T>;
@@ -78,7 +85,7 @@ export async function startingPasswordHash(
 ): Promise<string | null> {
   const key = phoneLoginKey(phone);
   const password = personalIdPassword(personalId);
-  if (!key || password.length < MIN_PASSWORD) return null;
+  if (!key || password.length < MIN_PASSWORD || idIsPhone(password, key)) return null;
   // Same lookup as sign-in (`AuthService.findAccountsByPhone`), in this gym's member realm.
   const realm = memberRealm(gymId);
   const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
@@ -108,6 +115,8 @@ export async function startingPasswordHash(
 export async function planPhonePasswords(
   prisma: PrismaClient,
   gymSlug: string,
+  /** Leave out members whose id is not the usual 11 Georgian digits. */
+  options: { only11Digits?: boolean } = {},
 ): Promise<PhonePasswordPlan> {
   const gym = await prisma.gym.findUnique({ where: { slug: gymSlug }, select: { id: true } });
   if (!gym) throw new Error(`No gym with slug "${gymSlug}"`);
@@ -177,6 +186,10 @@ export async function planPhonePasswords(
       skip('short_personal_id');
       continue;
     }
+    if (idIsPhone(password, phone)) {
+      skip('id_is_phone');
+      continue;
+    }
     candidates.push({
       memberId: row.id,
       userId: row.user.id,
@@ -205,7 +218,17 @@ export async function planPhonePasswords(
       });
       continue;
     }
-    if (!/^\d{11}$/.test(member.password)) plan.unusualIds += 1;
+    if (!/^\d{11}$/.test(member.password)) {
+      if (options.only11Digits) {
+        plan.skipped.push({
+          memberId: member.memberId,
+          name: member.name,
+          reason: 'not_11_digits',
+        });
+        continue;
+      }
+      plan.unusualIds += 1;
+    }
     plan.toSet.push(member);
   }
   return plan;
