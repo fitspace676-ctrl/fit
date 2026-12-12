@@ -71,6 +71,14 @@ export interface StartingPasswordDb {
   };
 }
 
+/** Why a member cannot sign in with phone + personal id. */
+export type StartingPasswordProblem =
+  | 'no_phone'
+  | 'no_personal_id'
+  | 'short_personal_id'
+  | 'id_is_phone'
+  | 'same_phone_and_id';
+
 /**
  * The starting password of a member staff add: their personal id, when they also
  * have a phone number to sign in with. `null` leaves them without one (as before):
@@ -82,10 +90,27 @@ export async function startingPasswordHash(
   gymId: string,
   phone: string | null | undefined,
   personalId: string | null | undefined,
+  /** The member's own account, when they already have one: not a twin of itself. */
+  selfUserId?: string,
 ): Promise<string | null> {
+  const result = await startingPassword(prisma, gymId, phone, personalId, selfUserId);
+  return 'hash' in result ? result.hash : null;
+}
+
+/** {@link startingPasswordHash}, saying why when there is none. */
+export async function startingPassword(
+  prisma: StartingPasswordDb,
+  gymId: string,
+  phone: string | null | undefined,
+  personalId: string | null | undefined,
+  selfUserId?: string,
+): Promise<{ hash: string } | { problem: StartingPasswordProblem }> {
   const key = phoneLoginKey(phone);
   const password = personalIdPassword(personalId);
-  if (!key || password.length < MIN_PASSWORD || idIsPhone(password, key)) return null;
+  if (!key) return { problem: 'no_phone' };
+  if (!password) return { problem: 'no_personal_id' };
+  if (password.length < MIN_PASSWORD) return { problem: 'short_personal_id' };
+  if (idIsPhone(password, key)) return { problem: 'id_is_phone' };
   // Same lookup as sign-in (`AuthService.findAccountsByPhone`), in this gym's member realm.
   const realm = memberRealm(gymId);
   const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
@@ -98,18 +123,45 @@ export async function startingPasswordHash(
      WHERE c."gymId" = ${gymId}
        AND right(regexp_replace(c."phone", '\\D', '', 'g'), 9) = ${key}
   `);
-  if (rows.length > 0) {
+  const others = rows.filter((row) => row.id !== selfUserId);
+  if (others.length > 0) {
     const hashes = await prisma.gymCredential.findMany({
-      where: { gymId, userId: { in: rows.map((row) => row.id) }, passwordHash: { not: null } },
+      where: { gymId, userId: { in: others.map((row) => row.id) }, passwordHash: { not: null } },
       select: { passwordHash: true },
     });
     for (const { passwordHash } of hashes) {
       if (passwordHash && (await argon2.verify(passwordHash, password).catch(() => false))) {
-        return null;
+        return { problem: 'same_phone_and_id' };
       }
     }
   }
-  return argon2.hash(password, { type: argon2.argon2id });
+  return { hash: await argon2.hash(password, { type: argon2.argon2id }) };
+}
+
+/**
+ * After staff edit a member: the hash to store so the member signs in with the
+ * personal id now on file, or `null` to leave the password as it is. A member
+ * without a password gets one (a phone or id was just added or fixed); a member
+ * whose password is still their previous personal id follows the corrected id.
+ * A password the member chose themselves is never touched.
+ */
+export async function personalIdPasswordAfterEdit(
+  prisma: StartingPasswordDb,
+  edit: {
+    gymId: string;
+    userId: string;
+    phone: string | null | undefined;
+    previousPersonalId: string | null | undefined;
+    personalId: string | null | undefined;
+    currentHash: string | null;
+  },
+): Promise<string | null> {
+  if (edit.currentHash) {
+    const previous = personalIdPassword(edit.previousPersonalId);
+    if (!previous || personalIdPassword(edit.personalId) === previous) return null;
+    if (!(await argon2.verify(edit.currentHash, previous).catch(() => false))) return null;
+  }
+  return startingPasswordHash(prisma, edit.gymId, edit.phone, edit.personalId, edit.userId);
 }
 
 export async function planPhonePasswords(

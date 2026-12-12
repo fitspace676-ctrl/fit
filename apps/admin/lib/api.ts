@@ -461,6 +461,15 @@ export async function deactivateMember(id: string): Promise<SetMemberStatusRespo
   return unwrap<SetMemberStatusResponse>(res);
 }
 
+/** `POST /members/:id/personal-id-password` — reset the member's password to their personal id. */
+export async function resetMemberPasswordToPersonalId(id: string): Promise<{ ok: true }> {
+  const res = await fetch(
+    `${apiBaseUrl()}/members/${encodeURIComponent(id)}/personal-id-password`,
+    { method: 'POST', headers: await authHeaders(), cache: 'no-store' },
+  );
+  return unwrap<{ ok: true }>(res);
+}
+
 /** `POST /members/:id/reactivate` — set the member's status back to `ACTIVE`. */
 export async function reactivateMember(id: string): Promise<SetMemberStatusResponse> {
   const res = await fetch(`${apiBaseUrl()}/members/${encodeURIComponent(id)}/reactivate`, {

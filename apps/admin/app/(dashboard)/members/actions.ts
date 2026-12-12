@@ -37,6 +37,7 @@ import {
   freezeMemberSubscription,
   grantMemberCreditPack,
   reactivateMember,
+  resetMemberPasswordToPersonalId,
   restoreMember,
   sendMemberEmail,
   trashMember,
@@ -136,6 +137,17 @@ function toMessage(error: unknown, t: Translator): string {
     if (error.message === 'PACK_UNAVAILABLE') {
       return t('errors.packUnavailable');
     }
+    // Reset password to the personal id.
+    const resetErrors: Record<string, string> = {
+      PERSONAL_ID_PASSWORD_OFF: 'resetPassword.errors.off',
+      MEMBER_NO_PHONE: 'resetPassword.errors.noPhone',
+      MEMBER_NO_PERSONAL_ID: 'resetPassword.errors.noPersonalId',
+      PERSONAL_ID_TOO_SHORT: 'resetPassword.errors.tooShort',
+      PERSONAL_ID_IS_PHONE: 'resetPassword.errors.isPhone',
+      SAME_PHONE_AND_ID: 'resetPassword.errors.samePhoneAndId',
+    };
+    const resetKey = resetErrors[error.message];
+    if (resetKey) return t(resetKey);
     // Member email (T-member-email).
     if (error.message === 'EMAIL_NOT_CONFIGURED') {
       return t('email.notConfigured');
@@ -268,6 +280,23 @@ export async function setMemberActiveAction(
     revalidatePath('/members');
     revalidatePath(`/members/${id}`);
     return { ok: true, data: { status: member.status } };
+  } catch (error) {
+    return { ok: false, error: toMessage(error, t) };
+  }
+}
+
+/**
+ * Reset the member's password to their personal id, so they sign in with their
+ * phone number and that id. Enforces `MemberWrite`.
+ */
+export async function resetMemberPasswordAction(id: string): Promise<ActionResult<null>> {
+  const t = await getTranslations('admin.members');
+  if (!(await requireMemberWrite())) {
+    return { ok: false, error: t('errors.notAuthorized') };
+  }
+  try {
+    await resetMemberPasswordToPersonalId(id);
+    return { ok: true, data: null };
   } catch (error) {
     return { ok: false, error: toMessage(error, t) };
   }

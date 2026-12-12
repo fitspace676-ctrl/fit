@@ -196,6 +196,7 @@ export class GymSettingsService {
       memberIntake: stored.memberIntake,
       startDatePolicy: stored.startDatePolicy,
       timezone: stored.locale.timezone,
+      personalIdPassword: stored.memberLogin.personalIdPassword,
     };
   }
 

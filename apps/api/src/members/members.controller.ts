@@ -145,6 +145,18 @@ export class MembersController {
   }
 
   /**
+   * `POST /members/:id/personal-id-password` — reset the member's password to
+   * their personal id (phone + personal id sign-in, where the gym has it on).
+   * `400`/`409` with a code when the member cannot sign in that way.
+   */
+  @Post(':id/personal-id-password')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.MemberWrite)
+  async resetPasswordToPersonalId(@Param('id') id: string): Promise<{ ok: true }> {
+    return this.members.resetPasswordToPersonalId(id);
+  }
+
+  /**
    * `POST /members/:id/deactivate` — set the member's status to `SUSPENDED`
    * (T4.3). Idempotent; a `404` for an unknown / cross-tenant id. Returns the
    * updated detail.

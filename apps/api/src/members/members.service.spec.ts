@@ -238,6 +238,9 @@ function setup(overrides?: {
   );
   const queryRaw = vi.fn().mockResolvedValue([]);
   const credentialFindMany = vi.fn().mockResolvedValue([]);
+  const credentialFindUnique = vi.fn().mockResolvedValue(null);
+  const credentialUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+  const credentialCreate = vi.fn().mockResolvedValue({ id: 'credential-new' });
   const refreshTokenDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
   const pushTokenDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
   const auditCreate = vi.fn().mockResolvedValue({});
@@ -249,7 +252,13 @@ function setup(overrides?: {
       update: userUpdate,
       updateMany: userUpdateMany,
     },
-    gymCredential: { upsert: credentialUpsert, findMany: credentialFindMany },
+    gymCredential: {
+      upsert: credentialUpsert,
+      findMany: credentialFindMany,
+      findUnique: credentialFindUnique,
+      updateMany: credentialUpdateMany,
+      create: credentialCreate,
+    },
     $queryRaw: queryRaw,
     refreshToken: { deleteMany: refreshTokenDeleteMany },
     pushToken: { deleteMany: pushTokenDeleteMany },
@@ -333,6 +342,9 @@ function setup(overrides?: {
     pushTokenDeleteMany,
     queryRaw,
     credentialFindMany,
+    credentialFindUnique,
+    credentialUpdateMany,
+    credentialCreate,
     redisSet,
     automationDispatch,
     loyaltyAward,
@@ -1420,6 +1432,150 @@ describe('MembersService', () => {
       ]);
       await ctx.service.createMember(createInput(withIds));
       expect((ctx.credentialUpsert.mock.calls[0]![0] as Upsert).create.passwordHash).not.toBeNull();
+    });
+  });
+
+  describe('updateMember — personal-id password', () => {
+    type Write = {
+      where: { passwordHash: string | null };
+      data: { passwordHash: string; emailVerifiedAt?: Date };
+    };
+    const hash = (value: string) => argon2.hash(value, { type: argon2.argon2id });
+    const member = (personalId: string | null) =>
+      row({
+        ...({ personalId } as object),
+        user: { name: 'Nino', email: 'nino@example.com', phone: '593100733' },
+      });
+    const edit = (personalId: string | null) => ({ name: 'Nino', phone: '593100733', personalId });
+    const passwordWrite = (ctx: ReturnType<typeof setup>) =>
+      ctx.credentialUpdateMany.mock.calls
+        .map((call) => call[0] as Write)
+        .find((args) => args.data?.passwordHash !== undefined);
+
+    it('follows a corrected personal id while the password is still the old one', async () => {
+      const ctx = setup({ findFirst: member('1001012345'), personalIdPassword: true });
+      const old = await hash('1001012345');
+      ctx.credentialFindUnique.mockResolvedValueOnce({ passwordHash: old, phone: null });
+      await ctx.service.updateMember('gm-1', edit('01001012345'));
+      const write = passwordWrite(ctx)!;
+      expect(write.where.passwordHash).toBe(old);
+      expect(await argon2.verify(write.data.passwordHash, '01001012345')).toBe(true);
+      expect(write.data.emailVerifiedAt).toBeUndefined();
+    });
+
+    it('gives a member without a password one once the id is on file', async () => {
+      const ctx = setup({ findFirst: member('1'), personalIdPassword: true });
+      ctx.credentialFindUnique.mockResolvedValueOnce({ passwordHash: null, phone: null });
+      await ctx.service.updateMember('gm-1', edit('01001012345'));
+      const write = passwordWrite(ctx)!;
+      expect(write.where.passwordHash).toBeNull();
+      expect(await argon2.verify(write.data.passwordHash, '01001012345')).toBe(true);
+      expect(write.data.emailVerifiedAt).toBeInstanceOf(Date);
+    });
+
+    it('creates the credential when the member has none', async () => {
+      const ctx = setup({ findFirst: member(null), personalIdPassword: true });
+      ctx.credentialUpdateMany.mockResolvedValue({ count: 0 });
+      await ctx.service.updateMember('gm-1', edit('01001012345'));
+      expect(ctx.credentialCreate).toHaveBeenCalledWith({
+        data: expect.objectContaining({ userId: 'u-1', gymId: 'gym-1' }) as unknown,
+      });
+    });
+
+    it('never touches a password the member chose', async () => {
+      const ctx = setup({ findFirst: member('1001012345'), personalIdPassword: true });
+      ctx.credentialFindUnique.mockResolvedValueOnce({
+        passwordHash: await hash('my-own-pass'),
+        phone: null,
+      });
+      await ctx.service.updateMember('gm-1', edit('01001012345'));
+      expect(passwordWrite(ctx)).toBeUndefined();
+    });
+
+    it('leaves the password alone when the id did not change', async () => {
+      const ctx = setup({ findFirst: member('01001012345'), personalIdPassword: true });
+      ctx.credentialFindUnique.mockResolvedValueOnce({
+        passwordHash: await hash('01001012345'),
+        phone: null,
+      });
+      await ctx.service.updateMember('gm-1', edit('01001012345'));
+      expect(passwordWrite(ctx)).toBeUndefined();
+    });
+
+    it('does nothing in a gym that has not switched it on', async () => {
+      const ctx = setup({ findFirst: member('1'), personalIdPassword: false });
+      await ctx.service.updateMember('gm-1', edit('01001012345'));
+      expect(ctx.credentialFindUnique).not.toHaveBeenCalled();
+      expect(passwordWrite(ctx)).toBeUndefined();
+    });
+  });
+
+  describe('resetPasswordToPersonalId', () => {
+    const member = (personalId: string | null, phone: string | null = '593100733') =>
+      row({
+        ...({ personalId } as object),
+        user: { name: 'Nino', email: 'nino@example.com', phone },
+      });
+    type Upsert = {
+      create: { passwordHash: string };
+      update: { passwordHash: string; emailVerifiedAt?: Date };
+    };
+
+    it('replaces any password with the personal id and signs the member out', async () => {
+      const ctx = setup({ findFirst: member('010 010-12345'), personalIdPassword: true });
+      ctx.credentialFindUnique.mockResolvedValueOnce({ phone: null, emailVerifiedAt: new Date() });
+      await expect(ctx.service.resetPasswordToPersonalId('gm-1')).resolves.toEqual({ ok: true });
+      const { update } = ctx.credentialUpsert.mock.calls[0]![0] as Upsert;
+      expect(await argon2.verify(update.passwordHash, '01001012345')).toBe(true);
+      expect(update.emailVerifiedAt).toBeUndefined();
+      expect(ctx.userUpdate).toHaveBeenCalledWith({
+        where: { id: 'u-1' },
+        data: { tokenVersion: { increment: 1 } },
+      });
+      expect(ctx.refreshTokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 'u-1' } });
+      expect(ctx.auditCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            action: 'member.password_reset_to_personal_id',
+          }) as unknown,
+        }),
+      );
+    });
+
+    it('is refused where the gym has not switched it on', async () => {
+      const ctx = setup({ findFirst: member('01001012345') });
+      await expect(ctx.service.resetPasswordToPersonalId('gm-1')).rejects.toMatchObject({
+        response: { code: 'PERSONAL_ID_PASSWORD_OFF' },
+      });
+      expect(ctx.credentialUpsert).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['MEMBER_NO_PHONE', member('01001012345', null)],
+      ['MEMBER_NO_PERSONAL_ID', member(null)],
+      ['PERSONAL_ID_TOO_SHORT', member('123')],
+      ['PERSONAL_ID_IS_PHONE', member('593100733')],
+    ])('says %s when the member cannot sign in that way', async (code, record) => {
+      const ctx = setup({ findFirst: record, personalIdPassword: true });
+      await expect(ctx.service.resetPasswordToPersonalId('gm-1')).rejects.toMatchObject({
+        response: { code },
+      });
+      expect(ctx.credentialUpsert).not.toHaveBeenCalled();
+    });
+
+    it('refuses when another member signs in with the same phone and id', async () => {
+      const ctx = setup({ findFirst: member('01001012345'), personalIdPassword: true });
+      ctx.queryRaw.mockResolvedValueOnce([{ id: 'u-1' }, { id: 'u-twin' }]);
+      ctx.credentialFindMany.mockResolvedValueOnce([
+        { passwordHash: await argon2.hash('01001012345', { type: argon2.argon2id }) },
+      ]);
+      await expect(ctx.service.resetPasswordToPersonalId('gm-1')).rejects.toMatchObject({
+        response: { code: 'SAME_PHONE_AND_ID' },
+      });
+      // The member's own account is not a twin of itself.
+      expect(ctx.credentialFindMany.mock.calls[0]?.[0]).toMatchObject({
+        where: { userId: { in: ['u-twin'] } },
+      });
     });
   });
 

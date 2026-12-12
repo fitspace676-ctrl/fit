@@ -8,7 +8,11 @@ import * as stylex from '@stylexjs/stylex';
 import { MEMBER_TRASH_RETENTION_DAYS, type MemberStatus } from '@fit/types';
 import { Button, Card, ConfirmDialog } from '@fit/ui-kit';
 import { Icon, useToast } from '@/components/ui';
-import { setMemberActiveAction, setMemberTrashedAction } from '../actions';
+import {
+  resetMemberPasswordAction,
+  setMemberActiveAction,
+  setMemberTrashedAction,
+} from '../actions';
 
 const styles = stylex.create({
   /** Icon size inside a kit `Button`. */
@@ -84,10 +88,13 @@ export function MemberActions({
   memberId,
   status,
   deletedAt,
+  canResetPassword = false,
 }: {
   memberId: string;
   status: MemberStatus;
   deletedAt: string | null;
+  /** The gym signs members in with phone + personal id: offer resetting to it. */
+  canResetPassword?: boolean;
 }) {
   const t = useTranslations('admin.members');
   const { toast } = useToast();
@@ -95,6 +102,7 @@ export function MemberActions({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [confirmTrash, setConfirmTrash] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   const isTrashed = deletedAt !== null;
   const isSuspended = status === 'SUSPENDED';
@@ -122,6 +130,19 @@ export function MemberActions({
           icon: 'check',
         });
         router.refresh();
+      } else {
+        setError(result.error);
+      }
+    });
+  }
+
+  function resetPassword(): void {
+    setError(null);
+    startTransition(async () => {
+      const result = await resetMemberPasswordAction(memberId);
+      setConfirmReset(false);
+      if (result.ok) {
+        toast(t('resetPassword.toast'), { tone: 'success', icon: 'check' });
       } else {
         setError(result.error);
       }
@@ -159,6 +180,16 @@ export function MemberActions({
                     : t('actions.deactivate')
               }
             />
+            {canResetPassword ? (
+              <Button
+                variant="secondary"
+                size="inline"
+                icon={<Icon name="lock" {...stylex.props(styles.kitGlyph)} />}
+                onClick={() => setConfirmReset(true)}
+                disabled={pending}
+                label={t('resetPassword.button')}
+              />
+            ) : null}
             <Button
               variant="ghost"
               size="inline"
@@ -178,6 +209,17 @@ export function MemberActions({
           </p>
         </Card>
       ) : null}
+
+      <ConfirmDialog
+        open={confirmReset}
+        onClose={() => setConfirmReset(false)}
+        onConfirm={resetPassword}
+        title={t('resetPassword.confirmTitle')}
+        description={t('resetPassword.confirmMessage')}
+        confirmLabel={t('resetPassword.confirm')}
+        cancelLabel={t('form.cancel')}
+        loading={pending}
+      />
 
       <ConfirmDialog
         open={confirmTrash}

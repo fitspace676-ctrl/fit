@@ -24,6 +24,7 @@ import {
   fetchCreditPackCatalogue,
   fetchMember,
   fetchMemberCreditPacks,
+  fetchMemberIntake,
 } from '@/lib/api';
 import { Badge, Banner, Card, type BadgeTone } from '@fit/ui-kit';
 import { Icon, type IconName } from '@/components/ui';
@@ -510,6 +511,12 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
   const session = await getServerSession();
   const canReadCard = session !== null && roleHasPermission(session.role, Permission.MemberRead);
   const canWrite = session !== null && roleHasPermission(session.role, Permission.MemberWrite);
+  // Offered only where the gym signs members in with phone + personal id.
+  const personalIdLogin = canWrite
+    ? await fetchMemberIntake()
+        .then((r) => r.personalIdPassword)
+        .catch(() => false)
+    : false;
   // Freezing / resuming a membership is `MembershipManage` (the freeze endpoints
   // sit behind it), distinct from the `MemberWrite` roster edit above.
   const canManageMembership =
@@ -635,7 +642,12 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
           </div>
         </div>
         {canWrite ? (
-          <MemberActions memberId={member.id} status={member.status} deletedAt={member.deletedAt} />
+          <MemberActions
+            memberId={member.id}
+            status={member.status}
+            deletedAt={member.deletedAt}
+            canResetPassword={personalIdLogin && Boolean(member.personalId)}
+          />
         ) : null}
       </Card>
 
