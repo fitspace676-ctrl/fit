@@ -1425,6 +1425,7 @@ export class AuthService {
       where: {
         userId,
         status: GymMemberStatus.ACTIVE,
+        deletedAt: null,
         gym: { slug: gymSlug, status: GymStatus.ACTIVE },
       },
       select: { id: true },
@@ -2103,7 +2104,8 @@ export class AuthService {
         select: { tokenVersion: true, isSuperAdmin: true },
       }),
       this.prisma.client.gymMember.findMany({
-        where: { userId, status: GymMemberStatus.ACTIVE, archivedAt: null },
+        // A membership in the trash (`deletedAt`) is as closed as a suspended one.
+        where: { userId, status: GymMemberStatus.ACTIVE, archivedAt: null, deletedAt: null },
         select: {
           gymId: true,
           role: true,
@@ -2175,14 +2177,19 @@ export class AuthService {
   ): Promise<void> {
     const membership = await this.prisma.client.gymMember.findFirst({
       where: { userId, gym: { slug: gymSlug } },
-      select: { status: true, archivedAt: true },
+      select: { status: true, archivedAt: true, deletedAt: true },
     });
 
     if (!membership && signIn) {
       throw notAMember();
     }
 
-    if (membership && (membership.archivedAt || membership.status !== GymMemberStatus.ACTIVE)) {
+    if (
+      membership &&
+      (membership.archivedAt ||
+        membership.deletedAt ||
+        membership.status !== GymMemberStatus.ACTIVE)
+    ) {
       throw new ForbiddenException({
         message: 'Your membership in this gym is not active yet',
         code: MEMBERSHIP_NOT_ACTIVE_CODE,
