@@ -737,6 +737,7 @@ interface SettingsFormValues {
    */
   startDatePolicy: { maxDaysAhead: number; allowPast: boolean };
   freeAccount: { enabled: boolean; name: string; description: string };
+  memberLogin: { personalIdPassword: boolean };
   staffDirectory: GymStaffDirectorySettings;
   reports: GymReportsSettings;
   invoice: { prefix: string; startNumber: number; format: InvoiceNumberFormat };
@@ -768,6 +769,7 @@ type BoolFieldName =
   | 'memberIntake.medicalNotes'
   | 'startDatePolicy.allowPast'
   | 'freeAccount.enabled'
+  | 'memberLogin.personalIdPassword'
   | 'staffDirectory.lastName'
   | 'staffDirectory.role'
   | 'staffDirectory.location'
@@ -816,7 +818,8 @@ function sectionForErrors(errors: FieldErrors<SettingsFormValues>): SectionKey |
   // qualifies, so its errors have to land on that tab too — an out-of-range
   // `maxDaysAhead` reported on a tab the user is not looking at reads as a save
   // that failed for no reason.
-  if (errors.memberIntake || errors.startDatePolicy || errors.freeAccount) return 'membership';
+  if (errors.memberIntake || errors.startDatePolicy || errors.freeAccount || errors.memberLogin)
+    return 'membership';
   if (errors.staffDirectory) return 'staff';
   if (errors.reports) return 'reports';
   if (errors.invoice) return 'invoice';
@@ -969,6 +972,7 @@ export function SettingsForm({
       }),
       // The staff-page toggles are a plain boolean map, so the contract's own
       // schema is the form schema — no field-by-field restatement to drift.
+      memberLogin: z.object({ personalIdPassword: z.boolean() }),
       staffDirectory: gymStaffDirectorySettingsSchema,
       // Same reasoning — the contract's own schema is the form schema.
       reports: gymReportsSettingsSchema,
@@ -1020,6 +1024,7 @@ export function SettingsForm({
       memberIntake: values.memberIntake,
       startDatePolicy: values.startDatePolicy,
       freeAccount: values.freeAccount,
+      memberLogin: values.memberLogin,
       staffDirectory: values.staffDirectory,
       reports: values.reports,
       // `payments` is not sent: Settings → Payment methods saves the list method by
@@ -1232,6 +1237,14 @@ export function SettingsForm({
                     />
                   </div>
                 </SectionCard>
+
+                <SectionCard title={t('memberLogin.title')} description={t('memberLogin.subtitle')}>
+                  <SwitchRow
+                    name="memberLogin.personalIdPassword"
+                    label={t('memberLogin.personalIdPasswordLabel')}
+                    description={t('memberLogin.personalIdPasswordDescription')}
+                  />
+                </SectionCard>
               </>
             ) : null}
 
@@ -1434,6 +1447,7 @@ function toFormValues(settings: GymSettings): SettingsFormValues {
       name: settings.freeAccount.name,
       description: settings.freeAccount.description,
     },
+    memberLogin: { personalIdPassword: settings.memberLogin.personalIdPassword },
     staffDirectory: settings.staffDirectory,
     reports: settings.reports,
     invoice: {

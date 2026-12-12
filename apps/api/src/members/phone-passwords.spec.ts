@@ -109,6 +109,36 @@ describe('planPhonePasswords', () => {
     expect(plan.unusualIds).toBe(1);
   });
 
+  it('with only11Digits, leaves out every id that is not 11 digits', async () => {
+    const plan = await planPhonePasswords(
+      prisma([
+        member('georgian'),
+        member('passport', { personalId: 'AB123456', phone: '599000001' }),
+        member('nine', { personalId: '100101234', phone: '599000002' }),
+      ]),
+      'synergy',
+      { only11Digits: true },
+    );
+    expect(plan.toSet.map((m) => m.memberId)).toEqual(['georgian']);
+    expect(plan.skipped.map((s) => [s.memberId, s.reason])).toEqual([
+      ['passport', 'not_11_digits'],
+      ['nine', 'not_11_digits'],
+    ]);
+    expect(plan.unusualIds).toBe(0);
+  });
+
+  it('leaves out a member whose personal id field holds their phone number', async () => {
+    const plan = await planPhonePasswords(
+      prisma([
+        member('same', { phone: '593100733', personalId: '593100733' }),
+        member('prefixed', { phone: '593100734', personalId: '995593100734' }),
+      ]),
+      'synergy',
+    );
+    expect(plan.toSet).toEqual([]);
+    expect(plan.skipped.map((s) => s.reason)).toEqual(['id_is_phone', 'id_is_phone']);
+  });
+
   it('refuses an unknown gym', async () => {
     const client = prisma([]);
     (client.gym.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(null);

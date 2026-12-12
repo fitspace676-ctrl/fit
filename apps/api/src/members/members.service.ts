@@ -88,6 +88,7 @@ import { resolveEmailLocale } from '../mail/email-locale';
 import { emailStrings } from '../mail/email-strings';
 import { runningSubscriptionWhere } from '../subscriptions/subscription-periods';
 import { buildMemberMergeValues } from './member-merge-values';
+import { startingPasswordHash } from './phone-passwords';
 
 /** A subscription is "live" (occupies the member's slot) in these states — including
  *  TRIAL, a free trial that still holds the slot before it converts (T5.6). */
@@ -403,6 +404,11 @@ export class MembersService {
     // Resolved before the transaction so a bad branch fails fast, without having
     // opened one — and so the fallback lookup is not repeated per retry.
     const homeLocationId = await this.resolveHomeBranch(locationId);
+    // Where the gym opted in (Settings → Membership), a member staff add signs in
+    // with their phone number and personal id until they choose a password.
+    const passwordHash = (await this.personalIdPasswordEnabled())
+      ? await startingPasswordHash(this.prisma.client, this.tenant.gymId, phone, input.personalId)
+      : null;
 
     const created = await this.prisma.client.$transaction(async (tx) => {
       const realm = memberRealm(this.tenant.gymId);
@@ -448,9 +454,11 @@ export class MembersService {
         create: {
           userId,
           gymId: this.tenant.gymId,
-          passwordHash: null,
+          passwordHash,
           name,
           phone: phone ?? null,
+          // Staff vouch for the member; without it the phone sign-in is refused.
+          ...(passwordHash ? { emailVerifiedAt: new Date() } : {}),
         },
         update: {},
       });
@@ -758,6 +766,14 @@ export class MembersService {
       throw error;
     }
     return this.getMember(id);
+  }
+
+  private async personalIdPasswordEnabled(): Promise<boolean> {
+    const gym = await this.prisma.client.gym.findUnique({
+      where: { id: this.tenant.gymId },
+      select: { settings: true },
+    });
+    return gymSettingsStoredSchema.parse(gym?.settings ?? {}).memberLogin.personalIdPassword;
   }
 
   /** The live member of this gym signing in with account `userId`, if there is one. */
