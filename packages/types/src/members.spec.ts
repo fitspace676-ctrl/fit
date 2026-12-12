@@ -38,6 +38,13 @@ describe('createMemberSchema', () => {
     expect(parsed.startDate).toBe('2026-07-01');
   });
 
+  it('takes a member without an email: absent, empty and null all mean none', () => {
+    for (const email of [undefined, '', '  ', null]) {
+      const parsed = createMemberSchema.parse({ name: 'Ana', email });
+      expect(parsed.email).toBeUndefined();
+    }
+  });
+
   it('rejects an invalid email and an unknown gender', () => {
     expect(createMemberSchema.safeParse({ name: 'x', email: 'nope' }).success).toBe(false);
     expect(

@@ -686,8 +686,9 @@ export type MemberIntakeField = keyof GymMemberIntakeSettings;
  * The intake toggles that are visibility-only: switching them on shows the input
  * but never makes it mandatory.
  *
- * `name`/`email` because {@link createMemberSchema} already requires them — they
- * are the member's identity, not a configurable extra. `membershipPlan` and
+ * `name` because {@link createMemberSchema} already requires it. `email` because
+ * the desk may add a member without one (they sign in by phone), so the toggle
+ * only decides whether the form offers the box. `membershipPlan` and
  * `paymentMethod` because both live in the enrolment block the POS till hides
  * structurally (at the till the enrolment *is* the cart), so requiring a field
  * its operator cannot see would make creating a walk-in impossible — and "no plan

@@ -911,6 +911,24 @@ describe('MembersService', () => {
       );
     });
 
+    it('creates a member without an email: a reserved address, no lookup, no welcome', async () => {
+      const ctx = setup({ userCreate: { id: 'u-new' }, findFirst: row() });
+      await ctx.service.createMember(createInput({ email: undefined, phone: '593100733' }));
+      expect(ctx.userFindUnique).not.toHaveBeenCalled();
+      const created = ctx.userCreate.mock.calls[0]![0] as { data: { email: string } };
+      expect(created.data.email).toMatch(/@no-login\.fit\.local$/);
+      expect(ctx.mailerSend).not.toHaveBeenCalled();
+      expect(ctx.redisSet).not.toHaveBeenCalled();
+    });
+
+    it('refuses a reserved address typed in as an email', async () => {
+      const ctx = setup({ findFirst: row() });
+      await expect(
+        ctx.service.createMember(createInput({ email: 'x@no-login.fit.local' })),
+      ).rejects.toMatchObject({ response: { code: 'INVALID_EMAIL' } });
+      expect(ctx.userCreate).not.toHaveBeenCalled();
+    });
+
     it('preserves the created member when welcome delivery fails', async () => {
       const { service, mailerSend } = setup({ userFindUnique: null, findFirst: row() });
       mailerSend.mockRejectedValueOnce(new Error('Provider unavailable'));

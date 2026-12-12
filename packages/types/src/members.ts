@@ -659,16 +659,30 @@ const memberProfileShape = {
 } as const;
 
 /**
- * Body for `POST /members` — create a member (T4.3). `name` and `email` identify
- * the person (the email is the cross-gym `User` identity; a member who already
- * exists as a user elsewhere is linked rather than duplicated). `phone` is
+ * Body for `POST /members` — create a member (T4.3). `name` identifies the
+ * person; an `email`, when given, is their sign-in address in this gym (a member
+ * who already holds it here is refused, a former one's account gives it up). `phone` is
  * optional contact info; `status` defaults to `ACTIVE` (a staff-added member is a
  * current member unless explicitly invited). The API re-validates with this exact
  * schema, so the admin form and the controller can never drift.
  */
 export const createMemberSchema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(120),
-  email: z.string().trim().toLowerCase().email('A valid email is required').max(200),
+  /**
+   * Optional: a member the desk adds without one signs in with their phone number
+   * (and personal id, where the gym has it on) and can be given an email later.
+   * Empty is the same as absent.
+   */
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(200)
+    .refine((value) => value === '' || z.string().email().safeParse(value).success, {
+      message: 'A valid email is required',
+    })
+    .nullish()
+    .transform((value) => (value ? value : undefined)),
   phone: memberPhoneSchema,
   status: memberStatusSchema.default('ACTIVE'),
   ...memberProfileShape,

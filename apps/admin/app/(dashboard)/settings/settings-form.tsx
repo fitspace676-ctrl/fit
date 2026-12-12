@@ -1193,11 +1193,7 @@ export function SettingsForm({
                         key={field}
                         name={`memberIntake.${field}`}
                         label={t(`membership.fields.${field}`)}
-                        description={
-                          field === 'name' || field === 'email'
-                            ? t('membership.requiredWarning')
-                            : undefined
-                        }
+                        description={field === 'name' ? t('membership.requiredWarning') : undefined}
                       />
                     ))}
                   </div>
