@@ -630,8 +630,12 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
             </div>
             <div {...stylex.props(styles.metaRow)}>
               <span {...stylex.props(styles.metaMono)}>ID {member.id.slice(0, 8)}</span>
-              <span aria-hidden>·</span>
-              <span>{member.email}</span>
+              {member.email ? (
+                <>
+                  <span aria-hidden>·</span>
+                  <span>{member.email}</span>
+                </>
+              ) : null}
               {member.phone ? (
                 <>
                   <span aria-hidden>·</span>

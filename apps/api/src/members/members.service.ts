@@ -403,6 +403,12 @@ export class MembersService {
    */
   async createMember(input: CreateMemberInput): Promise<CreateMemberResponse> {
     const { name, email, phone, status, planId, startDate, locationId } = input;
+    if (email && isPlaceholderEmail(email)) {
+      throw new BadRequestException({
+        message: 'A valid email is required',
+        code: 'INVALID_EMAIL',
+      });
+    }
 
     await this.assertIntakeSatisfied(input);
 
@@ -417,10 +423,14 @@ export class MembersService {
 
     const created = await this.prisma.client.$transaction(async (tx) => {
       const realm = memberRealm(this.tenant.gymId);
-      const existing = await tx.user.findUnique({
-        where: { email_realm: { email, realm } },
-        select: { id: true },
-      });
+      // Without an email the account gets a reserved, never-deliverable address:
+      // the member signs in by phone until staff add a real one.
+      const existing = email
+        ? await tx.user.findUnique({
+            where: { email_realm: { email, realm } },
+            select: { id: true },
+          })
+        : null;
 
       if (existing) {
         const holder = await this.emailHolder(tx, existing.id);
@@ -435,7 +445,7 @@ export class MembersService {
       }
 
       const { id: userId } = await tx.user.create({
-        data: { name, email, phone, realm },
+        data: { name, email: email ?? placeholderEmail(), phone, realm },
         select: { id: true },
       });
 
@@ -518,37 +528,40 @@ export class MembersService {
       return { ...member, userId };
     });
 
-    // Account creation is durable even when the welcome message fails.
-    try {
-      const gym = await this.prisma.client.gym.findUnique({
-        where: { id: this.tenant.gymId },
-        select: { name: true, slug: true, settings: true },
-      });
-      const locale = resolveEmailLocale(
-        gymSettingsStoredSchema.parse(gym?.settings ?? {}).locale.language,
-      );
-      const token = randomUUID();
-      // Same tenant-bound, single-use subject consumed by AuthService.resetPassword.
-      await this.redis.client.set(
-        `password-reset:${token}`,
-        JSON.stringify({ userId: created.userId, gymId: this.tenant.gymId, email }),
-        'EX',
-        env.PASSWORD_RESET_TTL,
-      );
-      const gymName = gym?.name ?? 'FormaCore';
-      const result = await this.mailer.send({
-        to: email,
-        from: emailFrom(gymName),
-        ...buildMemberWelcomeEmail(buildPasswordResetUrl(token, gym?.slug), gymName, locale),
-      });
-      if (!result.sent)
-        this.logger.warn(
-          `Welcome email to ${email} was not sent: email delivery is not configured`,
+    // Account creation is durable even when the welcome message fails; there is
+    // none to send without an email.
+    if (email) {
+      try {
+        const gym = await this.prisma.client.gym.findUnique({
+          where: { id: this.tenant.gymId },
+          select: { name: true, slug: true, settings: true },
+        });
+        const locale = resolveEmailLocale(
+          gymSettingsStoredSchema.parse(gym?.settings ?? {}).locale.language,
         );
-    } catch (error) {
-      this.logger.error(
-        `Welcome email to ${email} failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+        const token = randomUUID();
+        // Same tenant-bound, single-use subject consumed by AuthService.resetPassword.
+        await this.redis.client.set(
+          `password-reset:${token}`,
+          JSON.stringify({ userId: created.userId, gymId: this.tenant.gymId, email }),
+          'EX',
+          env.PASSWORD_RESET_TTL,
+        );
+        const gymName = gym?.name ?? 'FormaCore';
+        const result = await this.mailer.send({
+          to: email,
+          from: emailFrom(gymName),
+          ...buildMemberWelcomeEmail(buildPasswordResetUrl(token, gym?.slug), gymName, locale),
+        });
+        if (!result.sent)
+          this.logger.warn(
+            `Welcome email to ${email} was not sent: email delivery is not configured`,
+          );
+      } catch (error) {
+        this.logger.error(
+          `Welcome email to ${email} failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
 
     // Fire the `member_joined` automation trigger (T12.5) — best-effort and

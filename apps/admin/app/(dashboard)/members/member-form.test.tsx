@@ -200,6 +200,36 @@ describe('MemberForm — start date on create', () => {
   });
 });
 
+describe('MemberForm — email is optional on create', () => {
+  afterEach(() => vi.clearAllMocks());
+
+  it('creates a member with no email', async () => {
+    renderWithIntl(
+      <MemberForm
+        mode="create"
+        enrolment={false}
+        intake={gymMemberIntakeSettingsSchema.parse({
+          gender: false,
+          dateOfBirth: false,
+          address: false,
+          emergencyContact: false,
+        })}
+        startDateWindow={{ min: '2026-08-31', max: '2026-09-14' }}
+      />,
+    );
+    expect(screen.getByLabelText(/^Email/)).not.toBeRequired();
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'Ana' } });
+    fireEvent.change(screen.getByLabelText(/^Phone/), { target: { value: '593100733' } });
+    fireEvent.change(screen.getByLabelText(/^National ID/), { target: { value: '01001012345' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create member' }));
+
+    await waitFor(() => expect(createMemberAction).toHaveBeenCalledTimes(1));
+    const [input] = vi.mocked(createMemberAction).mock.calls[0]!;
+    expect(input.email).toBe('');
+    expect(input.phone).toBe('593100733');
+  });
+});
+
 describe('MemberForm — the member’s home branch', () => {
   afterEach(() => {
     vi.clearAllMocks();

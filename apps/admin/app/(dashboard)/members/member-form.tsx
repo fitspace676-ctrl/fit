@@ -579,7 +579,6 @@ export function MemberForm(props: Props) {
                 label={t('form.email')}
                 htmlName="email"
                 type="email"
-                isRequired={!isEdit}
                 description={
                   isEdit ? t(seed?.email ? 'form.emailChangeHint' : 'form.emailAddHint') : undefined
                 }
