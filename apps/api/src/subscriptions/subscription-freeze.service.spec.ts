@@ -409,6 +409,28 @@ describe('SubscriptionFreezeService staff variants', () => {
     });
   });
 
+  it('resumes an open-ended pause (no frozenUntil), crediting every paused day', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-24T00:00:00.000Z'));
+    const { service, subscriptionUpdate } = setup({
+      subscription: subscription({
+        status: SubscriptionStatus.FROZEN,
+        frozenAt: new Date('2026-06-10T00:00:00.000Z'),
+        frozenUntil: null,
+        currentPeriodEnd: new Date('2026-07-01T00:00:00.000Z'),
+      }),
+    });
+
+    const result = await service.unfreezeForStaff('sub-1');
+
+    expect(result).toEqual({ newPeriodEnd: '2026-07-15T00:00:00.000Z' });
+    expect(subscriptionUpdate.mock.calls[0]?.[0]?.data).toMatchObject({
+      status: SubscriptionStatus.ACTIVE,
+      frozenAt: null,
+      frozenUntil: null,
+    });
+  });
+
   it('unfreezeForStaff rejects a subscription that is not frozen (409 NOT_FROZEN)', async () => {
     const { service } = setup({
       subscription: subscription({ status: SubscriptionStatus.ACTIVE }),

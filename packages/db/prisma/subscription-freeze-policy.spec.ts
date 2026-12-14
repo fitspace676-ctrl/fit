@@ -89,6 +89,11 @@ describe('resumeExtensionDays', () => {
     expect(resumeExtensionDays(frozenAt, frozenUntilDate, now)).toBe(10);
   });
 
+  it('credits every elapsed day of an open-ended pause', () => {
+    expect(resumeExtensionDays(frozenAt, null, addDays(frozenAt, 14))).toBe(14);
+    expect(resumeExtensionDays(frozenAt, null, frozenAt)).toBe(0);
+  });
+
   it('credits nothing when resumed at or before the freeze began', () => {
     expect(resumeExtensionDays(frozenAt, frozenUntilDate, frozenAt)).toBe(0);
     expect(resumeExtensionDays(frozenAt, frozenUntilDate, addDays(frozenAt, -1))).toBe(0);
