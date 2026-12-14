@@ -6,46 +6,30 @@
 // this one line means and nothing else on the tab reads it. The caption names the
 // active window so the number is never ambiguous.
 //
-// A `null` bucket must reach `AreaChart` as `null`. Mapping it to 0 would draw a
+// A `null` bucket must reach `ColumnChart` as `null`. Mapping it to 0 would draw a
 // collapse to zero retention where the truth is that there was nobody to retain —
 // a gym's first weeks would look like a catastrophe. The note under the chart
 // says what a gap means, because an unexplained break reads as a rendering bug.
 
 import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
 import { useLocale, useTranslations } from 'next-intl';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { DashboardSegmented } from '../dashboard-controls';
 import type { RetentionPoint, RetentionWindow } from '@fit/types';
 import { ColumnChart, type ColumnDatum } from '../column-chart';
 import { StatRow } from '../stat-row';
 import { EmptyState } from '../overview/format';
 import { formatBucket } from '../format';
-import { CardTitle } from '../card-title';
+import { CardHead } from '../card-title';
 
 /** The windows the control offers, ascending. */
 const WINDOWS = ['30', '60', '90'] as const satisfies readonly RetentionWindow[];
 
 const styles = stylex.create({
-  card: { display: 'flex', flexDirection: 'column', padding: '1.25rem' },
-  head: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: '0.75rem',
-    marginBottom: '1rem',
-  },
-  caption: {
-    margin: 0,
-    marginTop: '0.125rem',
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.75rem',
-    color: 'var(--color-text-secondary)',
-  },
   note: {
     margin: 0,
-    marginTop: '0.5rem',
-    fontSize: '0.6875rem',
+    marginTop: '1rem',
+    fontSize: '0.75rem',
     color: 'var(--color-text-disabled)',
   },
 });
@@ -76,28 +60,21 @@ export function RetentionCard({
   const pct = (value: number) => `${value.toFixed(1)}%`;
 
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <div {...stylex.props(styles.head)}>
-        <div>
-          <CardTitle icon="target">{t('retention.title')}</CardTitle>
-          <p {...stylex.props(styles.caption)}>{t('retention.caption', { days: window })}</p>
-        </div>
-        <SegmentedControl
+    <DashboardCard>
+      <CardHead
+        icon="target"
+        art="c-magnet"
+        title={t('retention.title')}
+        caption={t('retention.caption', { days: window })}
+      >
+        <DashboardSegmented
           value={window}
-          onChange={(next) => onSelectWindow(next as RetentionWindow)}
+          onChange={onSelectWindow}
           label={t('retention.windowLabel')}
-          size="sm"
-          isDisabled={disabled}
-        >
-          {WINDOWS.map((value) => (
-            <SegmentedControlItem
-              key={value}
-              value={value}
-              label={t(`retention.window.${value}`)}
-            />
-          ))}
-        </SegmentedControl>
-      </div>
+          disabled={disabled}
+          options={WINDOWS.map((value) => ({ value, label: t(`retention.window.${value}`) }))}
+        />
+      </CardHead>
 
       {hasData ? (
         <>
@@ -112,6 +89,7 @@ export function RetentionCard({
           <ColumnChart
             data={data}
             maxValue={100}
+            height={150}
             ariaLabel={t('retention.chartAria')}
             formatValue={(value) => `${Math.round(value)}%`}
             formatLabel={(label) => formatBucket(locale, label)}
@@ -123,6 +101,6 @@ export function RetentionCard({
       ) : (
         <EmptyState>{t('retention.empty')}</EmptyState>
       )}
-    </Card>
+    </DashboardCard>
   );
 }

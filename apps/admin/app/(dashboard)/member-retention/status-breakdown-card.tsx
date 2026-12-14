@@ -8,94 +8,67 @@
 // A retention surface that merged those two would hide the distinction it exists
 // to show.
 //
-// The service already emits the slices in lifecycle order and drops states nobody
-// is in, so this card neither sorts nor pads.
+// Nonempty states are shown in descending count order.
 
 import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
+import { SplitBar, Dot, type BarTone } from '../charts';
 import { useLocale, useTranslations } from 'next-intl';
 import type { MembershipStatus, MembershipStatusSlice } from '@fit/types';
 import { createNumberFormat } from '@fit/i18n';
 import { EmptyState } from '../overview/format';
-import { CardTitle } from '../card-title';
+import { CardHead } from '../card-title';
 
 const styles = stylex.create({
-  card: { display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1.25rem' },
-  caption: {
-    margin: 0,
-    marginTop: '0.25rem',
-    fontSize: '0.75rem',
-    color: 'var(--color-text-secondary)',
-  },
-  // Everyone at once, as one bar: how much of the base is in good standing.
-  split: {
-    display: 'flex',
-    gap: '2px',
-    height: '0.75rem',
-    overflow: 'hidden',
-    borderRadius: 'var(--radius-full)',
-  },
+  split: { marginTop: '1.25rem' },
   list: {
     listStyle: 'none',
     margin: 0,
+    marginTop: '1.25rem',
     padding: 0,
     display: 'flex',
     flexDirection: 'column',
-    gap: '0.625rem',
+    gap: '0.75rem',
   },
   row: {
     display: 'grid',
-    gridTemplateColumns: '0.625rem minmax(0, 1fr) auto auto',
+    gridTemplateColumns: '0.5rem minmax(0, 1fr) auto 2.25rem',
     alignItems: 'center',
     columnGap: '0.625rem',
   },
-  dot: {
-    width: '0.625rem',
-    height: '0.625rem',
-    borderRadius: '3px',
-  },
   name: {
-    fontSize: '0.8125rem',
-    color: 'var(--color-text-secondary)',
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    fontSize: '0.875rem',
+    color: 'var(--color-text-primary)',
   },
   count: {
     fontFamily: 'var(--font-family-code)',
-    fontSize: '0.8125rem',
-    fontWeight: 600,
+    fontSize: '0.875rem',
     fontVariantNumeric: 'tabular-nums',
     color: 'var(--color-text-primary)',
   },
   share: {
-    minWidth: '2.75rem',
+    minWidth: '2.25rem',
     textAlign: 'end',
     fontFamily: 'var(--font-family-code)',
     fontSize: '0.75rem',
     fontVariantNumeric: 'tabular-nums',
     color: 'var(--color-text-secondary)',
   },
-  // A status is a state, read in the brand's own terms: blue for members in
-  // good standing (deep for active, lighter for trial and paused), red only for
-  // money owed, and greys for those who have left.
-  good: { backgroundColor: 'var(--chart-series-1)' },
-  trying: { backgroundColor: 'var(--chart-series-2)' },
-  paused: { backgroundColor: 'light-dark(#c7e2f6, #153e58)' },
-  owing: { backgroundColor: 'var(--alert-ink)' },
-  lost: { backgroundColor: 'light-dark(#6c6c68, #8f8f8b)' },
-  ended: { backgroundColor: 'light-dark(#babab7, #53534f)' },
 });
 
-const STATUS_TONE: Record<
-  MembershipStatus,
-  'good' | 'trying' | 'paused' | 'owing' | 'lost' | 'ended'
-> = {
-  active: 'good',
-  trial: 'trying',
-  upcoming: 'trying',
-  frozen: 'paused',
-  'past-due': 'owing',
-  suspended: 'owing',
-  canceled: 'lost',
-  expired: 'ended',
+const STATUS_TONE: Record<MembershipStatus, BarTone> = {
+  active: 'b',
+  trial: 'a',
+  upcoming: 'a',
+  frozen: 'c',
+  'past-due': 'bad',
+  suspended: 'bad',
+  canceled: 'mute',
+  expired: 'dim',
 };
 
 export function StatusBreakdownCard({ slices }: { slices: MembershipStatusSlice[] }) {
@@ -110,44 +83,32 @@ export function StatusBreakdownCard({ slices }: { slices: MembershipStatusSlice[
   const pct = (value: number) => (total === 0 ? 0 : Math.round((value / total) * 100));
 
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <div>
-        <CardTitle icon="grid">{t('status.title')}</CardTitle>
-        {/* People, not subscription rows: the rows add up to this, and "active"
-            is the strip's active figure. */}
-        {total > 0 ? (
-          <p {...stylex.props(styles.caption)}>
-            {t('status.caption', { total: count.format(total) })}
-          </p>
-        ) : null}
-      </div>
+    <DashboardCard>
+      <CardHead
+        icon="grid"
+        art="c-badge"
+        title={t('status.title')}
+        caption={total > 0 ? t('status.caption', { total: count.format(total) }) : undefined}
+      />
       {total === 0 ? (
         <EmptyState>{t('status.empty')}</EmptyState>
       ) : (
         <>
-          <div
-            role="img"
-            aria-label={rows
-              .map((slice) => `${t(`status.name.${slice.status}`)} ${pct(slice.count)}%`)
-              .join(', ')}
-            {...stylex.props(styles.split)}
-          >
-            {rows.map((slice) => (
-              <span
-                key={slice.status}
-                {...stylex.props(styles[STATUS_TONE[slice.status]])}
-                data-grow="x"
-                style={{ width: `${(slice.count / total) * 100}%` }}
-              />
-            ))}
+          <div {...stylex.props(styles.split)}>
+            <SplitBar
+              ariaLabel={rows
+                .map((slice) => `${t(`status.name.${slice.status}`)} ${pct(slice.count)}%`)
+                .join(', ')}
+              parts={rows.map((slice) => ({
+                pct: (slice.count / total) * 100,
+                tone: STATUS_TONE[slice.status],
+              }))}
+            />
           </div>
           <ul {...stylex.props(styles.list)}>
             {rows.map((slice) => (
               <li key={slice.status} {...stylex.props(styles.row)}>
-                <span
-                  aria-hidden
-                  {...stylex.props(styles.dot, styles[STATUS_TONE[slice.status]])}
-                />
+                <Dot tone={STATUS_TONE[slice.status]} />
                 <span {...stylex.props(styles.name)}>{t(`status.name.${slice.status}`)}</span>
                 <span {...stylex.props(styles.count)}>{count.format(slice.count)}</span>
                 <span {...stylex.props(styles.share)}>{pct(slice.count)}%</span>
@@ -156,6 +117,6 @@ export function StatusBreakdownCard({ slices }: { slices: MembershipStatusSlice[
           </ul>
         </>
       )}
-    </Card>
+    </DashboardCard>
   );
 }

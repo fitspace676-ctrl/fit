@@ -11,36 +11,16 @@
 // different set from the one the at-risk list uses, and the difference is
 // deliberate — see the service.
 
-import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
 import { useLocale, useTranslations } from 'next-intl';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { DashboardSegmented } from '../dashboard-controls';
 import { SALES_GRANULARITIES, type MembersGranularity, type ReportSeriesPoint } from '@fit/types';
 import { LevelChart, type LevelDatum } from '../level-chart';
 import { EmptyState } from '../overview/format';
 import { formatBucket } from '../format';
 import { createNumberFormat } from '@fit/i18n';
-import { CardTitle } from '../card-title';
+import { CardHead } from '../card-title';
 import { StatRow } from '../stat-row';
-
-const styles = stylex.create({
-  card: { display: 'flex', flexDirection: 'column', padding: '1.25rem' },
-  head: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: '0.75rem',
-    marginBottom: '1rem',
-  },
-  caption: {
-    margin: 0,
-    marginTop: '0.125rem',
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.75rem',
-    color: 'var(--color-text-secondary)',
-  },
-});
 
 export function ActiveMembersCard({
   points,
@@ -72,29 +52,27 @@ export function ActiveMembersCard({
   const changePct = start > 0 ? (change / start) * 100 : null;
 
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <div {...stylex.props(styles.head)}>
-        <div>
-          <CardTitle icon="users">{t('active.title')}</CardTitle>
-          <p {...stylex.props(styles.caption)}>
-            {t('active.caption', {
-              window: windowLabel ?? t(`window.${granularity}`),
-              total: createNumberFormat(locale).format(current),
-            })}
-          </p>
-        </div>
-        <SegmentedControl
+    <DashboardCard>
+      <CardHead
+        icon="users"
+        art="c-barbell"
+        title={t('active.title')}
+        caption={t('active.caption', {
+          window: windowLabel ?? t(`window.${granularity}`),
+          total: count.format(current),
+        })}
+      >
+        <DashboardSegmented
           value={granularity}
-          onChange={(next) => onSelectGranularity(next as MembersGranularity)}
+          onChange={onSelectGranularity}
           label={t('granularityLabel')}
-          size="sm"
-          isDisabled={disabled}
-        >
-          {SALES_GRANULARITIES.map((value) => (
-            <SegmentedControlItem key={value} value={value} label={t(`granularity.${value}`)} />
-          ))}
-        </SegmentedControl>
-      </div>
+          disabled={disabled}
+          options={SALES_GRANULARITIES.map((value) => ({
+            value,
+            label: t(`granularity.${value}`),
+          }))}
+        />
+      </CardHead>
 
       {hasData ? (
         <>
@@ -124,6 +102,6 @@ export function ActiveMembersCard({
       ) : (
         <EmptyState>{t('active.empty')}</EmptyState>
       )}
-    </Card>
+    </DashboardCard>
   );
 }
