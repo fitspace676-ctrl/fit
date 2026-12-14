@@ -449,3 +449,95 @@ input[type='number'] {
     animation: none;
   }
 }
+
+/* Dashboard design tokens. Only the dashboard scope consumes this palette;
+   light mode continues to inherit the console's semantic colours. */
+:root {
+  --dashboard-shadow-pop: 0 16px 40px -16px rgb(0 0 0 / 0.6);
+  --dashboard-radius-card: 1.25rem;
+  --dashboard-radius-field: 0.5rem;
+  --dashboard-brand-100: #e4f3fe;
+  --dashboard-brand-200: #c7e2f6;
+  --dashboard-brand-300: #92c1e3;
+  --dashboard-brand-400: #4c88b1;
+  --dashboard-brand-600: #265f83;
+  --dashboard-brand-800: #153e58;
+  --dashboard-brand-900: #103044;
+  --dashboard-brand-950: #0c2332;
+  --dashboard-ink-50: #f7f7f6;
+  --dashboard-ink-700: #3e3e3b;
+  --dashboard-ink-800: #323231;
+  --dashboard-ink-900: #262626;
+  --dashboard-ink-950: #1b1b1b;
+  --dashboard-lead-image: none;
+  --dashboard-lead-fill: var(--color-background-surface);
+  --dashboard-lead-border: var(--color-border);
+  --dashboard-lead-ink: var(--color-text-primary);
+  --dashboard-lead-muted: var(--color-text-secondary);
+  --dashboard-thumb: var(--color-background-muted);
+  --dashboard-range-fill: var(--brand-tint);
+  --dashboard-range-edge: var(--color-accent);
+  --dashboard-range-ink: var(--color-on-accent);
+}
+.dark {
+  --dashboard-lead-image: linear-gradient(
+    to bottom right,
+    var(--dashboard-brand-900),
+    var(--dashboard-brand-950),
+    var(--dashboard-ink-950)
+  );
+  --dashboard-lead-fill: var(--dashboard-brand-950);
+  --dashboard-lead-border: var(--dashboard-brand-800);
+  --dashboard-lead-ink: var(--dashboard-brand-100);
+  --dashboard-lead-muted: var(--dashboard-brand-200);
+  --dashboard-thumb: var(--dashboard-ink-700);
+  --dashboard-range-fill: var(--dashboard-brand-950);
+  --dashboard-range-edge: var(--dashboard-brand-300);
+  --dashboard-range-ink: var(--dashboard-brand-950);
+}
+[data-dashboard] {
+  --radius-container: var(--dashboard-radius-card);
+}
+.dark [data-dashboard] {
+  --color-text-primary: var(--dashboard-ink-50);
+  --color-background-body: var(--dashboard-ink-950);
+  --color-background-card: var(--dashboard-ink-900);
+  --color-background-surface: var(--dashboard-ink-900);
+  --color-background-popover: var(--dashboard-ink-900);
+  --color-background-muted: var(--dashboard-ink-800);
+  --color-border: var(--dashboard-ink-800);
+  --color-border-emphasized: var(--dashboard-ink-700);
+  --chart-guide: var(--dashboard-ink-800);
+}
+[data-dashboard-art] {
+  display: none;
+}
+.dark [data-dashboard-art] {
+  display: block;
+}
+/* Only the tab underline and segment thumb move. */
+[data-dashboard-indicator] {
+  transition:
+    left 180ms ease-in-out,
+    width 180ms ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-dashboard-indicator] {
+    transition: none;
+  }
+}
+@media (max-width: 1023px) {
+  [data-dashboard-kpi-strip][data-odd] > :first-child {
+    grid-column: span 2;
+  }
+}
+
+/* Older tab cards keep these hooks until restyled. No entrance, chart growth,
+   count pulse or hover animation is part of the dashboard design. */
+[data-dashboard] *:not([data-dashboard-indicator]) {
+  animation: none !important;
+  transition: none !important;
+}
+[data-dashboard] [data-draw] {
+  stroke-dasharray: none;
+}

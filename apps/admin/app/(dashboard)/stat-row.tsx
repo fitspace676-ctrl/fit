@@ -8,20 +8,17 @@ import * as stylex from '@stylexjs/stylex';
 
 const styles = stylex.create({
   row: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(7.5rem, 1fr))',
-    gap: '0.75rem',
+    display: 'flex',
+    flexWrap: 'wrap',
+    columnGap: '2rem',
+    rowGap: '0.75rem',
     margin: 0,
-    marginBottom: '0.5rem',
+    marginTop: '1.25rem',
   },
   stat: {
     display: 'flex',
     flexDirection: 'column',
     gap: '0.25rem',
-    paddingBlock: '0.625rem',
-    paddingInline: '0.75rem',
-    borderRadius: 'var(--radius-inner)',
-    backgroundColor: 'var(--color-background-muted)',
   },
   label: {
     display: 'flex',
@@ -41,13 +38,13 @@ const styles = stylex.create({
   good: { color: 'var(--brand-ink)' },
   bad: { color: 'var(--alert-ink)' },
   swatch: {
-    width: '0.625rem',
-    height: '0.625rem',
+    width: '0.5rem',
+    height: '0.5rem',
     flexShrink: 0,
-    borderRadius: '3px',
+    borderRadius: '2px',
   },
   up: { backgroundColor: 'var(--chart-series-1)' },
-  down: { backgroundColor: 'var(--color-error)' },
+  down: { backgroundColor: 'var(--alert-ink)' },
   stack: { backgroundColor: 'var(--chart-series-2)' },
 });
 

@@ -267,12 +267,13 @@ describe('AreaChart curve', () => {
 });
 
 describe('Sparkline', () => {
-  it('draws a filled curve for a real series', () => {
+  it('draws a compact unfilled line for a real series', () => {
     const { container } = render(<Sparkline values={[1, 5, 3, 9]} />);
     const paths = container.querySelectorAll('path');
-    // Fill + stroke.
-    expect(paths).toHaveLength(2);
-    expect(paths[1]?.getAttribute('d')).toContain('C');
+    expect(paths).toHaveLength(1);
+    expect(paths[0]).toHaveAttribute('fill', 'none');
+    expect(paths[0]?.getAttribute('d')).toContain('L');
+    expect(container.querySelector('svg')).toHaveAttribute('viewBox', '0 0 72 24');
   });
 
   // A tile with nothing to show gets no chart, not an empty box with a flat line

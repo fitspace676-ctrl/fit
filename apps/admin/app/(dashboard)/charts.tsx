@@ -271,22 +271,8 @@ const styles = stylex.create({
   occFill: {
     height: '100%',
     borderRadius: 'var(--radius-full)',
-    transitionProperty: 'width',
-    transitionDuration: '700ms',
-    transitionTimingFunction: 'ease-out',
   },
-  // The KPI-tile sparkline. It is pinned to the tile's bottom edge and bleeds
-  // into both corners — `overflow: hidden` on the strip is what trims it to the
-  // container's radius. `pointerEvents: none` because the tile may be a link and
-  // the chart must never eat the click.
-  spark: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: 0,
-    width: '100%',
-    display: 'block',
-    pointerEvents: 'none',
-  },
+  spark: { width: '4.5rem', flexShrink: 0, display: 'block', pointerEvents: 'none' },
   swatch: {
     width: '0.75rem',
     height: '0.1875rem',
@@ -1140,9 +1126,6 @@ const barStyles = stylex.create({
     borderStartEndRadius: '4px',
     borderEndEndRadius: '4px',
     backgroundColor: 'var(--chart-series-1)',
-    transitionProperty: 'width',
-    transitionDuration: '700ms',
-    transitionTimingFunction: 'ease-out',
   },
   value: {
     fontFamily: 'var(--font-family-code)',
@@ -1203,54 +1186,31 @@ export function BarChart({
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Heatmap                                                                     */
-/* -------------------------------------------------------------------------- */
-
+/* Heatmap: fixed-height cells; API row and column labels remain caller-owned. */
 const heatStyles = stylex.create({
-  scroll: {
-    overflowX: 'auto',
-  },
-  grid: {
-    display: 'grid',
-    gap: '2px',
-  },
-  corner: {},
+  scroll: { overflowX: 'auto', marginTop: '1.5rem' },
+  grid: { display: 'grid', minWidth: '35rem', gap: '3px', alignItems: 'center' },
   colLabel: {
     fontFamily: 'var(--font-family-code)',
     fontSize: '0.625rem',
     textAlign: 'center',
     color: 'var(--color-text-secondary)',
+    marginTop: '0.5rem',
   },
   rowLabel: {
-    paddingInlineEnd: '0.5rem',
-    fontSize: '0.75rem',
-    lineHeight: '1rem',
-    textAlign: 'right',
+    paddingRight: '0.75rem',
+    fontSize: '0.6875rem',
     color: 'var(--color-text-secondary)',
   },
   cell: {
-    // No fixed width: the track sizes the cell now (see `gridTemplateColumns`
-    // below), and the square comes from the aspect ratio rather than from a
-    // matching height. A hard `1rem` here would have kept the cells small and
-    // handed the leftover width straight back to the label column.
-    width: '100%',
-    aspectRatio: '1',
+    position: 'relative',
+    height: '1.25rem',
+    overflow: 'hidden',
     borderRadius: '3px',
-    // The chart's series-1 pair, tinted per-cell by opacity set inline off the
-    // value. `--chart-series-1`, not `--color-accent`: the accent token gets
-    // remapped inside some Astryx scopes, and the chart palette must not.
-    backgroundColor: 'var(--chart-series-1)',
+    backgroundColor: 'var(--color-background-muted)',
   },
+  intensity: { position: 'absolute', inset: 0, backgroundColor: 'var(--chart-series-2)' },
 });
-
-/**
- * A weekday × hour (or any rows × cols) peak-intensity heatmap on the brand accent.
- * Each cell's opacity scales with its value against the grid max, so denser periods
- * read darker; a zero cell is a faint track. Kept dependency-free (a CSS grid of
- * tinted squares) and horizontally scrollable so a 24-column hour grid never blows
- * out the card on narrow screens.
- */
 export function Heatmap({
   rowLabels,
   colLabels,
@@ -1263,141 +1223,234 @@ export function Heatmap({
   ariaLabel?: string;
 }) {
   const max = Math.max(1, ...cells.flat());
-  const cols = colLabels.length;
   return (
     <div {...stylex.props(heatStyles.scroll)}>
       <div
         role="img"
         aria-label={ariaLabel}
         {...stylex.props(heatStyles.grid)}
-        /*
-          `max-content` for the labels, NOT `auto`.
-          
-          An `auto` track is flexible for alignment: with `justify-content`
-          resolving to `stretch` (its `normal` default) and every other track a
-          fixed `1rem`, the label column absorbed ALL the free space — on a wide
-          card it grew to a few hundred pixels, the labels sat at its right edge
-          because they are right-aligned, and the grid read as a heatmap shoved
-          into the far half of an empty box. `max-content` pins that column to
-          the widest label, and `1fr` hands the free width to the cells.
-
-          The `1rem` floor is what keeps `overflow-x: auto` on the wrapper
-          meaningful: below roughly 480px the grid stops shrinking and scrolls
-          instead of crushing 24 hours into slivers.
-        */
-        style={{ gridTemplateColumns: `max-content repeat(${cols}, minmax(1rem, 1fr))` }}
+        style={{
+          gridTemplateColumns: `max-content repeat(${colLabels.length}, minmax(1rem, 1fr))`,
+        }}
       >
-        <span {...stylex.props(heatStyles.corner)} />
-        {colLabels.map((label, index) => (
-          <span key={`col-${index}`} {...stylex.props(heatStyles.colLabel)}>
-            {label}
-          </span>
-        ))}
-        {rowLabels.map((rowLabel, rowIndex) => (
-          <Fragment key={`row-${rowIndex}`}>
-            <span {...stylex.props(heatStyles.rowLabel)}>{rowLabel}</span>
-            {colLabels.map((_, colIndex) => {
-              const value = cells[rowIndex]?.[colIndex] ?? 0;
-              const intensity = value === 0 ? 0.06 : 0.12 + (value / max) * 0.88;
-              return (
+        {rowLabels.map((label, r) => (
+          <Fragment key={r}>
+            <span {...stylex.props(heatStyles.rowLabel)}>{label}</span>
+            {colLabels.map((col, c) => (
+              <span
+                key={c}
+                title={`${label} ${col}: ${cells[r]?.[c] ?? 0}`}
+                {...stylex.props(heatStyles.cell)}
+              >
                 <span
-                  key={`cell-${rowIndex}-${colIndex}`}
-                  {...stylex.props(heatStyles.cell)}
-                  style={{ opacity: intensity }}
-                  title={`${rowLabel} ${colLabels[colIndex]}: ${value}`}
+                  {...stylex.props(heatStyles.intensity)}
+                  style={{ opacity: Math.max(0, cells[r]?.[c] ?? 0) / max }}
                 />
-              );
-            })}
+              </span>
+            ))}
           </Fragment>
+        ))}
+        <span />
+        {colLabels.map((label, i) => (
+          <span key={i} {...stylex.props(heatStyles.colLabel)}>
+            {colLabels.length <= 16 || i % 3 === 0 ? label : ''}
+          </span>
         ))}
       </div>
     </div>
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Sparkline                                                                  */
-/* -------------------------------------------------------------------------- */
-
-/**
- * The micro-chart that bleeds off the bottom edge of a KPI tile.
- *
- * It has no axes, no labels, no hover and no tooltip, and that is the whole
- * point: it answers "which way has this been going" and nothing else. The number
- * above it is the fact; this is the shape of how it got there. Anything more
- * would compete with the numeral.
- *
- * Scaled from ZERO to the series max, exactly like {@link AreaChart} — not from
- * min to max. Min-max would stretch a series that sat between 980 and 1000 into
- * a dramatic climb, which is the classic way a sparkline lies. Nulls keep their
- * x slot and break the stroke, same as the full chart.
- *
- * Positioned by the caller: it expects to be laid over the tile with the tile
- * itself supplying `position: relative` and the tile's own padding keeping the
- * text clear of it.
- */
-export function Sparkline({ values, height = 34 }: { values: (number | null)[]; height?: number }) {
-  const width = 160;
-  const gradientId = `spark-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
-
+/** A compact, noninteractive trend beside a KPI; nulls break the stroke. */
+export function Sparkline({
+  values,
+  height = 24,
+  onFill = false,
+}: {
+  values: (number | null)[];
+  height?: number;
+  onFill?: boolean;
+}) {
   const present = values.filter((v): v is number => v !== null);
-  // A series that is entirely null, or flat at zero, has no shape to draw. An
-  // empty box beats a straight line pinned to the floor, which reads as data.
   if (present.length < 2 || Math.max(...present) <= 0) return null;
-
-  const max = Math.max(...present);
-  const n = values.length;
-  // No padding on x: the line runs edge to edge, so the tile's own bottom corner
-  // clips it. `1` of top padding keeps the 2px stroke's peak from being sheared.
-  const xy = values.map((value, i) => {
-    const x = n <= 1 ? width / 2 : (i / (n - 1)) * width;
-    return value === null ? null : { x, y: height - 1 - (value / max) * (height - 2) };
-  });
-
-  const runs: { x: number; y: number }[][] = [];
-  for (const point of xy) {
-    if (point === null) {
-      if (runs[runs.length - 1]?.length) runs.push([]);
-      continue;
-    }
-    if (runs.length === 0) runs.push([]);
-    runs[runs.length - 1]?.push(point);
-  }
-  const drawn = runs.filter((run) => run.length > 0);
-  const line = drawn.map((run) => smoothPath(run)).join(' ');
-
-  // Filled under the first run only — the same rule the full chart follows, for
-  // the same reason: a fill closed across a gap shades a region with no data.
-  const firstRun = drawn[0] ?? [];
-  const first = firstRun[0];
-  const last = firstRun[firstRun.length - 1];
-  const area =
-    first && last
-      ? `${smoothPath(firstRun)} L${last.x.toFixed(1)},${height} L${first.x.toFixed(1)},${height} Z`
-      : '';
-
+  const width = 72;
+  const min = Math.min(...present);
+  const span = Math.max(...present) - min || 1;
+  // This axis-free micro trend follows the design's fitted sparkline.
+  let drawing = false;
+  const line = values
+    .map((value, i) => {
+      if (value === null) {
+        drawing = false;
+        return '';
+      }
+      const command = drawing ? 'L' : 'M';
+      drawing = true;
+      return `${command}${((i / (values.length - 1)) * width).toFixed(1)},${(height - 1 - ((value - min) / span) * (height - 2)).toFixed(1)}`;
+    })
+    .join(' ');
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
-      preserveAspectRatio="none"
       aria-hidden="true"
       {...stylex.props(styles.spark)}
       style={{ height }}
     >
-      <AccentAreaGradient id={gradientId} />
-      {area && <path d={area} fill={`url(#${gradientId})`} stroke="none" />}
-      {line && (
-        <path
-          d={line}
-          fill="none"
-          {...stylex.props(styles.seriesOne)}
-          stroke="currentColor"
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          vectorEffect="non-scaling-stroke"
-        />
-      )}
+      <path
+        d={line}
+        fill="none"
+        stroke={onFill ? 'var(--dashboard-lead-ink)' : 'var(--chart-series-1)'}
+        strokeWidth={1.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
+      />
     </svg>
+  );
+}
+
+export type BarTone = 'a' | 'b' | 'c' | 'bad' | 'mute' | 'dim';
+export interface SplitBarPart {
+  pct: number;
+  tone: BarTone;
+}
+const splitStyles = stylex.create({
+  bar: {
+    display: 'flex',
+    gap: '2px',
+    overflow: 'hidden',
+    borderRadius: 'var(--radius-full)',
+    height: '0.625rem',
+    marginTop: '1.25rem',
+  },
+  part: { display: 'block', height: '100%', flexShrink: 0 },
+  a: { backgroundColor: 'var(--chart-series-1)' },
+  b: { backgroundColor: 'var(--chart-series-2)' },
+  c: { backgroundColor: 'var(--dashboard-brand-600)' },
+  bad: { backgroundColor: 'var(--alert-ink)' },
+  mute: { backgroundColor: 'var(--color-text-secondary)' },
+  dim: { backgroundColor: 'var(--dashboard-thumb)' },
+  rows: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '1rem',
+    padding: 0,
+    margin: 0,
+    marginTop: '1.25rem',
+    listStyle: 'none',
+  },
+  row: { display: 'flex', gap: '0.75rem' },
+  rank: {
+    width: '1rem',
+    flexShrink: 0,
+    paddingTop: '0.125rem',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: '0.75rem',
+    color: 'var(--color-text-secondary)',
+  },
+  body: { minWidth: 0, flex: 1 },
+  head: {
+    display: 'flex',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: '0.75rem',
+  },
+  name: {
+    minWidth: 0,
+    flex: 1,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    fontSize: '0.875rem',
+    fontWeight: 500,
+    color: 'var(--color-text-primary)',
+  },
+  value: {
+    flexShrink: 0,
+    whiteSpace: 'nowrap',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: '0.75rem',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-primary)',
+  },
+  sub: {
+    display: 'block',
+    marginTop: '0.125rem',
+    fontSize: '0.75rem',
+    color: 'var(--color-text-secondary)',
+  },
+  meta: { marginTop: '0.375rem' },
+  track: {
+    height: '0.375rem',
+    marginTop: '0.5rem',
+    backgroundColor: 'var(--color-background-muted)',
+  },
+  dot: {
+    display: 'inline-block',
+    width: '0.5rem',
+    height: '0.5rem',
+    flexShrink: 0,
+    borderRadius: 'var(--radius-full)',
+  },
+});
+function BarParts({ parts }: { parts: SplitBarPart[] }) {
+  return (
+    <>
+      {parts.map((part, i) => (
+        <span
+          key={i}
+          {...stylex.props(splitStyles.part, splitStyles[part.tone])}
+          style={{ width: `${Math.min(100, Math.max(0, part.pct))}%` }}
+        />
+      ))}
+    </>
+  );
+}
+/** Caller supplies real percentages and a textual summary; no inferred metrics. */
+export function SplitBar({ parts, ariaLabel }: { parts: SplitBarPart[]; ariaLabel: string }) {
+  return (
+    <div role="img" aria-label={ariaLabel} {...stylex.props(splitStyles.bar)}>
+      <BarParts parts={parts} />
+    </div>
+  );
+}
+export function Dot({ tone }: { tone: BarTone }) {
+  return <span aria-hidden {...stylex.props(splitStyles.dot, splitStyles[tone])} />;
+}
+export interface BarRow {
+  name: string;
+  value: ReactNode;
+  sub?: ReactNode;
+  meta?: ReactNode;
+  parts: SplitBarPart[];
+}
+export function BarRows({ rows, ranked = false }: { rows: BarRow[]; ranked?: boolean }) {
+  return (
+    <ol {...stylex.props(splitStyles.rows)}>
+      {rows.map((row, i) => (
+        <li key={`${row.name}-${i}`} {...stylex.props(splitStyles.row)}>
+          {ranked && (
+            <span aria-hidden {...stylex.props(splitStyles.rank)}>
+              {i + 1}
+            </span>
+          )}
+          <div {...stylex.props(splitStyles.body)}>
+            <div {...stylex.props(splitStyles.head)}>
+              <span title={row.name} {...stylex.props(splitStyles.name)}>
+                {row.name}
+              </span>
+              <span {...stylex.props(splitStyles.value)}>{row.value}</span>
+            </div>
+            {row.sub && <span {...stylex.props(splitStyles.sub)}>{row.sub}</span>}
+            <span aria-hidden {...stylex.props(splitStyles.bar, splitStyles.track)}>
+              <BarParts parts={row.parts} />
+            </span>
+            {row.meta && (
+              <span {...stylex.props(splitStyles.sub, splitStyles.meta)}>{row.meta}</span>
+            )}
+          </div>
+        </li>
+      ))}
+    </ol>
   );
 }

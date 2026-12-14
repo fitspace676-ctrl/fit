@@ -21,6 +21,7 @@ const messages = {
         custom: 'Custom',
         aria: 'Dashboard period',
         rangeLabel: 'Custom date range',
+        rangeText: '{from} to {to}',
       },
     },
   },
@@ -83,11 +84,6 @@ describe('DashboardHeader', () => {
     expect(navigationMock.replace).toHaveBeenCalledWith('/?period=month');
   });
 
-  // `selectCustomRange` (including its `if (!next) return` guard and its
-  // `period=custom` write) is the only path in this file with no coverage
-  // above. Astryx's `DateRangeInput` opens a native-Popover-API surface and
-  // hands back a range only once two Calendar day cells are clicked; drive it
-  // for real rather than reaching around it, per §7.
   it('offers the date picker only for a custom period, and names a preset window', () => {
     renderHeader('overview');
     expect(screen.queryByRole('button', { name: /Custom date range/ })).toBeNull();
@@ -107,6 +103,44 @@ describe('DashboardHeader', () => {
 
     expect(navigationMock.replace).toHaveBeenCalledWith(
       '/?segment=sales&period=custom&from=2026-08-03&to=2026-08-10',
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: /Custom date range/ })).toHaveFocus();
+  });
+
+  it('opens the calendar in the same click as the custom segment', async () => {
+    renderHeader();
+    await userEvent.click(screen.getByRole('radio', { name: 'Custom' }));
+    expect(screen.getByRole('dialog', { name: 'Custom date range' })).toBeInTheDocument();
+    expect(navigationMock.replace).toHaveBeenCalledWith(
+      '/?period=custom&from=2026-08-07&to=2026-08-07',
+    );
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('navigates through month and twelve-year grids before choosing dates', async () => {
+    renderHeader('overview', { ...period, period: 'custom' });
+    await userEvent.click(screen.getByRole('button', { name: /Custom date range/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'August 2026 ↓' }));
+    await userEvent.click(screen.getByRole('button', { name: '2026 ↓' }));
+    await userEvent.click(screen.getByRole('button', { name: '2028 – 2039' }));
+    await userEvent.click(screen.getByRole('button', { name: '2031' }));
+    await userEvent.click(screen.getByRole('button', { name: 'February 2031' }));
+    await userEvent.click(screen.getByRole('button', { name: 'February 4, 2031' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'February 8, 2031' }));
+    expect(navigationMock.replace).toHaveBeenCalledWith(
+      '/?period=custom&from=2031-02-04&to=2031-02-08',
+    );
+  });
+
+  it('selects a range across months with the keyboard', async () => {
+    renderHeader('overview', { period: 'custom', from: '2026-08-31', to: '2026-08-31' });
+    await userEvent.click(screen.getByRole('button', { name: /Custom date range/ }));
+    await userEvent.keyboard('{Enter}{ArrowRight}{Enter}');
+    expect(navigationMock.replace).toHaveBeenCalledWith(
+      '/?period=custom&from=2026-08-31&to=2026-09-01',
     );
   });
 });

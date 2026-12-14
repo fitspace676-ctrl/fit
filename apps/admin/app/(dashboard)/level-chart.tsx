@@ -26,10 +26,10 @@ export interface LevelDatum {
 const VIEW_W = 1000;
 
 const styles = stylex.create({
-  wrap: { paddingTop: '1.25rem' },
+  wrap: { marginTop: '1.5rem' },
   frame: {
     display: 'grid',
-    gridTemplateColumns: 'auto minmax(0, 1fr)',
+    gridTemplateColumns: 'minmax(0, 1fr)',
     columnGap: '0.625rem',
   },
   yAxis: {
@@ -145,15 +145,6 @@ const styles = stylex.create({
   xLabelLast: { transform: 'translateX(-100%)' },
 });
 
-/** A round step (1/2/5 × 10ⁿ) that splits `span` into about four intervals. */
-function niceStep(span: number, integer: boolean): number {
-  const raw = span / 4;
-  if (raw <= 0) return 1;
-  const power = 10 ** Math.floor(Math.log10(raw));
-  const step = ([1, 2, 5, 10].find((m) => m * power >= raw) ?? 10) * power;
-  return integer ? Math.max(1, Math.round(step)) : step;
-}
-
 export function LevelChart({
   data,
   formatValue,
@@ -161,7 +152,7 @@ export function LevelChart({
   ariaLabel,
   valueName,
   integer,
-  height = 220,
+  height = 150,
 }: {
   data: LevelDatum[];
   formatValue: (value: number) => string;
@@ -178,14 +169,12 @@ export function LevelChart({
   const lo = Math.min(...present.map((d) => d.value));
   const hi = Math.max(...present.map((d) => d.value));
 
-  // Fit the axis to the data with a little air above and below, on round ticks.
-  const step = niceStep(Math.max(hi - lo, integer ? 4 : 1e-9), Boolean(integer));
-  const min = Math.floor((lo - step * 0.5) / step) * step;
-  const max = Math.ceil((hi + step * 0.5) / step) * step;
-  const ticks: number[] = [];
-  for (let v = max; v >= min - step / 2; v -= step) ticks.push(Number(v.toFixed(6)));
-
-  const x = (i: number) => (n <= 1 ? 50 : (i / (n - 1)) * 100);
+  // Fitted axis: two quiet reference lines, without a zero-based area fill.
+  const pad = (hi - lo) * 0.18 || (integer ? 1 : 0.1);
+  const min = lo - pad;
+  const max = hi + pad;
+  const ticks = hi === lo ? [lo] : [hi, lo];
+  const x = (i: number) => ((i + 0.5) / Math.max(1, n)) * 100;
   const y = (v: number) => ((max - v) / (max - min)) * 100;
 
   // Straight segments, broken at every `null`.
@@ -203,24 +192,16 @@ export function LevelChart({
   });
   if (current.length) runs.push(current.join(' '));
 
-  const firstIndex = data.findIndex((d) => d.value !== null);
   const lastIndex = data.reduce((found, d, i) => (d.value === null ? found : i), -1);
-  // The highest reading gets its figure too, unless it is already an end point.
-  const peakIndex = data.reduce(
-    (best, d, i) => (d.value !== null && d.value > (data[best]?.value ?? -Infinity) ? i : best),
-    firstIndex,
-  );
-  const peak = peakIndex !== firstIndex && peakIndex !== lastIndex ? data[peakIndex] : undefined;
-  const first = data[firstIndex];
   const last = data[lastIndex];
   const hovered = hover === null ? null : data[hover];
-  const labelEvery = Math.max(1, Math.ceil(n / 8));
+  const labelEvery = n > 16 ? 4 : n > 10 ? 2 : 1;
 
   function track(event: React.PointerEvent<HTMLDivElement>): void {
     const box = event.currentTarget.getBoundingClientRect();
     if (box.width === 0 || n === 0) return;
     const ratio = (event.clientX - box.left) / box.width;
-    setHover(Math.min(n - 1, Math.max(0, Math.round(ratio * (n - 1)))));
+    setHover(Math.min(n - 1, Math.max(0, Math.floor(ratio * n))));
   }
 
   if (present.length === 0) return null;
@@ -232,17 +213,8 @@ export function LevelChart({
   return (
     <div {...stylex.props(styles.wrap)}>
       <div {...stylex.props(styles.frame)}>
-        <div aria-hidden {...stylex.props(styles.yAxis)} style={{ height }}>
-          <span {...stylex.props(styles.tickSizer)}>{formatValue(max)}</span>
-          {ticks.map((tick) => (
-            <span key={tick} {...stylex.props(styles.tick)} style={{ top: `${y(tick)}%` }}>
-              {formatValue(tick)}
-            </span>
-          ))}
-        </div>
-
         <div
-          role="img"
+          role="group"
           aria-label={ariaLabel}
           {...stylex.props(styles.plot)}
           style={{ height }}
@@ -272,7 +244,7 @@ export function LevelChart({
                 pathLength={1}
                 data-draw
                 stroke="currentColor"
-                strokeWidth={2.5}
+                strokeWidth={2}
                 strokeLinejoin="round"
                 strokeLinecap="round"
                 vectorEffect="non-scaling-stroke"
@@ -280,49 +252,42 @@ export function LevelChart({
             ))}
           </svg>
 
-          {first && first.value !== null && hover === null ? (
-            <>
-              <span
-                {...stylex.props(styles.dot)}
-                style={{ left: `${x(firstIndex)}%`, top: `${y(first.value)}%` }}
+          {last && last.value !== null && hover === null && (
+            <span
+              aria-hidden
+              {...stylex.props(styles.dot)}
+              style={{ left: `${x(lastIndex)}%`, top: `${y(last.value)}%` }}
+            />
+          )}
+          {ticks.map((tick, i) => (
+            <span
+              key={`label-${tick}`}
+              aria-hidden
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: `${y(tick)}%`,
+                transform: i === 0 ? 'translateY(-100%)' : undefined,
+                fontFamily: 'var(--font-family-code)',
+                fontSize: 11,
+                color: 'var(--color-text-secondary)',
+              }}
+            >
+              {formatValue(tick)}
+            </span>
+          ))}
+          <div style={{ position: 'absolute', inset: 0, display: 'flex' }}>
+            {data.map((d, i) => (
+              <div
+                key={d.label}
+                tabIndex={0}
+                aria-label={`${formatLabel(d.label)}: ${valueName} ${d.value === null ? '—' : formatValue(d.value)}`}
+                style={{ flex: 1 }}
+                onFocus={() => setHover(i)}
+                onBlur={() => setHover(null)}
               />
-              <span
-                {...stylex.props(styles.dotLabel, styles.labelStart)}
-                style={{ left: `${x(firstIndex)}%`, top: `${y(first.value)}%` }}
-              >
-                {formatValue(first.value)}
-              </span>
-            </>
-          ) : null}
-          {last && last.value !== null && lastIndex !== firstIndex && hover === null ? (
-            <>
-              <span
-                {...stylex.props(styles.dot)}
-                style={{ left: `${x(lastIndex)}%`, top: `${y(last.value)}%` }}
-              />
-              <span
-                {...stylex.props(styles.dotLabel, styles.labelEnd)}
-                style={{ left: `${x(lastIndex)}%`, top: `${y(last.value)}%` }}
-              >
-                {formatValue(last.value)}
-              </span>
-            </>
-          ) : null}
-
-          {peak && peak.value !== null && hover === null ? (
-            <>
-              <span
-                {...stylex.props(styles.dot)}
-                style={{ left: `${x(peakIndex)}%`, top: `${y(peak.value)}%` }}
-              />
-              <span
-                {...stylex.props(styles.dotLabel, styles.labelPeak)}
-                style={{ left: `${x(peakIndex)}%`, top: `${y(peak.value)}%` }}
-              >
-                {formatValue(peak.value)}
-              </span>
-            </>
-          ) : null}
+            ))}
+          </div>
 
           {hovered && hover !== null ? (
             <>
@@ -351,10 +316,9 @@ export function LevelChart({
       </div>
 
       <div aria-hidden {...stylex.props(styles.frame)}>
-        <span {...stylex.props(styles.yAxis, styles.tickSizer)}>{formatValue(max)}</span>
         <div {...stylex.props(styles.xAxis)}>
           {data.map((d, i) =>
-            (n - 1 - i) % labelEvery === 0 ? (
+            i % labelEvery === 0 ? (
               <span
                 key={d.label}
                 {...stylex.props(
