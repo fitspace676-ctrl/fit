@@ -1,10 +1,11 @@
 'use client';
 
 import { useMemo } from 'react';
+import Link from 'next/link';
 import * as stylex from '@stylexjs/stylex';
 import { useLocale, useTranslations } from 'next-intl';
 import { createNumberFormat } from '@fit/i18n';
-import type { DashboardKpi, DashboardOverviewResponse } from '@fit/types';
+import type { DashboardKpi, DashboardOverviewResponse, DashboardPeriod } from '@fit/types';
 import { Icon } from '@/components/ui';
 import { DashboardArt } from '../dashboard-art';
 
@@ -27,9 +28,24 @@ const styles = stylex.create({
     flexDirection: 'column',
     gap: '0.375rem',
     paddingInline: '1rem',
+    color: 'inherit',
+    textDecoration: 'none',
     '@media (min-width: 1024px)': {
       ':not(:first-child)': { borderLeft: '1px solid var(--color-border)' },
     },
+  },
+  // Each figure opens the list it counts; the label underlines to say so.
+  cellLink: {
+    cursor: 'pointer',
+    ':focus-visible': {
+      outline: '2px solid var(--brand-ink)',
+      outlineOffset: '2px',
+      borderRadius: 'var(--radius-inner)',
+    },
+  },
+  labelLink: {
+    textDecorationLine: { default: 'none', ':hover': 'underline' },
+    textUnderlineOffset: '3px',
   },
   label: {
     fontSize: '0.75rem',
@@ -167,36 +183,51 @@ export function MetricStrip({ data }: { data: DashboardOverviewResponse }) {
   const t = useTranslations('admin.dashboard');
   const locale = useLocale();
   const count = useMemo(() => createNumberFormat(locale), [locale]);
+  const joined = new URLSearchParams({ joinedFrom: data.period.from, joinedTo: data.period.to });
   return (
     <div role="group" aria-label={t('metrics.aria')} {...stylex.props(styles.strip)}>
-      <div {...stylex.props(styles.cell)}>
-        <span {...stylex.props(styles.label)}>{t('kpi.newMembers')}</span>
+      <Link href={`/members?${joined.toString()}`} {...stylex.props(styles.cell, styles.cellLink)}>
+        <span {...stylex.props(styles.label, styles.labelLink)}>{t('kpi.newMembers')}</span>
         <span {...stylex.props(styles.value)}>{count.format(data.kpis.newMembers7d.value)}</span>
         <DeltaChip kpi={data.kpis.newMembers7d} />
-      </div>
+      </Link>
       {[
-        { key: 'activeMembers', value: data.secondaryKpis.activeMembers },
+        {
+          key: 'activeMembers',
+          value: data.secondaryKpis.activeMembers,
+          href: '/members?focus=active',
+        },
         {
           key: 'overduePayments',
           value: data.secondaryKpis.overduePayments,
           tone: 'valueAlert' as const,
+          href: '/members?focus=pastDue',
         },
-        { key: 'classes', value: data.secondaryKpis.classesToday, hint: true },
+        {
+          key: 'classes',
+          value: data.secondaryKpis.classesToday,
+          hint: true,
+          href: scheduleHref(data.period.period, data.period.from),
+        },
         {
           key: 'expiringSoon',
           value: data.secondaryKpis.expiringSoon,
           hint: true,
           tone: 'valueWarn' as const,
+          href: '/members?focus=expiring',
         },
         {
           key: 'renewalsDue',
           value: data.secondaryKpis.renewalsDue,
           hint: true,
           tone: 'valueWarn' as const,
+          href: '/members?focus=renewals',
         },
       ].map((tile) => (
-        <div key={tile.key} {...stylex.props(styles.cell)}>
-          <span {...stylex.props(styles.label)}>{t(`secondaryKpi.${tile.key}`)}</span>
+        <Link key={tile.key} href={tile.href} {...stylex.props(styles.cell, styles.cellLink)}>
+          <span {...stylex.props(styles.label, styles.labelLink)}>
+            {t(`secondaryKpi.${tile.key}`)}
+          </span>
           <span {...stylex.props(styles.value, tile.value > 0 && tile.tone && styles[tile.tone])}>
             {count.format(tile.value)}
           </span>
@@ -209,10 +240,24 @@ export function MetricStrip({ data }: { data: DashboardOverviewResponse }) {
               )}
             </span>
           )}
-        </div>
+        </Link>
       ))}
     </div>
   );
+}
+
+/** The schedule view that shows the same classes the figure counts. */
+function scheduleHref(period: DashboardPeriod, from: string): string {
+  switch (period) {
+    case 'today':
+      return '/classes/schedule?view=day';
+    case 'week':
+      return '/classes/schedule?view=week';
+    case 'month':
+      return '/classes/schedule?view=month';
+    case 'custom':
+      return `/classes/schedule?view=list&week=${from}`;
+  }
 }
 
 export function DeltaChip({ kpi, hero }: { kpi: DashboardKpi; hero?: boolean }) {

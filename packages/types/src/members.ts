@@ -85,6 +85,15 @@ export const memberTaskStatusSchema = z.enum(['PENDING', 'DONE']);
 /** A task's completion state — {@link memberTaskStatusSchema}. */
 export type MemberTaskStatus = z.infer<typeof memberTaskStatusSchema>;
 
+/** The dashboard figures the roster can open as a list — see `listMembersQuerySchema.focus`. */
+export const memberListFocusSchema = z.enum(['active', 'pastDue', 'expiring', 'renewals']);
+
+/** A dashboard figure opened as the roster — {@link memberListFocusSchema}. */
+export type MemberListFocus = z.infer<typeof memberListFocusSchema>;
+
+/** A calendar day, `YYYY-MM-DD`. */
+const isoDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
 /**
  * Query for `GET /members`. Pagination is **mandatory server-side** (the roster
  * must scale to 10k+ members, never loaded into memory): `page` is 1-based and
@@ -127,6 +136,17 @@ export const listMembersQuerySchema = z.object({
   // filter is ignored in the trash view. Kept separate from `status` so the
   // trash tab is orthogonal to the status segments.
   view: z.enum(['active', 'trash']).default('active'),
+  /**
+   * A dashboard figure opened as its list — the same people the figure counts:
+   * `active` (a membership in force), `pastDue` (a PAST_DUE subscription),
+   * `expiring` (a live one ending within 7 days) or `renewals` (a live one ending
+   * this calendar month, on the gym's clock).
+   */
+  focus: memberListFocusSchema.optional(),
+  /** Joined on or after this gym-local day (`YYYY-MM-DD`), e.g. the dashboard's period. */
+  joinedFrom: isoDaySchema.optional(),
+  /** Joined on or before this gym-local day (`YYYY-MM-DD`), inclusive. */
+  joinedTo: isoDaySchema.optional(),
 });
 
 /** Validated `GET /members` query — {@link listMembersQuerySchema}. */

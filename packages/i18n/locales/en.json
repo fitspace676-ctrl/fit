@@ -2162,6 +2162,15 @@
           "isPhone": "The personal ID field holds a phone number. Enter the correct personal ID.",
           "samePhoneAndId": "Another member already has the same phone and personal ID. Merge or remove the duplicate first."
         }
+      },
+      "focus": {
+        "active": "Members with a membership in force",
+        "pastDue": "Members with an overdue payment",
+        "expiring": "Members whose membership ends within 7 days",
+        "renewals": "Members whose membership ends this month",
+        "joined": "Joined from {from} to {to}",
+        "clear": "Show all members",
+        "count": "· {count, plural, one {# member} other {# members}}"
       }
     },
     "trainers": {

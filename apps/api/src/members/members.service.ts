@@ -37,6 +37,7 @@ import type {
   CreateMemberTaskInput,
   GetMemberResponse,
   ListMembersQuery,
+  MemberListFocus,
   ListMembersResponse,
   MemberAccessLogEntry,
   MemberActivity,
@@ -75,6 +76,8 @@ import { atLocation } from '../common/location-filter.util';
 import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import { TenantContext } from '../common/tenant/tenant.context';
 import { GymMemberIntakeService } from '../gyms/gym-member-intake.service';
+import { GymLocaleService } from '../gyms/gym-locale.service';
+import { addZonedDays, zonedDayStart, zonedParts } from '../reports/zoned-time.util';
 import { findDefaultLocationId } from '../locations/default-location';
 import { LoyaltyPointsService } from '../loyalty/loyalty-points.service';
 import { env } from '../config/env';
@@ -321,10 +324,60 @@ function memberKindWhere(kind: MemberStanding, now = new Date()): Prisma.GymMemb
   };
 }
 
+/** When the roster's dated filters are read, and on whose calendar. */
+interface RosterClock {
+  now: Date;
+  zone: string;
+}
+
+/**
+ * The roster rule behind each dashboard figure (`DashboardService.secondaryKpis`),
+ * so a figure and the list it opens name the same people.
+ */
+function focusWhere(
+  focus: MemberListFocus,
+  { now, zone }: RosterClock,
+): Prisma.GymMemberWhereInput {
+  const live = { in: [...LIVE_SUBSCRIPTION_STATUSES] };
+  switch (focus) {
+    case 'active':
+      return activeMemberWhere(now);
+    case 'pastDue':
+      return { subscriptions: { some: { status: SubscriptionStatus.PAST_DUE } } };
+    case 'expiring':
+      return {
+        subscriptions: {
+          some: {
+            status: live,
+            currentPeriodEnd: { gte: now, lte: new Date(now.getTime() + 7 * 86_400_000) },
+          },
+        },
+      };
+    case 'renewals': {
+      const { year, month } = zonedParts(now, zone);
+      const monthStart = `${year}-${String(month).padStart(2, '0')}-01`;
+      const next =
+        month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, '0')}-01`;
+      return {
+        subscriptions: {
+          some: {
+            status: live,
+            currentPeriodEnd: {
+              gte: zonedDayStart(monthStart, zone),
+              lt: zonedDayStart(next, zone),
+            },
+          },
+        },
+      };
+    }
+  }
+}
+
 @Injectable()
 export class MembersService {
   private readonly logger = new Logger(MembersService.name);
   @Inject(RedisService) private readonly redis!: RedisService;
+  @Inject(GymLocaleService) private readonly locales!: GymLocaleService;
 
   constructor(
     private readonly prisma: TenantPrismaService,
@@ -343,7 +396,7 @@ export class MembersService {
    * a normal result. All aggregations run concurrently.
    */
   async listMembers(query: ListMembersQuery): Promise<ListMembersResponse> {
-    const where = this.buildWhere(query);
+    const where = this.buildWhere(query, await this.listClock(query));
     const skip = (query.page - 1) * query.limit;
 
     const [rows, total, planMix, counts] = await Promise.all([
@@ -1305,7 +1358,7 @@ export class MembersService {
   async exportMembers(query: ExportMembersQuery, lang: MemberExportLang): Promise<Buffer> {
     const { ids, ...filters } = query;
     const listQuery = { ...filters, page: 1, limit: 1 };
-    const base = this.buildWhere(listQuery);
+    const base = this.buildWhere(listQuery, await this.listClock(listQuery));
     const where: Prisma.GymMemberWhereInput = ids ? { AND: [base, { id: { in: ids } }] } : base;
     const orderBy = this.buildOrderBy(listQuery);
 
@@ -1414,7 +1467,17 @@ export class MembersService {
    * case-insensitive `search` across the member's name + email, an optional
    * and live-subscription `planId`.
    */
-  private buildWhere(query: ListMembersQuery): Prisma.GymMemberWhereInput {
+  /**
+   * The instant and gym zone the roster's dated filters read. The zone costs a
+   * settings read, so it is fetched only when a filter is a calendar question
+   * (a joined-day range, or "this month").
+   */
+  private async listClock(query: ListMembersQuery): Promise<RosterClock> {
+    const needsZone = Boolean(query.joinedFrom || query.joinedTo || query.focus === 'renewals');
+    return { now: new Date(), zone: needsZone ? (await this.locales.get()).timezone : 'UTC' };
+  }
+
+  private buildWhere(query: ListMembersQuery, clock: RosterClock): Prisma.GymMemberWhereInput {
     const where: Prisma.GymMemberWhereInput = { role: Role.MEMBER };
 
     // The trash view lists only soft-deleted members; every other view lists live
@@ -1470,6 +1533,20 @@ export class MembersService {
       and.push({
         subscriptions: {
           some: { planId: query.planId, status: { in: [...LIVE_SUBSCRIPTION_STATUSES] } },
+        },
+      });
+    }
+    // A dashboard figure opened as its list: the same rule the figure counts with.
+    if (query.focus) {
+      and.push(focusWhere(query.focus, clock));
+    }
+    if (query.joinedFrom || query.joinedTo) {
+      and.push({
+        joinedAt: {
+          ...(query.joinedFrom ? { gte: zonedDayStart(query.joinedFrom, clock.zone) } : {}),
+          ...(query.joinedTo
+            ? { lt: zonedDayStart(addZonedDays(query.joinedTo, 1, clock.zone), clock.zone) }
+            : {}),
         },
       });
     }

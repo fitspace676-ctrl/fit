@@ -1,6 +1,13 @@
-import type { CSSProperties } from 'react';
+'use client';
 
-/** Decorative dark renders, named exactly as in the read-only design project. */
+import type { CSSProperties } from 'react';
+import { useThemeOrDefault } from '@/components/theme/theme-provider';
+
+/**
+ * Decorative dark renders, named exactly as in the read-only design project.
+ * Each has a light twin of the same name under `/dashboard-art/light/`: the
+ * same object with its lightness inverted (hue kept) on a transparent ground.
+ */
 export const ART_SRC = {
   'c-badge': '/dashboard-art/c-badge.png',
   'c-bag': '/dashboard-art/c-bag.png',
@@ -48,11 +55,16 @@ export interface DashboardArtProps {
 
 export function DashboardArt({ name, style, className, fade = false }: DashboardArtProps) {
   const basePath = process.env.NEXT_PUBLIC_ADMIN_BASE_PATH ?? '/admin';
+  const light = useThemeOrDefault() === 'light';
+  const src = light
+    ? ART_SRC[name].replace('/dashboard-art/', '/dashboard-art/light/')
+    : ART_SRC[name];
   const mask = fade ? 'linear-gradient(to left, black 45%, transparent 100%)' : undefined;
   return (
-    // These small palette PNGs are already optimised, and need their black background for screen blending.
+    // Small palette PNGs, already optimised. The dark ones need their black
+    // background for screen blending; the light ones are transparent already.
     <img
-      src={`${basePath}${ART_SRC[name]}`}
+      src={`${basePath}${src}`}
       alt=""
       aria-hidden="true"
       draggable={false}
@@ -64,7 +76,7 @@ export function DashboardArt({ name, style, className, fade = false }: Dashboard
         objectFit: 'contain',
         pointerEvents: 'none',
         userSelect: 'none',
-        mixBlendMode: 'screen',
+        mixBlendMode: light ? 'normal' : 'screen',
         maskImage: mask,
         WebkitMaskImage: mask,
         ...style,

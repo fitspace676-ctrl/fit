@@ -33,7 +33,7 @@ Chart მნიშვნელობები მოდის უცვლელ
 
 **Art name → file**
 
-ყველა მისამართს ემატება `process.env.NEXT_PUBLIC_ADMIN_BASE_PATH ?? '/admin'`, როგორც არსებულ app-settings ილუსტრაციებს. ყველა ფაილი არის `apps/admin/public/dashboard-art/`-ში. `alt=""`, `aria-hidden`, `screen` blending; light mode-ში CSS-ით დამალულია.
+ყველა მისამართს ემატება `process.env.NEXT_PUBLIC_ADMIN_BASE_PATH ?? '/admin'`, როგორც არსებულ app-settings ილუსტრაციებს. ყველა ფაილი არის `apps/admin/public/dashboard-art/`-ში. `alt=""`, `aria-hidden`. მუქ რეჟიმში `screen` blending. ღია რეჟიმში იგივე სახელის ფაილი `dashboard-art/light/`-დან: სიკაშკაშე შებრუნებულია (ტონი იგივეა, γ 2.6), ფონი გამჭვირვალეა, blending-ის გარეშე.
 
 | Name          | File              |
 | ------------- | ----------------- |

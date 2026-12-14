@@ -1,5 +1,5 @@
 import { activeMemberWhere } from '../common/live-membership.util';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { GymMemberStatus, Prisma, Role } from '@fit/db';
 import { gymMemberIntakeSettingsSchema, listMembersQuerySchema } from '@fit/types';
@@ -713,6 +713,100 @@ describe('MembersService', () => {
       expect(where.AND).toHaveLength(2);
       expect(where.AND?.[0]).toMatchObject({ subscriptions: { some: { status: 'FROZEN' } } });
       expect(where.AND?.[1]).toMatchObject({ subscriptions: { some: { planId: 'plan-1' } } });
+    });
+
+    describe('dashboard figures opened as the roster', () => {
+      // 14 Dec 2026, 10:00 in Tbilisi (UTC+4).
+      const now = new Date('2026-12-14T06:00:00.000Z');
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(now);
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      function withZone(service: MembersService) {
+        const get = vi.fn(() => Promise.resolve({ timezone: 'Asia/Tbilisi', currency: 'GEL' }));
+        Object.assign(service, { locales: { get } });
+        return get;
+      }
+      const whereOf = (findMany: ReturnType<typeof setup>['findMany']) =>
+        findMany.mock.calls[0]?.[0]?.where as { AND?: unknown[] };
+
+      it('pastDue lists members holding a PAST_DUE subscription', async () => {
+        const { service, findMany } = setup();
+        const get = withZone(service);
+
+        await service.listMembers(query({ focus: 'pastDue' }));
+
+        expect(whereOf(findMany).AND).toContainEqual({
+          subscriptions: { some: { status: 'PAST_DUE' } },
+        });
+        // No calendar question, so no settings read.
+        expect(get).not.toHaveBeenCalled();
+      });
+
+      it('expiring lists live subscriptions ending within 7 days of now', async () => {
+        const { service, findMany } = setup();
+        withZone(service);
+
+        await service.listMembers(query({ focus: 'expiring' }));
+
+        expect(whereOf(findMany).AND).toContainEqual({
+          subscriptions: {
+            some: {
+              status: { in: ['TRIAL', 'ACTIVE', 'PAST_DUE', 'FROZEN'] },
+              currentPeriodEnd: { gte: now, lte: new Date('2026-12-21T06:00:00.000Z') },
+            },
+          },
+        });
+      });
+
+      it('renewals lists live subscriptions ending this month on the gym clock', async () => {
+        const { service, findMany } = setup();
+        withZone(service);
+
+        await service.listMembers(query({ focus: 'renewals' }));
+
+        expect(whereOf(findMany).AND).toContainEqual({
+          subscriptions: {
+            some: {
+              status: { in: ['TRIAL', 'ACTIVE', 'PAST_DUE', 'FROZEN'] },
+              currentPeriodEnd: {
+                gte: new Date('2026-11-30T20:00:00.000Z'),
+                lt: new Date('2026-12-31T20:00:00.000Z'),
+              },
+            },
+          },
+        });
+      });
+
+      it('active lists members with a membership in force', async () => {
+        const { service, findMany } = setup();
+        withZone(service);
+
+        await service.listMembers(query({ focus: 'active' }));
+
+        expect(whereOf(findMany).AND?.[0]).toMatchObject({
+          status: 'ACTIVE',
+          subscriptions: { some: { currentPeriodEnd: { gte: now } } },
+        });
+      });
+
+      it('joinedFrom/joinedTo bound joinedAt by whole gym-local days', async () => {
+        const { service, findMany } = setup();
+        withZone(service);
+
+        await service.listMembers(query({ joinedFrom: '2026-12-08', joinedTo: '2026-12-14' }));
+
+        expect(whereOf(findMany).AND).toContainEqual({
+          joinedAt: {
+            gte: new Date('2026-12-07T20:00:00.000Z'),
+            lt: new Date('2026-12-14T20:00:00.000Z'),
+          },
+        });
+      });
     });
 
     it('builds a case-insensitive name/email search', async () => {

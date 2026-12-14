@@ -35,6 +35,7 @@ const messages = {
 function overview(overrides: Partial<DashboardOverviewResponse> = {}) {
   return {
     currency: 'GEL',
+    period: { period: 'week', from: '2026-12-08', to: '2026-12-14' },
     inGymNow: { current: 4, areas: [] },
     recentCheckIns: [],
     kpis: {
@@ -106,6 +107,19 @@ describe('MetricStrip', () => {
     const strip = renderStrip();
     expect(within(strip).getByText('Within 7 days')).toBeInTheDocument();
     expect(within(strip).getByText('This month')).toBeInTheDocument();
+  });
+
+  // A figure is a doorway: each opens the list of the people or classes it counts.
+  it('links every count to the list behind it', () => {
+    const strip = renderStrip();
+    const hrefOf = (label: string) =>
+      within(strip).getByText(label).closest('a')?.getAttribute('href');
+    expect(hrefOf('New members')).toBe('/members?joinedFrom=2026-12-08&joinedTo=2026-12-14');
+    expect(hrefOf('Active members')).toBe('/members?focus=active');
+    expect(hrefOf('Overdue payments')).toBe('/members?focus=pastDue');
+    expect(hrefOf('Classes')).toBe('/classes/schedule?view=week');
+    expect(hrefOf('Expiring soon')).toBe('/members?focus=expiring');
+    expect(hrefOf('Renewals due')).toBe('/members?focus=renewals');
   });
 
   // A real zero is a fact about the gym, not a missing value.

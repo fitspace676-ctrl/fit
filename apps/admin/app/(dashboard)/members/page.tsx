@@ -80,6 +80,27 @@ const styles = stylex.create({
     fontSize: '0.875rem',
     color: 'var(--color-text-secondary)',
   },
+  focusNotice: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: '0.5rem',
+    paddingInline: '0.875rem',
+    paddingBlock: '0.625rem',
+    borderRadius: 'var(--radius-inner)',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-muted)',
+    fontSize: '0.875rem',
+    color: 'var(--color-text-primary)',
+  },
+  focusClear: {
+    marginInlineStart: 'auto',
+    fontWeight: 600,
+    color: 'var(--brand-ink)',
+    textDecorationLine: { default: 'none', ':hover': 'underline' },
+  },
   errorCard: {
     display: 'flex',
     alignItems: 'flex-start',
@@ -172,9 +193,11 @@ export default async function MembersPage({
     : null;
 
   let subtitle = t('list.subtitle');
+  let filteredTotal: number | null = null;
   let content;
   try {
     const result = await fetchMembers({ ...query, locationId });
+    filteredTotal = result.total;
     const { all, active } = result.counts;
     subtitle = all === 0 ? t('list.subtitleEmpty') : t('list.subtitleCounts', { all, active });
     content = (
@@ -213,6 +236,16 @@ export default async function MembersPage({
 
   const intakeConfig = intakeConfigPromise ? await intakeConfigPromise : null;
 
+  // Opened from a dashboard figure: say which people this is, and how to see everyone.
+  const joinedRange =
+    query.joinedFrom || query.joinedTo
+      ? t('focus.joined', {
+          from: query.joinedFrom ?? '…',
+          to: query.joinedTo ?? '…',
+        })
+      : null;
+  const focusNotice = query.focus ? t(`focus.${query.focus}`) : joinedRange;
+
   return (
     <Stack gap={6}>
       <Breadcrumbs
@@ -235,6 +268,19 @@ export default async function MembersPage({
         </Stack>
         {canWrite && intakeConfig ? <AddMemberDrawer config={intakeConfig} /> : null}
       </HStack>
+
+      {focusNotice ? (
+        <div role="status" {...stylex.props(styles.focusNotice)}>
+          <Icon name="info" {...stylex.props(styles.crumbIcon)} />
+          <span>{focusNotice}</span>
+          {filteredTotal !== null ? (
+            <strong>{t('focus.count', { count: filteredTotal })}</strong>
+          ) : null}
+          <Link href="/members" {...stylex.props(styles.focusClear)}>
+            {t('focus.clear')}
+          </Link>
+        </div>
+      ) : null}
 
       {content}
     </Stack>

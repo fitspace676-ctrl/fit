@@ -131,6 +131,8 @@ export function RevenueCard({
           ariaLabel={t('revenueCard.chartAria')}
           valueName={t('revenueCard.title')}
           height={160}
+          labelAll
+          formatShort={(value) => String(Math.round(value))}
         />
       ) : (
         <EmptyState>{t('revenueCard.empty')}</EmptyState>
