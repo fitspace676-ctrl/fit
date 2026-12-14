@@ -8,6 +8,7 @@
 // captions instead of a rolling "Last 30 days".
 
 import { useLocale, useTranslations } from 'next-intl';
+import { createDateTimeFormat } from '@fit/i18n';
 import type { DashboardPeriod, DashboardResolvedPeriod } from '@fit/types';
 
 /** The query fields a segment action takes for the header period. */
@@ -41,7 +42,9 @@ export function usePeriodWindowLabel(
   // Calendar days, not instants: format them as the dates they are, in UTC, so a
   // browser in another zone cannot shift a day across midnight.
   const sameYear = period.from.slice(0, 4) === period.to.slice(0, 4);
-  const format = new Intl.DateTimeFormat(locale, {
+  // The shared formatter, not `Intl` directly: it knows Georgian month names where
+  // the runtime's ICU data does not, so server and browser render the same text.
+  const format = createDateTimeFormat(locale, {
     day: 'numeric',
     month: 'short',
     ...(period.period === 'custom' && !sameYear ? { year: 'numeric' as const } : {}),

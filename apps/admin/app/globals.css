@@ -509,6 +509,16 @@ input[type='number'] {
   --color-border-emphasized: var(--dashboard-ink-700);
   --chart-guide: var(--dashboard-ink-800);
 }
+/* The dashboard's canvas is one step lighter than the console's; while it is on
+   screen the whole page takes it, so no edge shows around the dashboard block. */
+.dark body:has([data-dashboard]) {
+  --color-background-body: var(--dashboard-ink-950);
+}
+/* The console shell paints its own wash over the body; it takes the same canvas. */
+.dark body:has([data-dashboard]) .astryx-app-shell,
+.dark body:has([data-dashboard]) .astryx-layout-content {
+  background-color: var(--dashboard-ink-950);
+}
 [data-dashboard-art] {
   display: none;
 }

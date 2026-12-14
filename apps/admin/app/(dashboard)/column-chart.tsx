@@ -235,6 +235,7 @@ export function ColumnChart({
   currentLabel,
   noDataLabel = '—',
   height = 168,
+  labelEvery: labelEveryProp,
 }: {
   data: ColumnDatum[];
   /** Renders a figure for the axis, the labels and the tooltip. */
@@ -259,6 +260,8 @@ export function ColumnChart({
   height?: number;
   /** Optional API bucket key for the current period; defaults to the last measured bucket. */
   currentLabel?: string;
+  /** Show every n-th x label; for a narrow plot whose labels would collide. */
+  labelEvery?: number;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const n = data.length;
@@ -322,7 +325,7 @@ export function ColumnChart({
 
   const peakIndex = values.reduce((best, v, i) => (v > (values[best] ?? -Infinity) ? i : best), 0);
   // Keep dense date labels readable without changing the underlying buckets.
-  const labelEvery = n > 16 ? 4 : n > 10 ? 2 : 1;
+  const labelEvery = labelEveryProp ?? (n > 16 ? 4 : n > 10 ? 2 : 1);
   const currentIndex = currentLabel
     ? data.findIndex((d) => d.label === currentLabel)
     : data.reduce((last, d, i) => (d.value === null ? last : i), -1);

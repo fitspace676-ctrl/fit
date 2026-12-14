@@ -52,6 +52,8 @@ export function PtSessionsCard({ points }: { points: ReportSeriesPoint[] }) {
           <ColumnChart
             height={110}
             data={data}
+            // A rail-width plot: about four dates fit along it.
+            labelEvery={Math.max(1, Math.ceil(data.length / 4))}
             integer
             ariaLabel={t('pt.chartAria')}
             formatValue={(value) => count.format(value)}
