@@ -120,7 +120,7 @@ export function AlertsCard({ data }: { data: DashboardOverviewResponse }) {
       </div>
       <DashboardArt
         name="c-bell"
-        style={{ position: 'absolute', right: 48, bottom: 4, width: 84, height: 84 }}
+        style={{ position: 'absolute', right: 20, bottom: 4, width: 84, height: 84 }}
       />
       {alerts.length === 0 ? (
         <EmptyState>{t('alerts.empty')}</EmptyState>

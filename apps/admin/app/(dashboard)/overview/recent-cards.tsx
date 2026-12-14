@@ -204,12 +204,16 @@ export function RecentMembersBody({ data }: { data: DashboardOverviewResponse })
               <span {...stylex.props(styles.alertMain)}>
                 <span {...stylex.props(styles.alertTitle)}>{row.name}</span>
                 <span {...stylex.props(styles.alertDetail)}>{detail}</span>
-                <span {...stylex.props(styles.status)}>
-                  <Badge
-                    variant={memberStatusVariant(row.status)}
-                    label={t(`recentMembers.status.${row.status.toLowerCase()}`)}
-                  />
-                </span>
+                {/* A new member is active unless something is wrong; only the
+                    exception is worth a badge. */}
+                {row.status !== 'ACTIVE' && (
+                  <span {...stylex.props(styles.status)}>
+                    <Badge
+                      variant={memberStatusVariant(row.status)}
+                      label={t(`recentMembers.status.${row.status.toLowerCase()}`)}
+                    />
+                  </span>
+                )}
               </span>
             </Link>
           </li>
