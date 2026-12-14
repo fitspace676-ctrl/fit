@@ -12,47 +12,33 @@
 // a satisfied line is not one.
 
 import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
 import { useTranslations } from 'next-intl';
 import type { StaffGaps } from '@fit/types';
 import { EmptyState } from '../overview/format';
-import { CardTitle } from '../card-title';
+import { CardHead } from '../card-title';
 
 const styles = stylex.create({
-  card: { display: 'flex', flexDirection: 'column', padding: '1.25rem' },
-  head: { marginBottom: '1rem' },
-  caption: {
-    margin: 0,
-    marginTop: '0.125rem',
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.75rem',
-    color: 'var(--color-text-secondary)',
-  },
-  // Each gap is its own item with a warning mark, so a list of them scans as
-  // separate things to fix rather than one paragraph.
   rows: {
     listStyle: 'none',
     margin: 0,
+    marginTop: '1.25rem',
     padding: 0,
     display: 'flex',
     flexDirection: 'column',
-    gap: '0.5rem',
+    gap: '0.75rem',
   },
   row: {
     display: 'flex',
     alignItems: 'flex-start',
     gap: '0.625rem',
-    paddingBlock: '0.625rem',
-    paddingInline: '0.75rem',
-    borderRadius: 'var(--radius-inner)',
-    backgroundColor: 'var(--color-background-muted)',
-    fontSize: '0.8125rem',
-    lineHeight: 1.4,
+    fontSize: '0.875rem',
+    lineHeight: 1.375,
   },
   mark: {
     flexShrink: 0,
-    width: '0.5rem',
-    height: '0.5rem',
+    width: '0.375rem',
+    height: '0.375rem',
     marginTop: '0.375rem',
     borderRadius: 'var(--radius-full)',
     backgroundColor: 'var(--alert-ink)',
@@ -76,11 +62,8 @@ export function StaffGapsCard({ gaps }: { gaps: StaffGaps }) {
   );
 
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <div {...stylex.props(styles.head)}>
-        <CardTitle icon="alert">{t('gaps.title')}</CardTitle>
-        <p {...stylex.props(styles.caption)}>{t('gaps.caption')}</p>
-      </div>
+    <DashboardCard>
+      <CardHead icon="alert" art="c-cone" title={t('gaps.title')} caption={t('gaps.caption')} />
 
       {rows.length === 0 ? (
         <EmptyState>{t('gaps.none')}</EmptyState>
@@ -96,6 +79,6 @@ export function StaffGapsCard({ gaps }: { gaps: StaffGaps }) {
           ))}
         </ul>
       )}
-    </Card>
+    </DashboardCard>
   );
 }

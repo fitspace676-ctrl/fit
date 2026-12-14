@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NextIntlClientProvider } from 'next-intl';
 import type { DashboardStaffResponse } from '@fit/types';
@@ -40,6 +40,7 @@ const messages = {
           chartAria: 'Sessions delivered per period',
           classes: 'Classes',
           pt: 'PT',
+          total: 'Total',
           empty: 'No sessions delivered in this window.',
         },
         utilization: {
@@ -140,6 +141,20 @@ describe('StaffView', () => {
     ]) {
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
     }
+    const sessionCard = screen
+      .getByRole('heading', { name: 'Sessions delivered' })
+      .closest('section');
+    expect(sessionCard).not.toBeNull();
+    expect(
+      within(sessionCard!).getByRole('radiogroup', { name: 'Granularity' }),
+    ).toBeInTheDocument();
+    const deliveryCard = screen
+      .getByRole('heading', { name: 'Delivery per trainer' })
+      .closest('section');
+    expect(within(deliveryCard!).getByRole('listitem')).toHaveTextContent('Ana8');
+    expect(within(deliveryCard!).getByText('6 classes · 2 PT · 9.5h')).toBeInTheDocument();
+    const coverageCard = screen.getByRole('heading', { name: 'Shift coverage' }).closest('section');
+    expect(within(coverageCard!).getAllByRole('listitem')).toHaveLength(7);
     expect(loadStaffAction).toHaveBeenCalledWith({ granularity: 'daily' });
   });
 

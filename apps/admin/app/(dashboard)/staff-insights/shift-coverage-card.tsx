@@ -13,56 +13,50 @@
 // the gaps card reports it beside this instead.
 
 import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
 import { useTranslations } from 'next-intl';
 import type { ShiftCoverageDay } from '@fit/types';
 import { EmptyState } from '../overview/format';
-import { CardTitle } from '../card-title';
+import { CardHead } from '../card-title';
 
 const styles = stylex.create({
-  card: { display: 'flex', flexDirection: 'column', padding: '1.25rem' },
-  head: { marginBottom: '1rem' },
-  caption: {
-    margin: 0,
-    marginTop: '0.125rem',
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.75rem',
-    color: 'var(--color-text-secondary)',
-  },
   rows: {
     listStyle: 'none',
     margin: 0,
+    marginTop: '1.25rem',
     padding: 0,
     display: 'flex',
     flexDirection: 'column',
-    gap: '0.875rem',
+    gap: '0.75rem',
   },
   row: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) auto',
-    columnGap: '0.75rem',
-    rowGap: '0.3125rem',
-    alignItems: 'baseline',
+    display: 'flex',
+    gap: '0.75rem',
+    alignItems: 'center',
   },
   rowName: {
+    width: '2.25rem',
+    flexShrink: 0,
     overflow: 'hidden',
-    fontSize: '0.8125rem',
+    fontSize: '0.875rem',
     color: 'var(--color-text-primary)',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
   rowValue: {
+    width: '2.25rem',
+    flexShrink: 0,
+    textAlign: 'right',
     fontFamily: 'var(--font-family-code)',
-    fontSize: '0.8125rem',
-    fontWeight: 600,
+    fontSize: '0.75rem',
     fontVariantNumeric: 'tabular-nums',
     color: 'var(--color-text-primary)',
   },
   track: {
+    flex: 1,
     display: 'flex',
     gap: '2px',
-    gridColumn: '1 / -1',
-    height: '0.4375rem',
+    height: '0.5rem',
     borderRadius: 'var(--radius-full)',
     backgroundColor: 'var(--color-background-muted)',
     overflow: 'hidden',
@@ -72,9 +66,10 @@ const styles = stylex.create({
     height: '100%',
   },
   rowMeta: {
-    gridColumn: '1 / -1',
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.6875rem',
+    display: { default: 'none', '@media (min-width: 640px)': 'block' },
+    width: '8rem',
+    flexShrink: 0,
+    fontSize: '0.75rem',
     color: 'var(--color-text-secondary)',
   },
   hours: {
@@ -94,11 +89,13 @@ export function ShiftCoverageCard({ days }: { days: ShiftCoverageDay[] }) {
   const covered = days.some((day) => day.hours > 0);
 
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <div {...stylex.props(styles.head)}>
-        <CardTitle icon="clock">{t('coverage.title')}</CardTitle>
-        <p {...stylex.props(styles.caption)}>{t('coverage.caption')}</p>
-      </div>
+    <DashboardCard>
+      <CardHead
+        icon="clock"
+        art="c-wallclock"
+        title={t('coverage.title')}
+        caption={t('coverage.caption')}
+      />
 
       {!covered ? (
         <EmptyState>{t('coverage.empty')}</EmptyState>
@@ -107,16 +104,15 @@ export function ShiftCoverageCard({ days }: { days: ShiftCoverageDay[] }) {
           {days.map((day) => (
             <li key={day.dayOfWeek} {...stylex.props(styles.row)}>
               <span {...stylex.props(styles.rowName)}>{label(day.dayOfWeek)}</span>
-              <span {...stylex.props(styles.rowValue)}>{day.hours}h</span>
               <span aria-hidden {...stylex.props(styles.track)}>
                 {day.hours > 0 ? (
                   <span
                     {...stylex.props(styles.fill, styles.hours)}
-                    data-grow="x"
                     style={{ width: `${(day.hours / most) * 100}%` }}
                   />
                 ) : null}
               </span>
+              <span {...stylex.props(styles.rowValue)}>{day.hours}h</span>
               {day.staffCount > 0 ? (
                 <span {...stylex.props(styles.rowMeta)}>
                   {t('coverage.row', { staff: day.staffCount })}
@@ -126,6 +122,6 @@ export function ShiftCoverageCard({ days }: { days: ShiftCoverageDay[] }) {
           ))}
         </ul>
       )}
-    </Card>
+    </DashboardCard>
   );
 }
