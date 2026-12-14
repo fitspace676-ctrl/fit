@@ -13,7 +13,7 @@
 // scale, so money going out reads as the opposite of money coming in rather than
 // as a second line tangled with the first.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { SingleBucket, type SingleBucketPart } from './single-bucket';
 
@@ -126,6 +126,21 @@ const styles = stylex.create({
   dimmed: {
     opacity: 0.35,
   },
+  // A dense chart's every-column figure: the bare number, a size smaller.
+  shortLabel: {
+    fontSize: '0.625rem',
+  },
+  // Columns too narrow even for the short figure set it on its side, reading
+  // upward, so a 30-day chart still names every day.
+  verticalLabel: {
+    fontSize: '0.625rem',
+    writingMode: 'vertical-rl',
+    transform: 'translate(-50%, calc(-100% - 4px)) rotate(180deg)',
+  },
+  // The extra headroom a standing label needs above the tallest column.
+  wrapTall: {
+    paddingTop: '2.25rem',
+  },
   peakLabel: {
     position: 'absolute',
     left: '50%',
@@ -236,6 +251,8 @@ export function ColumnChart({
   noDataLabel = '—',
   height = 168,
   labelEvery: labelEveryProp,
+  labelAll = false,
+  formatShort,
 }: {
   data: ColumnDatum[];
   /** Renders a figure for the axis, the labels and the tooltip. */
@@ -262,8 +279,25 @@ export function ColumnChart({
   currentLabel?: string;
   /** Show every n-th x label; for a narrow plot whose labels would collide. */
   labelEvery?: number;
+  /** Write every column's figure above it, not only the best and the latest. */
+  labelAll?: boolean;
+  /** A narrower figure (no unit) for `labelAll` when the full one would collide. */
+  formatShort?: (value: number) => string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
+  // The plot's width, so `labelAll` can shorten its figures, or step back to
+  // the best and latest, when the columns are too narrow for every label.
+  const plotRef = useRef<HTMLDivElement>(null);
+  const [plotWidth, setPlotWidth] = useState<number | null>(null);
+  useEffect(() => {
+    const el = plotRef.current;
+    if (!labelAll || !el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setPlotWidth(entry.contentRect.width);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [labelAll]);
   const n = data.length;
 
   // One bucket compares nothing: say the figure instead of drawing it.
@@ -330,11 +364,45 @@ export function ColumnChart({
     ? data.findIndex((d) => d.label === currentLabel)
     : data.reduce((last, d, i) => (d.value === null ? last : i), -1);
   const hovered = hover === null ? null : data[hover];
+  // Labels are set in a monospace face: about 7px a character at 11px and 6px
+  // at 10px, plus a gap. Every column gets its figure when it fits — the full
+  // one, else the short one — and otherwise only the best and the latest do.
+  const perColumn = plotWidth === null ? Infinity : plotWidth / n;
+  const widest = (format: (v: number) => string) =>
+    Math.max(0, ...values.filter((v) => v > 0).map((v) => format(v).length));
+  const labelMode: 'full' | 'short' | 'vertical' | 'peak' = !labelAll
+    ? 'peak'
+    : perColumn >= widest(formatValue) * 7 + 8
+      ? 'full'
+      : !formatShort
+        ? 'peak'
+        : perColumn >= widest(formatShort) * 6 + 4
+          ? 'short'
+          : perColumn >= 14
+            ? 'vertical'
+            : 'peak';
+  const columnLabel = (value: number, i: number) => {
+    if (hover !== null || n <= 1) return null;
+    if (labelMode === 'peak' && i !== peakIndex && i !== currentIndex) return null;
+    if (formatShort && (labelMode === 'short' || labelMode === 'vertical'))
+      return (
+        <span
+          {...stylex.props(
+            styles.peakLabel,
+            labelMode === 'short' ? styles.shortLabel : styles.verticalLabel,
+          )}
+        >
+          {formatShort(value)}
+        </span>
+      );
+    return <span {...stylex.props(styles.peakLabel)}>{formatValue(value)}</span>;
+  };
 
   return (
-    <div {...stylex.props(styles.wrap)}>
+    <div {...stylex.props(styles.wrap, labelMode === 'vertical' && styles.wrapTall)}>
       <div {...stylex.props(styles.frame)}>
         <div
+          ref={plotRef}
           role="group"
           aria-label={ariaLabel}
           {...stylex.props(styles.plot)}
@@ -387,12 +455,7 @@ export function ColumnChart({
                         bottom: `${100 - baseFromTop}%`,
                       }}
                     >
-                      {(i === peakIndex || i === currentIndex) &&
-                      hover === null &&
-                      n > 1 &&
-                      !d.stack ? (
-                        <span {...stylex.props(styles.peakLabel)}>{formatValue(d.value)}</span>
-                      ) : null}
+                      {d.stack ? null : columnLabel(d.value, i)}
                     </span>
                   ) : null}
                   {d.value !== null && d.stack && d.stack > 0 ? (
@@ -404,11 +467,7 @@ export function ColumnChart({
                         bottom: `calc(${100 - y(d.value ?? 0)}% + ${d.value ? 2 : 0}px)`,
                       }}
                     >
-                      {(i === peakIndex || i === currentIndex) && hover === null && n > 1 ? (
-                        <span {...stylex.props(styles.peakLabel)}>
-                          {formatValue((d.value ?? 0) + d.stack)}
-                        </span>
-                      ) : null}
+                      {columnLabel((d.value ?? 0) + d.stack, i)}
                     </span>
                   ) : null}
                   {d.value !== null && d.negative && d.negative > 0 ? (

@@ -9,7 +9,7 @@
 // via context, and on every change flips the `dark` class on `<html>` and
 // persists the choice to the cookie so the next server render matches.
 
-import { THEME_COOKIE, THEME_COOKIE_MAX_AGE, type Theme } from '@/lib/theme';
+import { DEFAULT_THEME, THEME_COOKIE, THEME_COOKIE_MAX_AGE, type Theme } from '@/lib/theme';
 import {
   createContext,
   useCallback,
@@ -81,4 +81,12 @@ export function useTheme(): ThemeContextValue {
     throw new Error('useTheme must be used within a ThemeProvider');
   }
   return ctx;
+}
+
+/**
+ * The current theme, or {@link DEFAULT_THEME} outside a {@link ThemeProvider} —
+ * for decoration that must still render in isolation (tests, previews).
+ */
+export function useThemeOrDefault(): Theme {
+  return useContext(ThemeContext)?.theme ?? DEFAULT_THEME;
 }

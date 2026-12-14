@@ -519,10 +519,8 @@ input[type='number'] {
 .dark body:has([data-dashboard]) .astryx-layout-content {
   background-color: var(--dashboard-ink-950);
 }
-[data-dashboard-art] {
-  display: none;
-}
-.dark [data-dashboard-art] {
+/* Same weight the dark-only rule had, so both themes lay the art out alike. */
+:root [data-dashboard-art] {
   display: block;
 }
 /* Only the tab underline and segment thumb move. */
