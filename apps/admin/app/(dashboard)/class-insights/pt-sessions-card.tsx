@@ -8,28 +8,15 @@
 //
 // Cancelled sessions are excluded at the database, not here.
 
-import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
 import { useLocale, useTranslations } from 'next-intl';
 import type { ReportSeriesPoint } from '@fit/types';
 import { ColumnChart, type ColumnDatum } from '../column-chart';
 import { StatRow } from '../stat-row';
 import { EmptyState } from '../overview/format';
 import { formatBucket } from '../format';
-import { CardTitle } from '../card-title';
+import { CardHead } from '../card-title';
 import { createNumberFormat } from '@fit/i18n';
-
-const styles = stylex.create({
-  card: { display: 'flex', flexDirection: 'column', padding: '1.25rem' },
-  head: { marginBottom: '1rem' },
-  caption: {
-    margin: 0,
-    marginTop: '0.125rem',
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.75rem',
-    color: 'var(--color-text-secondary)',
-  },
-});
 
 export function PtSessionsCard({ points }: { points: ReportSeriesPoint[] }) {
   const t = useTranslations('admin.dashboard.classes');
@@ -46,11 +33,8 @@ export function PtSessionsCard({ points }: { points: ReportSeriesPoint[] }) {
   });
 
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <div {...stylex.props(styles.head)}>
-        <CardTitle icon="dumbbell">{t('pt.title')}</CardTitle>
-        <p {...stylex.props(styles.caption)}>{t('pt.caption')}</p>
-      </div>
+    <DashboardCard>
+      <CardHead icon="dumbbell" art="c-dumbbells" title={t('pt.title')} caption={t('pt.caption')} />
 
       {hasData ? (
         <>
@@ -66,6 +50,7 @@ export function PtSessionsCard({ points }: { points: ReportSeriesPoint[] }) {
             ]}
           />
           <ColumnChart
+            height={110}
             data={data}
             integer
             ariaLabel={t('pt.chartAria')}
@@ -78,6 +63,6 @@ export function PtSessionsCard({ points }: { points: ReportSeriesPoint[] }) {
       ) : (
         <EmptyState>{t('pt.empty')}</EmptyState>
       )}
-    </Card>
+    </DashboardCard>
   );
 }

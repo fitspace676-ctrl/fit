@@ -12,22 +12,26 @@
 // different fact from nothing filled.
 
 import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
 import { useLocale, useTranslations } from 'next-intl';
 import type { ClassesRatePoint } from '@fit/types';
 import { ColumnChart, type ColumnDatum } from '../column-chart';
 import { StatRow } from '../stat-row';
 import { EmptyState } from '../overview/format';
 import { formatBucket } from '../format';
-import { CardTitle } from '../card-title';
+import { CardHead } from '../card-title';
 
 const styles = stylex.create({
-  card: { display: 'flex', flexDirection: 'column', padding: '1.25rem' },
-  head: { marginBottom: '1rem' },
-  caption: {
+  note: {
     margin: 0,
-    marginTop: '0.125rem',
-    fontFamily: 'var(--font-family-code)',
+    marginTop: '1rem',
+    fontSize: '0.75rem',
+    lineHeight: 1.625,
+    color: 'var(--color-text-secondary)',
+  },
+  coverage: {
+    margin: 0,
+    marginTop: '0.375rem',
     fontSize: '0.75rem',
     color: 'var(--color-text-secondary)',
   },
@@ -47,11 +51,13 @@ export function UtilizationCard({ points }: { points: ClassesRatePoint[] }) {
   const pct = (value: number) => `${value.toFixed(1)}%`;
 
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <div {...stylex.props(styles.head)}>
-        <CardTitle icon="target">{t('utilization.title')}</CardTitle>
-        <p {...stylex.props(styles.caption)}>{t('utilization.caption')}</p>
-      </div>
+    <DashboardCard>
+      <CardHead
+        icon="target"
+        art="c-gauge"
+        title={t('utilization.title')}
+        caption={t('utilization.caption')}
+      />
 
       {hasData ? (
         <>
@@ -64,6 +70,7 @@ export function UtilizationCard({ points }: { points: ClassesRatePoint[] }) {
             ]}
           />
           <ColumnChart
+            height={140}
             data={data}
             maxValue={100}
             ariaLabel={t('utilization.chartAria')}
@@ -73,12 +80,12 @@ export function UtilizationCard({ points }: { points: ClassesRatePoint[] }) {
             noDataLabel={t('noValue')}
           />
           {data.length > 1 ? (
-            <p {...stylex.props(styles.caption)}>{t('utilization.gapNote')}</p>
+            <p {...stylex.props(styles.note)}>{t('utilization.gapNote')}</p>
           ) : null}
         </>
       ) : (
         <EmptyState>{t('utilization.empty')}</EmptyState>
       )}
-    </Card>
+    </DashboardCard>
   );
 }
