@@ -66,8 +66,6 @@ const styles = stylex.create({
     flexDirection: 'column',
     gap: '1.5rem',
     width: '100%',
-    maxWidth: '71rem',
-    marginInline: 'auto',
     backgroundColor: 'var(--color-background-body)',
   },
   panel: { display: 'flex', flexDirection: 'column', gap: '1rem' },
