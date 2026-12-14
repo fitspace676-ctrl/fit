@@ -2,50 +2,38 @@
 
 import { useGymTimeZone } from '@/components/gym-timezone';
 import { useLocale, useTranslations } from 'next-intl';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
 import * as stylex from '@stylexjs/stylex';
 import type { DashboardOverviewResponse } from '@fit/types';
 import { EmptyState, formatTime } from './format';
 import { CardTitle } from '../card-title';
+import { DashboardArt } from '../dashboard-art';
 
 const styles = stylex.create({
-  cardWide: {
-    display: 'flex',
-    flexDirection: 'column',
-    padding: '1.25rem',
-  },
   list: {
     listStyle: 'none',
     margin: 0,
+    marginTop: '1rem',
     padding: 0,
     display: 'flex',
     flexDirection: 'column',
-    gap: '0.5rem',
+    gap: 0,
   },
   fillOk: { color: 'var(--color-text-accent)' },
   // Nobody booked yet is not news; it should not wear the accent.
   fillNone: { color: 'var(--color-text-secondary)' },
-  fillWarn: { color: 'var(--color-warning)' },
-  fillFull: { color: 'var(--color-error)' },
   scheduleRow: {
     display: 'flex',
     alignItems: 'center',
     gap: '0.75rem',
-    borderRadius: 'var(--radius-inner)',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'var(--color-border)',
-    paddingInline: '0.75rem',
-    paddingBlock: '0.625rem',
-  },
-  scheduleAccent: {
-    height: '2rem',
-    width: '0.25rem',
-    flexShrink: 0,
-    borderRadius: 'var(--radius-full)',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+    ':last-child': { borderBottomWidth: 0 },
+    paddingBlock: '0.875rem',
   },
   scheduleTime: {
-    width: '3.5rem',
+    width: '3rem',
     flexShrink: 0,
     fontFamily: 'var(--font-family-code)',
     fontSize: '0.75rem',
@@ -75,9 +63,15 @@ const styles = stylex.create({
   },
   scheduleRight: {
     flexShrink: 0,
-    textAlign: 'right',
+    width: { default: '7rem', '@media (min-width: 640px)': '11rem' },
+    display: 'grid',
+    gridTemplateColumns: '1fr auto',
+    alignItems: 'baseline',
+    gap: '0.375rem',
   },
   scheduleCount: {
+    gridColumn: 2,
+    gridRow: 1,
     display: 'block',
     fontFamily: 'var(--font-family-code)',
     fontSize: '0.875rem',
@@ -86,9 +80,11 @@ const styles = stylex.create({
   },
   // How full the class is, as a bar the eye can compare down the list.
   fillTrack: {
+    gridColumn: '1 / -1',
+    gridRow: 2,
     display: 'block',
-    width: '4.5rem',
-    height: '0.25rem',
+    width: '100%',
+    height: '0.375rem',
     marginTop: '0.375rem',
     marginInlineStart: 'auto',
     overflow: 'hidden',
@@ -99,9 +95,11 @@ const styles = stylex.create({
     display: 'block',
     height: '100%',
     borderRadius: 'var(--radius-full)',
-    backgroundColor: 'currentColor',
+    backgroundColor: 'var(--chart-series-1)',
   },
   scheduleFill: {
+    gridColumn: 1,
+    gridRow: 1,
     display: 'block',
     fontFamily: 'var(--font-family-code)',
     fontSize: '0.625rem',
@@ -120,30 +118,21 @@ export function ScheduleCard({ data }: { data: DashboardOverviewResponse }) {
   const rows = data.todaysSchedule;
 
   return (
-    <Card padding="none" xstyle={styles.cardWide}>
-      <CardTitle icon="calendar" spaced>
-        {t('schedule.title')}
-      </CardTitle>
+    <DashboardCard>
+      <CardTitle icon="calendar">{t('schedule.title')}</CardTitle>
+      <DashboardArt
+        name="c-calendar"
+        style={{ position: 'absolute', right: 20, top: 12, width: 68, height: 68 }}
+      />
       {rows.length === 0 ? (
         <EmptyState>{t('schedule.empty')}</EmptyState>
       ) : (
         <ul {...stylex.props(styles.list)}>
           {rows.map((row, i) => {
             const fill = row.capacity > 0 ? Math.round((row.booked / row.capacity) * 100) : 0;
-            const fillTone =
-              fill > 85
-                ? styles.fillFull
-                : fill > 60
-                  ? styles.fillWarn
-                  : fill === 0
-                    ? styles.fillNone
-                    : styles.fillOk;
+            const fillTone = fill === 0 ? styles.fillNone : styles.fillOk;
             return (
               <li key={`${row.startsAt}-${i}`} {...stylex.props(styles.scheduleRow)}>
-                <span
-                  {...stylex.props(styles.scheduleAccent)}
-                  style={{ backgroundColor: row.color ?? 'var(--color-accent)' }}
-                />
                 <span {...stylex.props(styles.scheduleTime)}>
                   {formatTime(locale, row.startsAt, timeZone)}
                 </span>
@@ -160,8 +149,7 @@ export function ScheduleCard({ data }: { data: DashboardOverviewResponse }) {
                   <span {...stylex.props(styles.fillTrack, fillTone)} aria-hidden>
                     <span
                       {...stylex.props(styles.fillBar)}
-                      data-grow="x"
-                      style={{ width: `${fill}%` }}
+                      style={{ width: `${Math.min(100, Math.max(0, fill))}%` }}
                     />
                   </span>
                   <span {...stylex.props(styles.scheduleFill, fillTone)}>
@@ -173,6 +161,6 @@ export function ScheduleCard({ data }: { data: DashboardOverviewResponse }) {
           })}
         </ul>
       )}
-    </Card>
+    </DashboardCard>
   );
 }

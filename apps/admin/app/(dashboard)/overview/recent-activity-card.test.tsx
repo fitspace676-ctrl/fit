@@ -1,85 +1,62 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { NextIntlClientProvider } from 'next-intl';
 import type { DashboardOverviewResponse } from '@fit/types';
-import { ThemeProvider } from '@/components/theme/theme-provider';
+import { InGymNow } from './in-gym-now';
+import { RecentActivityCard } from './recent-activity-card';
 
-// The two feeds are already covered by their own rendering; this test is about
-// the switch between them, so stand them in with markers.
 vi.mock('./recent-cards', () => ({
-  RecentCheckInsBody: () => <div>check-ins feed</div>,
-  RecentMembersBody: () => <div>members feed</div>,
+  RecentCheckInsBody: () => <a href="/members/check-in">check-ins feed</a>,
+  RecentMembersBody: () => <a href="/members/new">members feed</a>,
   LiveNowPill: () => <span>live</span>,
 }));
-
-const { RecentActivityCard } = await import('./recent-activity-card');
 
 const messages = {
   admin: {
     dashboard: {
-      recentActivity: { aria: 'Recent activity' },
       recentCheckIns: { title: 'Recent check-ins' },
       recentMembers: { title: 'Recent members' },
+      inGymNow: { title: 'In gym now', quiet: 'Quiet' },
+      kpi: { checkIns: 'Today check-ins', noPriorData: 'No prior data' },
     },
   },
 };
-
-function renderCard() {
+function renderCards() {
+  const data = {
+    inGymNow: { current: 0, areas: [] },
+    kpis: { checkInsToday: { value: 0, deltaPct: null } },
+  } as unknown as DashboardOverviewResponse;
   render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <ThemeProvider initial="dark">
-        <RecentActivityCard data={{} as DashboardOverviewResponse} />
-      </ThemeProvider>
+      <InGymNow data={data} />
+      <RecentActivityCard data={data} />
     </NextIntlClientProvider>,
   );
 }
 
-describe('RecentActivityCard', () => {
-  it('opens on the check-ins feed', () => {
-    renderCard();
+describe('separate recent feeds', () => {
+  it('opens with the check-ins feed and live indicator visible', () => {
+    renderCards();
     expect(screen.getByText('check-ins feed')).toBeInTheDocument();
-    expect(screen.queryByText('members feed')).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Recent check-ins' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    expect(screen.getByText('live')).toBeInTheDocument();
   });
-
-  it('switches to the members feed and back', async () => {
-    renderCard();
-    await userEvent.click(screen.getByRole('tab', { name: 'Recent members' }));
+  it('also exposes new members without switching away from check-ins', () => {
+    renderCards();
     expect(screen.getByText('members feed')).toBeInTheDocument();
-    expect(screen.queryByText('check-ins feed')).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('tab', { name: 'Recent check-ins' }));
     expect(screen.getByText('check-ins feed')).toBeInTheDocument();
   });
-
-  it('keeps only the selected tab in the tab order', () => {
-    renderCard();
-    expect(screen.getByRole('tab', { name: 'Recent check-ins' })).toHaveAttribute('tabindex', '0');
-    expect(screen.getByRole('tab', { name: 'Recent members' })).toHaveAttribute('tabindex', '-1');
+  it('keeps links in both feeds available to the keyboard', () => {
+    renderCards();
+    for (const link of screen.getAllByRole('link')) expect(link.tabIndex).toBe(0);
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
   });
-
-  // Each tab must name the panel it drives, and the panel must point back at
-  // whichever tab is active — the same tablist/tabpanel wiring the segment bar
-  // carries (`segment-tabs.test.tsx`). This also pins the panel wrapper Critical
-  // 2 depends on for the body's inset: if the wrapper were removed, the feed
-  // marker would render as a direct child of the tabpanel-less `<div>` (or of
-  // the card itself) and `getByRole('tabpanel')` would stop finding an ancestor
-  // that contains it, failing this assertion.
-  it('wires each tab to the panel it controls, and the panel back to the active tab', () => {
-    renderCard();
-    const checkInsTab = screen.getByRole('tab', { name: 'Recent check-ins' });
-    const membersTab = screen.getByRole('tab', { name: 'Recent members' });
-    const panel = screen.getByRole('tabpanel');
-
-    expect(checkInsTab).toHaveAttribute('id', 'recent-activity-tab-checkIns');
-    expect(membersTab).toHaveAttribute('id', 'recent-activity-tab-members');
-    expect(checkInsTab).toHaveAttribute('aria-controls', panel.id);
-    expect(membersTab).toHaveAttribute('aria-controls', panel.id);
-    expect(panel).toHaveAttribute('aria-labelledby', 'recent-activity-tab-checkIns');
-    expect(panel).toContainElement(screen.getByText('check-ins feed'));
+  it('gives both feeds their own visible heading', () => {
+    renderCards();
+    expect(
+      screen.getByRole('heading', { name: 'Recent check-ins' }).closest('section'),
+    ).toContainElement(screen.getByText('check-ins feed'));
+    expect(
+      screen.getByRole('heading', { name: 'Recent members' }).closest('section'),
+    ).toContainElement(screen.getByText('members feed'));
   });
 });
