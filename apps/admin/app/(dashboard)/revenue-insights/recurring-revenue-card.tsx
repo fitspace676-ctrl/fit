@@ -15,7 +15,7 @@
 // scopes the whole tab.
 
 import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
 import { useLocale, useTranslations } from 'next-intl';
 import type { NumberFormatter } from '@fit/i18n';
 import type { ReportSeriesPoint } from '@fit/types';
@@ -23,17 +23,15 @@ import { LevelChart, type LevelDatum } from '../level-chart';
 import { StatRow } from '../stat-row';
 import { EmptyState } from '../overview/format';
 import { formatBucket } from '../format';
-import { CardTitle } from '../card-title';
+import { CardHead } from '../card-title';
 
 const styles = stylex.create({
-  card: { display: 'flex', flexDirection: 'column', padding: '1.25rem' },
-  head: { marginBottom: '1rem' },
-  caption: {
+  note: {
     margin: 0,
-    marginTop: '0.125rem',
-    fontFamily: 'var(--font-family-code)',
+    marginTop: '1rem',
     fontSize: '0.75rem',
-    color: 'var(--color-text-secondary)',
+    lineHeight: 1.625,
+    color: 'var(--color-text-tertiary, var(--color-text-secondary))',
   },
 });
 
@@ -63,13 +61,13 @@ export function RecurringRevenueCard({
   const changePct = start > 0 ? (change / start) * 100 : null;
 
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <div {...stylex.props(styles.head)}>
-        <CardTitle icon="retry">{t('mrr.title')}</CardTitle>
-        <p {...stylex.props(styles.caption)}>
-          {t('mrr.caption', { total: money.format(current / 100) })}
-        </p>
-      </div>
+    <DashboardCard>
+      <CardHead
+        icon="retry"
+        art="c-metronome"
+        title={t('mrr.title')}
+        caption={t('mrr.caption', { total: money.format(current / 100) })}
+      />
 
       {hasData ? (
         <>
@@ -94,11 +92,11 @@ export function RecurringRevenueCard({
             formatLabel={(label) => formatBucket(locale, label)}
             valueName={t('mrr.point')}
           />
-          <p {...stylex.props(styles.caption)}>{t('mrr.note')}</p>
+          <p {...stylex.props(styles.note)}>{t('mrr.note')}</p>
         </>
       ) : (
         <EmptyState>{t('mrr.empty')}</EmptyState>
       )}
-    </Card>
+    </DashboardCard>
   );
 }

@@ -10,77 +10,13 @@
 // location, and inventing one would be a fabricated figure. The caption says that
 // rather than letting these bars silently fail to add up to the KPI tile.
 
-import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
 import { useTranslations } from 'next-intl';
 import type { NumberFormatter } from '@fit/i18n';
 import type { RevenueLocationSlice } from '@fit/types';
 import { EmptyState } from '../overview/format';
-import { CardTitle } from '../card-title';
-
-const styles = stylex.create({
-  card: { display: 'flex', flexDirection: 'column', padding: '1.25rem' },
-  list: {
-    listStyle: 'none',
-    margin: 0,
-    padding: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '0.75rem',
-  },
-  row: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) auto auto',
-    columnGap: '0.625rem',
-    rowGap: '0.375rem',
-    alignItems: 'baseline',
-  },
-  name: {
-    overflow: 'hidden',
-    fontSize: '0.8125rem',
-    color: 'var(--color-text-primary)',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  value: {
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.8125rem',
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text-primary)',
-  },
-  share: {
-    minWidth: '2.75rem',
-    textAlign: 'end',
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.75rem',
-    fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text-secondary)',
-  },
-  // Each branch's share of the whole, so the split reads at a glance.
-  track: {
-    display: 'block',
-    gridColumn: '1 / -1',
-    height: '0.5rem',
-    borderRadius: 'var(--radius-full)',
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-  },
-  fill: {
-    display: 'block',
-    height: '100%',
-    borderRadius: 'var(--radius-full)',
-    backgroundColor: 'var(--chart-series-1)',
-  },
-  head: { marginBottom: '1rem' },
-  caption: {
-    margin: 0,
-    marginTop: '0.125rem',
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.75rem',
-    color: 'var(--color-text-secondary)',
-  },
-});
+import { BarRows } from '../charts';
+import { CardHead } from '../card-title';
 
 export function RevenueByLocationCard({
   slices,
@@ -94,34 +30,24 @@ export function RevenueByLocationCard({
   const pct = (value: number) => (total === 0 ? 0 : Math.round((value / total) * 100));
 
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <div {...stylex.props(styles.head)}>
-        <CardTitle icon="pin">{t('byLocation.title')}</CardTitle>
-        <p {...stylex.props(styles.caption)}>{t('byLocation.caption')}</p>
-      </div>
+    <DashboardCard>
+      <CardHead
+        icon="pin"
+        art="c-mappin"
+        title={t('byLocation.title')}
+        caption={t('byLocation.caption')}
+      />
       {total === 0 ? (
         <EmptyState>{t('byLocation.empty')}</EmptyState>
       ) : (
-        <ul {...stylex.props(styles.list)}>
-          {slices.map((slice) => (
-            <li key={slice.location} {...stylex.props(styles.row)}>
-              <span {...stylex.props(styles.name)} title={slice.location}>
-                {slice.location}
-              </span>
-              {/* Money is carried in MINOR units; the card shows major units. */}
-              <span {...stylex.props(styles.value)}>{money.format(slice.value / 100)}</span>
-              <span {...stylex.props(styles.share)}>{pct(slice.value)}%</span>
-              <span aria-hidden {...stylex.props(styles.track)}>
-                <span
-                  {...stylex.props(styles.fill)}
-                  data-grow="x"
-                  style={{ width: `${Math.max(2, (slice.value / total) * 100)}%` }}
-                />
-              </span>
-            </li>
-          ))}
-        </ul>
+        <BarRows
+          rows={slices.map((slice) => ({
+            name: slice.location,
+            value: `${money.format(slice.value / 100)} · ${pct(slice.value)}%`,
+            parts: [{ pct: (slice.value / total) * 100, tone: 'a' as const }],
+          }))}
+        />
       )}
-    </Card>
+    </DashboardCard>
   );
 }
