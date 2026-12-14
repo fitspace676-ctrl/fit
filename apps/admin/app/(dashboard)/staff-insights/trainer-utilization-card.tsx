@@ -11,20 +11,18 @@
 // beyond the hours they stated, which is exactly what an owner needs to see.
 
 import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
 import { useTranslations } from 'next-intl';
 import type { TrainerDelivery } from '@fit/types';
 import { EmptyState } from '../overview/format';
-import { CardTitle } from '../card-title';
+import { CardHead } from '../card-title';
 
 const styles = stylex.create({
-  card: { display: 'flex', flexDirection: 'column', padding: '1.25rem' },
-  head: { marginBottom: '1rem' },
-  caption: {
+  note: {
     margin: 0,
-    marginTop: '0.125rem',
-    fontFamily: 'var(--font-family-code)',
+    marginTop: '1rem',
     fontSize: '0.75rem',
+    lineHeight: 1.625,
     color: 'var(--color-text-secondary)',
   },
   rows: {
@@ -33,35 +31,37 @@ const styles = stylex.create({
     padding: 0,
     display: 'flex',
     flexDirection: 'column',
-    gap: '0.875rem',
+    gap: '0.75rem',
   },
   row: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) auto',
-    columnGap: '0.75rem',
-    rowGap: '0.3125rem',
-    alignItems: 'baseline',
+    display: 'flex',
+    gap: '0.75rem',
+    alignItems: 'center',
   },
   rowName: {
+    width: '40%',
+    flexShrink: 0,
     overflow: 'hidden',
-    fontSize: '0.8125rem',
+    fontSize: '0.875rem',
     color: 'var(--color-text-primary)',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
   rowValue: {
+    width: '2.25rem',
+    flexShrink: 0,
+    textAlign: 'right',
     fontFamily: 'var(--font-family-code)',
-    fontSize: '0.8125rem',
-    fontWeight: 600,
+    fontSize: '0.75rem',
     fontVariantNumeric: 'tabular-nums',
     color: 'var(--color-text-primary)',
   },
   track: {
+    flex: 1,
     display: 'flex',
     gap: '2px',
-    gridColumn: '1 / -1',
     position: 'relative',
-    height: '0.4375rem',
+    height: '0.5rem',
     borderRadius: 'var(--radius-full)',
     backgroundColor: 'var(--color-background-muted)',
     overflow: 'hidden',
@@ -79,9 +79,12 @@ const styles = stylex.create({
   scale: {
     display: 'flex',
     justifyContent: 'space-between',
-    marginBottom: '0.75rem',
+    marginTop: '1.25rem',
+    marginBottom: '0.5rem',
+    paddingLeft: 'calc(40% + 0.75rem)',
+    paddingRight: '3rem',
     fontFamily: 'var(--font-family-code)',
-    fontSize: '0.625rem',
+    fontSize: '0.6875rem',
     color: 'var(--color-text-secondary)',
   },
 });
@@ -95,11 +98,13 @@ export function TrainerUtilizationCard({ trainers }: { trainers: TrainerDelivery
   );
   const excluded = trainers.length - rated.length;
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <div {...stylex.props(styles.head)}>
-        <CardTitle icon="target">{t('utilization.title')}</CardTitle>
-        <p {...stylex.props(styles.caption)}>{t('utilization.caption')}</p>
-      </div>
+    <DashboardCard>
+      <CardHead
+        icon="target"
+        art="c-gauge"
+        title={t('utilization.title')}
+        caption={t('utilization.caption')}
+      />
 
       {rated.length === 0 ? (
         <EmptyState>{t('utilization.empty')}</EmptyState>
@@ -116,14 +121,13 @@ export function TrainerUtilizationCard({ trainers }: { trainers: TrainerDelivery
                 <span {...stylex.props(styles.rowName)} title={trainer.name}>
                   {trainer.name}
                 </span>
-                <span {...stylex.props(styles.rowValue)}>{trainer.utilizationRate}%</span>
                 <span aria-hidden {...stylex.props(styles.track)}>
                   <span
                     {...stylex.props(styles.fill, styles.rate)}
-                    data-grow="x"
                     style={{ width: `${Math.min(100, Math.max(1, trainer.utilizationRate))}%` }}
                   />
                 </span>
+                <span {...stylex.props(styles.rowValue)}>{trainer.utilizationRate}%</span>
               </li>
             ))}
           </ul>
@@ -131,8 +135,8 @@ export function TrainerUtilizationCard({ trainers }: { trainers: TrainerDelivery
       )}
 
       {excluded > 0 ? (
-        <p {...stylex.props(styles.caption)}>{t('utilization.excluded', { count: excluded })}</p>
+        <p {...stylex.props(styles.note)}>{t('utilization.excluded', { count: excluded })}</p>
       ) : null}
-    </Card>
+    </DashboardCard>
   );
 }

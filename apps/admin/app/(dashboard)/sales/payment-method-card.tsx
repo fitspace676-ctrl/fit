@@ -9,61 +9,46 @@
 // collapsed into one.
 
 import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
+import { Dot, SplitBar } from '../charts';
 import { useTranslations } from 'next-intl';
 import type { NumberFormatter } from '@fit/i18n';
 import type { SalesChannel, SalesMethodSlice } from '@fit/types';
 import { EmptyState } from '../overview/format';
-import { CardTitle } from '../card-title';
+import { CardHead } from '../card-title';
 
 const CHANNELS = ['pos', 'online'] as const satisfies readonly SalesChannel[];
 
 const styles = stylex.create({
-  card: { display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1.25rem' },
-  // The channel split as one bar: the question the card is asked first.
-  split: {
-    display: 'flex',
-    gap: '2px',
-    height: '0.75rem',
-    overflow: 'hidden',
-    borderRadius: 'var(--radius-full)',
-  },
-  segment: {
-    height: '100%',
-  },
   pos: { backgroundColor: 'var(--chart-series-1)' },
   online: { backgroundColor: 'var(--chart-series-2)' },
   groups: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '1rem',
+    gap: '1.25rem',
+    marginTop: '1.25rem',
   },
   group: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '0.5rem',
+    gap: '0.75rem',
   },
   groupHead: {
     display: 'flex',
     alignItems: 'center',
     gap: '0.5rem',
-    fontSize: '0.8125rem',
+    fontSize: '0.875rem',
     fontWeight: 600,
     color: 'var(--color-text-primary)',
   },
-  dot: {
-    width: '0.625rem',
-    height: '0.625rem',
-    flexShrink: 0,
-    borderRadius: '3px',
-  },
   groupTotal: {
     marginInlineStart: 'auto',
+    fontWeight: 400,
     fontFamily: 'var(--font-family-code)',
     fontVariantNumeric: 'tabular-nums',
   },
   groupShare: {
-    minWidth: '2.75rem',
+    width: '2.25rem',
     textAlign: 'end',
     fontFamily: 'var(--font-family-code)',
     fontSize: '0.75rem',
@@ -76,25 +61,29 @@ const styles = stylex.create({
     padding: 0,
     display: 'flex',
     flexDirection: 'column',
-    gap: '0.5rem',
-    paddingInlineStart: '1.125rem',
+    gap: '0.75rem',
+    paddingInlineStart: '1rem',
   },
   row: {
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 1fr) auto',
-    rowGap: '0.25rem',
+    rowGap: '0.375rem',
     columnGap: '0.75rem',
     alignItems: 'baseline',
   },
   name: {
-    fontSize: '0.8125rem',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    fontSize: '0.75rem',
     color: 'var(--color-text-secondary)',
   },
   value: {
     fontFamily: 'var(--font-family-code)',
-    fontSize: '0.8125rem',
+    fontSize: '0.75rem',
     fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text-primary)',
+    whiteSpace: 'nowrap',
+    color: 'var(--color-text-secondary)',
   },
   track: {
     display: 'block',
@@ -128,34 +117,27 @@ export function PaymentMethodCard({
   }).filter((group) => group.rows.length > 0);
 
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <CardTitle icon="card">{t('method.title')}</CardTitle>
+    <DashboardCard>
+      <CardHead icon="card" art="c-phonepay" title={t('method.title')} />
       {total === 0 ? (
         <EmptyState>{t('method.empty')}</EmptyState>
       ) : (
         <>
-          <div
-            role="img"
-            aria-label={groups
+          <SplitBar
+            ariaLabel={groups
               .map((group) => `${t(`method.channel.${group.channel}`)} ${pct(group.sum)}%`)
               .join(', ')}
-            {...stylex.props(styles.split)}
-          >
-            {groups.map((group) => (
-              <span
-                key={group.channel}
-                {...stylex.props(styles.segment, styles[group.channel])}
-                data-grow="x"
-                style={{ width: `${(group.sum / total) * 100}%` }}
-              />
-            ))}
-          </div>
+            parts={groups.map((group) => ({
+              pct: (group.sum / total) * 100,
+              tone: group.channel === 'pos' ? 'a' : 'b',
+            }))}
+          />
 
           <div {...stylex.props(styles.groups)}>
             {groups.map((group) => (
               <div key={group.channel} {...stylex.props(styles.group)}>
                 <div {...stylex.props(styles.groupHead)}>
-                  <span aria-hidden {...stylex.props(styles.dot, styles[group.channel])} />
+                  <Dot tone={group.channel === 'pos' ? 'a' : 'b'} />
                   {t(`method.channel.${group.channel}`)}
                   {/* Money is carried in MINOR units; the card shows major units. */}
                   <span {...stylex.props(styles.groupTotal)}>{money.format(group.sum / 100)}</span>
@@ -172,7 +154,7 @@ export function PaymentMethodCard({
                         <span
                           {...stylex.props(styles.fill, styles[group.channel])}
                           data-grow="x"
-                          style={{ width: `${Math.max(2, (slice.value / total) * 100)}%` }}
+                          style={{ width: `${(slice.value / total) * 100}%` }}
                         />
                       </span>
                     </li>
@@ -183,6 +165,6 @@ export function PaymentMethodCard({
           </div>
         </>
       )}
-    </Card>
+    </DashboardCard>
   );
 }

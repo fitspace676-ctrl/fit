@@ -14,61 +14,45 @@
 import * as stylex from '@stylexjs/stylex';
 import { useTranslations } from 'next-intl';
 import { DASHBOARD_SEGMENTS, type DashboardSegment } from '@fit/types';
-import { useTheme } from '@/components/theme/theme-provider';
+import { useDashboardIndicator } from '../dashboard-controls';
 import { useRovingTablist } from './use-roving-tablist';
 
 const styles = stylex.create({
   list: {
+    position: 'relative',
     display: 'flex',
-    gap: '0.25rem',
+    width: '100%',
+    gap: '1.5rem',
     overflowX: 'auto',
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    // No rule under the bar in light mode — the active pill alone carries the
-    // state; dark keeps the theme's hairline under its underline tabs.
-    borderBottomColor: 'light-dark(transparent, var(--color-border))',
+    overflowY: 'hidden',
+    borderBottom: '1px solid var(--color-border)',
   },
   tab: {
+    position: 'relative',
     display: 'inline-flex',
     flexShrink: 0,
-    alignItems: 'center',
-    gap: '0.375rem',
-    marginBottom: '-1px',
+    whiteSpace: 'nowrap',
     borderWidth: 0,
-    borderBottomWidth: '2px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'transparent',
     backgroundColor: 'transparent',
-    paddingInline: '0.75rem',
-    paddingBlock: '0.5rem',
+    paddingInline: 0,
+    paddingTop: '0.25rem',
+    paddingBottom: '0.75rem',
     fontFamily: 'inherit',
     fontSize: '0.875rem',
-    fontWeight: 600,
+    fontWeight: 500,
     color: 'var(--color-text-secondary)',
     cursor: 'pointer',
-    transitionProperty: 'color, border-color',
-    transitionDuration: '0.15s',
-    outline: 'none',
     ':hover': { color: 'var(--color-text-primary)' },
-    ':focus-visible': { outline: '2px solid var(--color-accent)', outlineOffset: '-2px' },
+    ':focus-visible': { outline: '2px solid var(--brand-ink)', outlineOffset: '-2px' },
   },
-  // The active tab, dark mode: the flat accent ink + underline, exactly as the
-  // theme ships it.
-  active: {
-    borderBottomColor: 'var(--color-accent)',
-    color: 'var(--color-text-accent)',
-  },
-  // The active tab, light mode: a brand pill — the raw brand lime
-  // (`--color-accent`, #E4F26A) as the fill with the theme's on-accent ink
-  // (#131312), the same pairing the member portal's active nav pill wears.
-  // A separate style applied per theme (not `light-dark()`) because the pill's
-  // radius is a length, which `light-dark()` cannot carry — and dark must keep
-  // its straight underline.
-  activeLight: {
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-on-accent)',
-    borderBottomColor: 'transparent',
-    borderRadius: '9999px',
+  active: { color: 'var(--brand-ink)' },
+  indicator: {
+    position: 'absolute',
+    bottom: 0,
+    height: '2px',
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--brand-ink)',
+    pointerEvents: 'none',
   },
 });
 
@@ -80,11 +64,17 @@ export function SegmentTabs({
   onSelect: (segment: DashboardSegment) => void;
 }) {
   const t = useTranslations('admin.dashboard.segments');
-  const { theme } = useTheme();
+  const { ref, position } = useDashboardIndicator(active);
   const { registerRef, onKeyDown } = useRovingTablist(DASHBOARD_SEGMENTS, onSelect);
 
   return (
-    <div role="tablist" aria-label={t('aria')} {...stylex.props(styles.list)}>
+    <div ref={ref} role="tablist" aria-label={t('aria')} {...stylex.props(styles.list)}>
+      <span
+        aria-hidden
+        data-dashboard-indicator
+        {...stylex.props(styles.indicator)}
+        style={position}
+      />
       {DASHBOARD_SEGMENTS.map((segment, index) => {
         const isActive = segment === active;
         return (
@@ -99,11 +89,7 @@ export function SegmentTabs({
             tabIndex={isActive ? 0 : -1}
             onClick={() => onSelect(segment)}
             onKeyDown={(event) => onKeyDown(event, index)}
-            {...stylex.props(
-              styles.tab,
-              isActive && styles.active,
-              isActive && theme === 'light' && styles.activeLight,
-            )}
+            {...stylex.props(styles.tab, isActive && styles.active)}
           >
             {t(segment)}
           </button>

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NextIntlClientProvider } from 'next-intl';
 import type { DashboardClassesResponse } from '@fit/types';
@@ -66,6 +66,7 @@ const messages = {
           title: 'Most booked classes',
           caption: 'Top 8 by seats booked',
           row: '{sessions} sessions · {utilization} full',
+          seats: '{count} seats',
           empty: 'No classes booked in this window.',
         },
         heatmap: {
@@ -136,6 +137,10 @@ describe('ClassesView', () => {
     ]) {
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
     }
+    const classRows = screen.getByRole('list');
+    expect(within(classRows).getByText('Yoga')).toBeInTheDocument();
+    expect(within(classRows).getByText('40 seats')).toBeInTheDocument();
+    expect(within(classRows).getByText('5 sessions · 80% full')).toBeInTheDocument();
     expect(loadClassesAction).toHaveBeenCalledWith({ granularity: 'daily' });
   });
 
@@ -150,6 +155,17 @@ describe('ClassesView', () => {
     await userEvent.click(screen.getByRole('radio', { name: 'Daily' }));
     await screen.findByRole('heading', { name: 'Bookings over time' });
     expect(loadClassesAction).toHaveBeenCalledTimes(2);
+  });
+
+  it('changes granularity from the keyboard without losing the control focus', async () => {
+    renderView();
+    const daily = await screen.findByRole('radio', { name: 'Daily' });
+    daily.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    const weekly = screen.getByRole('radio', { name: 'Weekly' });
+    expect(weekly).toHaveFocus();
+    expect(weekly).toHaveAttribute('aria-checked', 'true');
+    expect(loadClassesAction).toHaveBeenLastCalledWith({ granularity: 'weekly' });
   });
 
   // `null` means "nothing to measure". Rendering it as 0% would claim nobody

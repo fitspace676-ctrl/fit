@@ -61,7 +61,15 @@ const BRANCH_SCOPE: Partial<Record<DashboardSegment, BranchScope>> = {
 };
 
 const styles = stylex.create({
-  page: { display: 'flex', flexDirection: 'column', gap: '1.5rem' },
+  page: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '1.5rem',
+    width: '100%',
+    maxWidth: '71rem',
+    marginInline: 'auto',
+    backgroundColor: 'var(--color-background-body)',
+  },
   panel: { display: 'flex', flexDirection: 'column', gap: '1rem' },
   bar: {
     display: 'flex',
@@ -103,7 +111,7 @@ export function SegmentedDashboard({
   }
 
   return (
-    <div {...stylex.props(styles.page)}>
+    <div data-dashboard {...stylex.props(styles.page)}>
       <DashboardHeader active={active} period={overview.period} />
 
       <div {...stylex.props(styles.bar)}>

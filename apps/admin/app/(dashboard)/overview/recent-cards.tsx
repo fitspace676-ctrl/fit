@@ -8,35 +8,18 @@ import { Badge } from '@astryxdesign/core/Badge';
 import type { DashboardOverviewResponse } from '@fit/types';
 import { EmptyState, formatDate, initials, memberStatusVariant, timeAgo } from './format';
 
-// The live pill's pulsing dot is shared with `InGymNow` (`overview/in-gym-now.tsx`),
-// which owns its own copy of this keyframe — StyleX keyframes are file-local.
-const pulse = stylex.keyframes({
-  '0%': { opacity: 1 },
-  '50%': { opacity: 0.35 },
-  '100%': { opacity: 1 },
-});
-
 const styles = stylex.create({
-  // Just the pulsing dot: the tab row it sits in is too narrow for the word,
-  // which stays for screen readers and as the hover title.
   livePill: {
     flexShrink: 0,
-    display: 'inline-grid',
-    placeItems: 'center',
-    width: '1.375rem',
-    height: '1.375rem',
-    marginBottom: '0.625rem',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '0.375rem',
+    padding: '0.25rem 0.625rem',
+    fontSize: '0.6875rem',
+    fontWeight: 700,
     borderRadius: 'var(--radius-full)',
     backgroundColor: 'var(--color-accent-muted)',
     color: 'var(--color-text-accent)',
-  },
-  srOnly: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
   },
   liveDot: {
     display: 'inline-block',
@@ -44,9 +27,6 @@ const styles = stylex.create({
     width: '0.375rem',
     borderRadius: 'var(--radius-full)',
     backgroundColor: 'currentColor',
-    animationName: pulse,
-    animationDuration: '1.6s',
-    animationIterationCount: 'infinite',
   },
   checkInGrid: {
     listStyle: 'none',
@@ -67,7 +47,7 @@ const styles = stylex.create({
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: {
-      default: 'var(--color-border)',
+      default: 'transparent',
       ':hover': 'var(--color-accent)',
     },
     paddingInline: '0.75rem',
@@ -75,6 +55,33 @@ const styles = stylex.create({
     textDecoration: 'none',
     color: 'inherit',
   },
+  newest: {
+    backgroundColor: 'var(--brand-tint)',
+    borderColor: 'var(--dashboard-lead-border)',
+    paddingBlock: '0.875rem',
+  },
+  newestAvatar: {
+    width: '3rem',
+    height: '3rem',
+    backgroundColor: 'var(--color-accent)',
+    color: 'var(--color-on-accent)',
+  },
+  memberAvatar: { backgroundColor: 'var(--brand-tint)', color: 'var(--brand-ink)' },
+  memberRow: {
+    borderRadius: 0,
+    paddingInline: 0,
+    paddingBlock: '0.625rem',
+    borderBottomColor: 'var(--color-border)',
+  },
+  newestAgo: {
+    backgroundColor: 'var(--chart-series-2)',
+    color: 'var(--color-on-accent)',
+    borderRadius: 'var(--radius-full)',
+    padding: '0.125rem 0.5rem',
+    fontSize: '0.6875rem',
+    fontWeight: 700,
+  },
+  ago: { flexShrink: 0, fontSize: '0.75rem', color: 'var(--color-text-secondary)' },
   avatar: {
     display: 'grid',
     height: '2.25rem',
@@ -82,10 +89,8 @@ const styles = stylex.create({
     flexShrink: 0,
     placeItems: 'center',
     borderRadius: 'var(--radius-full)',
-    backgroundColor: 'var(--color-accent)',
-    // The brand gradient in light mode, flat accent in dark (see globals.css).
-    backgroundImage: 'var(--brand-fill-image, none)',
-    color: 'var(--color-on-accent)',
+    backgroundColor: 'var(--color-background-muted)',
+    color: 'var(--color-text-primary)',
     fontFamily: 'var(--font-family-heading)',
     fontSize: '0.75rem',
     fontWeight: 700,
@@ -122,17 +127,12 @@ const styles = stylex.create({
 /*  Recent check-ins                                                          */
 /* -------------------------------------------------------------------------- */
 
-/**
- * The "live" pill that used to sit in the check-ins card's head. Exported so
- * `RecentActivityCard` can put it in the tab row beside that feed's tab, instead
- * of the head this feed no longer has.
- */
 export function LiveNowPill() {
   const t = useTranslations('admin.dashboard');
   return (
     <span title={t('inGymNow.live')} {...stylex.props(styles.livePill)}>
       <span aria-hidden {...stylex.props(styles.liveDot)} />
-      <span {...stylex.props(styles.srOnly)}>{t('inGymNow.live')}</span>
+      <span>{t('inGymNow.live')}</span>
     </span>
   );
 }
@@ -150,15 +150,23 @@ export function RecentCheckInsBody({ data }: { data: DashboardOverviewResponse }
           <li key={`${row.checkedInAt}-${i}`}>
             <Link
               href={`/members/${row.memberId}`}
-              {...stylex.props(styles.checkInRow)}
+              {...stylex.props(styles.checkInRow, i === 0 && styles.newest)}
               title={`${row.name}: ${detail}`}
             >
-              <span {...stylex.props(styles.avatar)} aria-hidden="true">
+              <span
+                {...stylex.props(styles.avatar, i === 0 && styles.newestAvatar)}
+                aria-hidden="true"
+              >
                 {initials(row.name)}
               </span>
               <span {...stylex.props(styles.alertMain)}>
                 <span {...stylex.props(styles.alertTitle)}>{row.name}</span>
-                <span {...stylex.props(styles.alertDetail)}>{detail}</span>
+                <span {...stylex.props(styles.alertDetail)}>
+                  {row.planName ?? t('recentCheckIns.noPlan')}
+                </span>
+              </span>
+              <span {...stylex.props(styles.ago, i === 0 && styles.newestAgo)}>
+                {timeAgo(t, row.checkedInAt)}
               </span>
             </Link>
           </li>
@@ -168,12 +176,6 @@ export function RecentCheckInsBody({ data }: { data: DashboardOverviewResponse }
   );
 }
 
-/**
- * The "recent members" body (gym-admin parity) — the latest joiners with their plan,
- * status badge, and membership expiry. Mirrors the recent-check-ins row layout. The
- * payload carries each member's `id` for a future row link into the member's profile
- * route; wiring that link is deferred to a later part of the migration.
- */
 export function RecentMembersBody({ data }: { data: DashboardOverviewResponse }) {
   const t = useTranslations('admin.dashboard');
   const locale = useLocale();
@@ -193,21 +195,25 @@ export function RecentMembersBody({ data }: { data: DashboardOverviewResponse })
           <li key={row.id}>
             <Link
               href={`/members/${row.id}`}
-              {...stylex.props(styles.checkInRow)}
+              {...stylex.props(styles.checkInRow, styles.memberRow)}
               title={`${row.name}: ${detail}`}
             >
-              <span {...stylex.props(styles.avatar)} aria-hidden="true">
+              <span {...stylex.props(styles.avatar, styles.memberAvatar)} aria-hidden="true">
                 {initials(row.name)}
               </span>
               <span {...stylex.props(styles.alertMain)}>
                 <span {...stylex.props(styles.alertTitle)}>{row.name}</span>
                 <span {...stylex.props(styles.alertDetail)}>{detail}</span>
-                <span {...stylex.props(styles.status)}>
-                  <Badge
-                    variant={memberStatusVariant(row.status)}
-                    label={t(`recentMembers.status.${row.status.toLowerCase()}`)}
-                  />
-                </span>
+                {/* A new member is active unless something is wrong; only the
+                    exception is worth a badge. */}
+                {row.status !== 'ACTIVE' && (
+                  <span {...stylex.props(styles.status)}>
+                    <Badge
+                      variant={memberStatusVariant(row.status)}
+                      label={t(`recentMembers.status.${row.status.toLowerCase()}`)}
+                    />
+                  </span>
+                )}
               </span>
             </Link>
           </li>

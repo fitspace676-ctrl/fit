@@ -121,7 +121,7 @@ describe('SalesView', () => {
   it('fetches with the defaults and renders every card', async () => {
     renderView();
 
-    expect(await screen.findByText('Revenue over time')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Revenue over time' })).toBeInTheDocument();
     expect(screen.getByText('New sales vs refunds')).toBeInTheDocument();
     expect(screen.getByText('Sales by payment method')).toBeInTheDocument();
     expect(screen.getByText('Top sellers')).toBeInTheDocument();
@@ -165,6 +165,24 @@ describe('SalesView', () => {
         productType: 'all',
       }),
     );
+  });
+
+  it('keeps the segmented controls labelled and selectable by keyboard', async () => {
+    const user = userEvent.setup();
+    renderView();
+    await screen.findByRole('heading', { name: 'Revenue over time' });
+
+    expect(screen.getByRole('radiogroup', { name: 'Granularity' })).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Product type' })).toBeInTheDocument();
+    const daily = screen.getByRole('radio', { name: 'Daily' });
+    expect(daily).toHaveAttribute('aria-checked', 'true');
+    daily.focus();
+    await user.keyboard('{End}');
+
+    await waitFor(() =>
+      expect(loadSalesAction).toHaveBeenCalledWith({ granularity: 'monthly', productType: 'all' }),
+    );
+    expect(screen.getByRole('radio', { name: 'Monthly' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('refetches when the product type changes', async () => {

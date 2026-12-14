@@ -37,6 +37,10 @@ const messages = {
           caption: '{window} · {total} now',
           chartAria: 'Active members per period',
           empty: 'No members in this window.',
+          start: 'At start',
+          now: 'Now',
+          change: 'Change',
+          point: 'Active',
         },
         signupsVsChurn: {
           title: 'Signups vs cancellations',
@@ -44,10 +48,15 @@ const messages = {
           chartAria: 'Signups against cancellations per period',
           signups: 'Signups',
           churned: 'Cancellations',
+          net: 'Net growth',
           empty: 'No joins or cancellations in this window.',
         },
         retention: {
           title: 'Retention rate',
+          latest: 'Latest period',
+          average: 'Average',
+          lowest: 'Lowest',
+          noData: 'Nobody to retain',
           windowLabel: 'Retention window',
           window: { '30': '30d', '60': '60d', '90': '90d' },
           caption: 'Members still here {days} days on',
@@ -133,7 +142,7 @@ describe('MembersView', () => {
     });
   });
 
-  // Three tiles are counts and one is money. Nothing else in this suite asserts a
+  // Four tiles are counts and one is money. Nothing else in this suite asserts a
   // formatted figure, so a stray `/ 100` on a count — or a missing one on the LTV
   // — would leave the whole admin suite green.
   // Scoped to the KPI strip, not the whole tab: the charts now label their last
@@ -143,7 +152,7 @@ describe('MembersView', () => {
     renderView();
     await screen.findByText('Total active members');
 
-    const strip = screen.getByText('Active members').closest('div')?.parentElement;
+    const strip = screen.getByText('Active members').closest('[data-dashboard-kpi-strip]');
     expect(strip).not.toBeNull();
     expect(within(strip as HTMLElement).getByText('42')).toBeInTheDocument();
     expect(screen.getByText('GEL 180')).toBeInTheDocument();

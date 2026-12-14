@@ -146,6 +146,30 @@ describe('RevenueView', () => {
     });
   });
 
+  it('keeps the main cards before the rail in reading order', async () => {
+    renderView();
+    await screen.findByRole('heading', { name: 'Revenue over time' });
+    expect(screen.getAllByRole('heading', { level: 2 }).map((node) => node.textContent)).toEqual([
+      'Revenue over time',
+      'Recurring revenue',
+      'Coming in',
+      'Outstanding invoices',
+    ]);
+  });
+
+  it('keeps keyboard selection and focus in the granularity control', async () => {
+    renderView();
+    await screen.findByText('Revenue over time');
+    screen.getByRole('radio', { name: 'Daily' }).focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('radio', { name: 'Weekly' })).toHaveFocus();
+    expect(screen.getByRole('radio', { name: 'Weekly' })).toHaveAttribute('aria-checked', 'true');
+    expect(loadRevenueAction).toHaveBeenLastCalledWith({
+      granularity: 'weekly',
+      projectionWindow: '7',
+    });
+  });
+
   // A single-location gym is sent `null`, which is not "no revenue" — the card
   // has no question to answer and must not appear at all.
   it('drops the location card when the API sends null', async () => {

@@ -2,48 +2,23 @@
 
 // Revenue over the tab's window, split into the two streams it actually arrives in.
 //
-// `DualAreaChart` scales both series to a SHARED maximum, which is the point: a
-// month where memberships dwarf the till must LOOK like that. Two independently
-// scaled series would draw them the same height.
-//
-// The two are disjoint by construction — subscription invoices carry no `orderId`,
-// order takings are counted from the payment — so reading them together in the eye
-// is reading the real total.
+// Captured payments form the column base; invoices settled without a payment
+// stack above them. Both use the same scale and retain their separate totals.
 //
 // The control lives here but its state is lifted to `RevenueView`: it scopes the
 // whole tab. Scoping it to this card alone would leave the KPI strip describing one
 // window and this chart another.
 
-import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
 import { useLocale, useTranslations } from 'next-intl';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { DashboardSegmented } from '../dashboard-controls';
 import { SALES_GRANULARITIES, type RevenueGranularity, type RevenueStreamPoint } from '@fit/types';
 import { ColumnChart, type ColumnDatum } from '../column-chart';
 import { StatRow } from '../stat-row';
 import { EmptyState } from '../overview/format';
 import type { NumberFormatter } from '@fit/i18n';
 import { formatBucket } from '../format';
-import { CardTitle } from '../card-title';
-
-const styles = stylex.create({
-  card: { display: 'flex', flexDirection: 'column', padding: '1.25rem' },
-  head: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: '0.75rem',
-    marginBottom: '1rem',
-  },
-  caption: {
-    margin: 0,
-    marginTop: '0.125rem',
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.75rem',
-    color: 'var(--color-text-secondary)',
-  },
-});
+import { CardHead } from '../card-title';
 
 export function RevenueTrendCard({
   points,
@@ -75,24 +50,24 @@ export function RevenueTrendCard({
   const invoiced = points.reduce((sum, point) => sum + point.recurring, 0) / 100;
 
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <div {...stylex.props(styles.head)}>
-        <div>
-          <CardTitle icon="chart">{t('trend.title')}</CardTitle>
-          <p {...stylex.props(styles.caption)}>{t('trend.caption')}</p>
-        </div>
-        <SegmentedControl
+    <DashboardCard>
+      <CardHead
+        icon="chart"
+        art="c-banknotes"
+        title={t('trend.title')}
+        caption={t('trend.caption')}
+      >
+        <DashboardSegmented
           value={granularity}
-          onChange={(next) => onSelectGranularity(next as RevenueGranularity)}
+          onChange={onSelectGranularity}
           label={t('granularityLabel')}
-          size="sm"
-          isDisabled={disabled}
-        >
-          {SALES_GRANULARITIES.map((value) => (
-            <SegmentedControlItem key={value} value={value} label={t(`granularity.${value}`)} />
-          ))}
-        </SegmentedControl>
-      </div>
+          disabled={disabled}
+          options={SALES_GRANULARITIES.map((value) => ({
+            value,
+            label: t(`granularity.${value}`),
+          }))}
+        />
+      </CardHead>
 
       {hasData ? (
         <>
@@ -117,6 +92,6 @@ export function RevenueTrendCard({
       ) : (
         <EmptyState>{t('trend.empty')}</EmptyState>
       )}
-    </Card>
+    </DashboardCard>
   );
 }

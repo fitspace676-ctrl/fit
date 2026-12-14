@@ -7,8 +7,7 @@
 // "Refunded" KPI is computed (it sums this window's payments' running refunded
 // totals), so the two can legitimately differ. The caption says which this is.
 
-import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
 import { useLocale, useTranslations } from 'next-intl';
 import type { SalesComparisonPoint } from '@fit/types';
 import { StatRow } from '../stat-row';
@@ -16,19 +15,7 @@ import { ColumnChart, type ColumnDatum } from '../column-chart';
 import { EmptyState } from '../overview/format';
 import type { NumberFormatter } from '@fit/i18n';
 import { formatBucket } from '../format';
-import { CardTitle } from '../card-title';
-
-const styles = stylex.create({
-  card: { display: 'flex', flexDirection: 'column', padding: '1.25rem' },
-  head: { marginBottom: '1rem' },
-  caption: {
-    margin: 0,
-    marginTop: '0.125rem',
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.75rem',
-    color: 'var(--color-text-secondary)',
-  },
-});
+import { CardHead } from '../card-title';
 
 export function SalesVsRefundsCard({
   points,
@@ -52,11 +39,13 @@ export function SalesVsRefundsCard({
   const refundRate = salesTotal > 0 ? (refundsTotal / salesTotal) * 100 : 0;
 
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <div {...stylex.props(styles.head)}>
-        <CardTitle icon="retry">{t('vsRefunds.title')}</CardTitle>
-        <p {...stylex.props(styles.caption)}>{t('vsRefunds.caption')}</p>
-      </div>
+    <DashboardCard>
+      <CardHead
+        icon="retry"
+        art="c-parcel"
+        title={t('vsRefunds.title')}
+        caption={t('vsRefunds.caption')}
+      />
 
       {hasData ? (
         <>
@@ -80,12 +69,12 @@ export function SalesVsRefundsCard({
             formatLabel={(label) => formatBucket(locale, label)}
             valueName={t('vsRefunds.sales')}
             negativeName={t('vsRefunds.refunds')}
-            height={180}
+            height={150}
           />
         </>
       ) : (
         <EmptyState>{t('vsRefunds.empty')}</EmptyState>
       )}
-    </Card>
+    </DashboardCard>
   );
 }

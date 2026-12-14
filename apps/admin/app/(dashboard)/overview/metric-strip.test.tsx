@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import type { DashboardOverviewResponse } from '@fit/types';
-import { MetricStrip } from './metric-strip';
+import { MetricStrip, RevenueTiles } from './metric-strip';
+import { InGymNow } from './in-gym-now';
 
 const messages = {
   admin: {
     dashboard: {
       metrics: { aria: 'Key metrics' },
+      inGymNow: { title: 'In gym now', live: 'Live', caption: '{count} people', quiet: 'Quiet' },
+      recentCheckIns: { title: 'Recent check-ins', empty: 'No check-ins' },
       kpi: {
         revenue: 'Revenue',
         checkIns: 'Check-ins',
@@ -19,6 +22,7 @@ const messages = {
         revenueThisMonth: 'Revenue this month',
         overduePayments: 'Overdue payments',
         classes: 'Classes',
+        classesTodayHint: 'Scheduled today',
         expiringSoon: 'Expiring soon',
         renewalsDue: 'Renewals due',
         expiringSoonHint: 'Within 7 days',
@@ -31,6 +35,8 @@ const messages = {
 function overview(overrides: Partial<DashboardOverviewResponse> = {}) {
   return {
     currency: 'GEL',
+    inGymNow: { current: 4, areas: [] },
+    recentCheckIns: [],
     kpis: {
       todaysRevenue: { value: 124000, deltaPct: 8 },
       checkInsToday: { value: 86, deltaPct: -3 },
@@ -51,10 +57,14 @@ function overview(overrides: Partial<DashboardOverviewResponse> = {}) {
 function renderStrip(data = overview()) {
   render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <MetricStrip data={data} />
+      <div role="group" aria-label="Overview metrics">
+        <InGymNow data={data} />
+        <RevenueTiles data={data} />
+        <MetricStrip data={data} />
+      </div>
     </NextIntlClientProvider>,
   );
-  return screen.getByRole('group', { name: 'Key metrics' });
+  return screen.getByRole('group', { name: 'Overview metrics' });
 }
 
 describe('MetricStrip', () => {
@@ -105,42 +115,24 @@ describe('MetricStrip', () => {
   });
 });
 
-/*
- * The hairlines are the 1px grid gap showing the container's border colour
- * through, with each cell painting over it. That makes an UNFILLED grid area a
- * solid block of border colour rather than empty space — so the tier's cell
- * count has to tile at every breakpoint, and the filler cells exist for that.
- *
- * There used to be exactly one, hand-placed, correct only for exactly five
- * tiles. Adding a sixth would have broken the layout silently and only at some
- * widths. These tests turn that into a loud failure.
- */
+// The six real cells tile at 2, 3 and 6 columns; no placeholder cells are needed.
 describe('metric strip tiling', () => {
-  function tierTwo(): Element {
+  function strip() {
     render(
       <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
         <MetricStrip data={overview()} />
       </NextIntlClientProvider>,
     );
-    // The strip is two tier rows; the second holds the standing counts.
-    const strip = screen.getByRole('group', { name: 'Key metrics' });
-    const tiers = [...strip.children];
-    const last = tiers[tiers.length - 1];
-    if (!last) throw new Error('no second tier');
-    return last;
+    return screen.getByRole('group', { name: 'Key metrics' });
   }
-
-  it('tiles the second tier at both the 2-column and 3-column breakpoints', () => {
-    const cells = tierTwo().children.length;
+  it('tiles the count strip at both the 2-column and 3-column breakpoints', () => {
+    const cells = strip().children.length;
     expect(cells % 2).toBe(0);
     expect(cells % 3).toBe(0);
   });
-
-  // The 1024px+ rule is `repeat(5, …)` and hides the fillers, so it tiles only
-  // while there are exactly five real tiles. If this fails, that media query
-  // needs its column count changed alongside — it will not adapt on its own.
-  it('still has the five real tiles the 5-column breakpoint assumes', () => {
-    const real = [...tierTwo().children].filter((el) => el.getAttribute('aria-hidden') !== 'true');
-    expect(real).toHaveLength(5);
+  it('has six real tiles at the 6-column breakpoint', () => {
+    expect(
+      [...strip().children].filter((el) => el.getAttribute('aria-hidden') !== 'true'),
+    ).toHaveLength(6);
   });
 });

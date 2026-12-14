@@ -17,7 +17,7 @@ vi.mock('@/hooks/use-live-refresh', () => ({
   useLiveRefresh,
   LIVE_REFRESH_MS: { dashboard: 30_000 },
 }));
-vi.mock('./metric-strip', () => ({ MetricStrip: () => null }));
+vi.mock('./metric-strip', () => ({ MetricStrip: () => null, RevenueTiles: () => null }));
 vi.mock('./in-gym-now', () => ({ InGymNow: () => null }));
 vi.mock('./revenue-card', () => ({ RevenueCard: () => null }));
 vi.mock('./plan-mix-card', () => ({ PlanMixCard: () => null }));

@@ -13,43 +13,40 @@
 // of it.
 
 import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
 import { useTranslations } from 'next-intl';
 import type { NumberFormatter } from '@fit/i18n';
 import type { OutstandingInvoices } from '@fit/types';
 import { EmptyState } from '../overview/format';
-import { CardTitle } from '../card-title';
+import { CardHead } from '../card-title';
 
 const styles = stylex.create({
-  card: { display: 'flex', flexDirection: 'column', padding: '1.25rem' },
-  head: { marginBottom: '1rem' },
-  caption: {
-    margin: 0,
-    marginTop: '0.125rem',
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.75rem',
-    color: 'var(--color-text-secondary)',
-  },
   total: {
+    display: 'block',
+    marginTop: '1.25rem',
     fontFamily: 'var(--font-family-heading)',
-    fontSize: '1.5rem',
+    fontSize: '2rem',
+    lineHeight: 1,
     fontWeight: 800,
-    letterSpacing: '-0.02em',
+    letterSpacing: '-0.025em',
     fontVariantNumeric: 'tabular-nums',
     color: 'var(--color-text-primary)',
   },
-  count: { fontSize: '0.75rem', color: 'var(--color-text-secondary)' },
-  lines: { display: 'flex', flexDirection: 'column', gap: '0.25rem', marginTop: '0.75rem' },
-  overdue: {
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.75rem',
-    color: 'var(--color-error)',
-  },
-  failed: {
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.75rem',
+  count: {
+    display: 'block',
+    marginTop: '0.5rem',
+    fontSize: '0.875rem',
     color: 'var(--color-text-secondary)',
   },
+  lines: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '0.5rem',
+    marginTop: '1rem',
+    paddingTop: '1rem',
+    borderTop: '1px solid var(--color-border)',
+  },
+  debt: { fontSize: '0.875rem', color: 'var(--alert-ink)' },
 });
 
 export function OutstandingInvoicesCard({
@@ -62,11 +59,13 @@ export function OutstandingInvoicesCard({
   const t = useTranslations('admin.dashboard.revenue');
 
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <div {...stylex.props(styles.head)}>
-        <CardTitle icon="file">{t('outstanding.title')}</CardTitle>
-        <p {...stylex.props(styles.caption)}>{t('outstanding.caption')}</p>
-      </div>
+    <DashboardCard>
+      <CardHead
+        icon="file"
+        art="c-clipboard"
+        title={t('outstanding.title')}
+        caption={t('outstanding.caption')}
+      />
 
       {outstanding.count === 0 ? (
         <EmptyState>{t('outstanding.empty')}</EmptyState>
@@ -78,7 +77,7 @@ export function OutstandingInvoicesCard({
           </span>
           <div {...stylex.props(styles.lines)}>
             {outstanding.overdueCount > 0 ? (
-              <span {...stylex.props(styles.overdue)}>
+              <span {...stylex.props(styles.debt)}>
                 {t('outstanding.overdue', {
                   count: outstanding.overdueCount,
                   total: money.format(outstanding.overdueTotal / 100),
@@ -86,7 +85,7 @@ export function OutstandingInvoicesCard({
               </span>
             ) : null}
             {outstanding.failedCount > 0 ? (
-              <span {...stylex.props(styles.failed)}>
+              <span {...stylex.props(styles.debt)}>
                 {t('outstanding.failed', {
                   count: outstanding.failedCount,
                   total: money.format(outstanding.failedTotal / 100),
@@ -96,6 +95,6 @@ export function OutstandingInvoicesCard({
           </div>
         </>
       )}
-    </Card>
+    </DashboardCard>
   );
 }

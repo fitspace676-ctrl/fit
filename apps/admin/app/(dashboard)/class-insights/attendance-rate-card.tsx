@@ -12,26 +12,30 @@
 // confidence it has actually earned. A gym marking nothing sees 0% coverage
 // rather than a confident number built on three bookings.
 //
-// `AreaChart` draws a gap for a null bucket rather than a line through zero — the
+// `ColumnChart` draws a gap for a null bucket rather than a line through zero — the
 // same treatment the Members tab's retention trend gets, for the same reason.
 
 import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
 import { useLocale, useTranslations } from 'next-intl';
 import type { ClassesRatePoint } from '@fit/types';
 import { ColumnChart, type ColumnDatum } from '../column-chart';
 import { StatRow } from '../stat-row';
 import { EmptyState } from '../overview/format';
 import { formatBucket } from '../format';
-import { CardTitle } from '../card-title';
+import { CardHead } from '../card-title';
 
 const styles = stylex.create({
-  card: { display: 'flex', flexDirection: 'column', padding: '1.25rem' },
-  head: { marginBottom: '1rem' },
-  caption: {
+  note: {
     margin: 0,
-    marginTop: '0.125rem',
-    fontFamily: 'var(--font-family-code)',
+    marginTop: '1rem',
+    fontSize: '0.75rem',
+    lineHeight: 1.625,
+    color: 'var(--color-text-secondary)',
+  },
+  coverage: {
+    margin: 0,
+    marginTop: '0.375rem',
     fontSize: '0.75rem',
     color: 'var(--color-text-secondary)',
   },
@@ -58,11 +62,13 @@ export function AttendanceRateCard({
   const pct = (value: number) => `${value.toFixed(1)}%`;
 
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <div {...stylex.props(styles.head)}>
-        <CardTitle icon="check">{t('attendance.title')}</CardTitle>
-        <p {...stylex.props(styles.caption)}>{t('attendance.caption')}</p>
-      </div>
+    <DashboardCard>
+      <CardHead
+        icon="check"
+        art="c-gymbag"
+        title={t('attendance.title')}
+        caption={t('attendance.caption')}
+      />
 
       {hasData ? (
         <>
@@ -75,6 +81,7 @@ export function AttendanceRateCard({
             ]}
           />
           <ColumnChart
+            height={140}
             data={data}
             maxValue={100}
             ariaLabel={t('attendance.chartAria')}
@@ -83,9 +90,7 @@ export function AttendanceRateCard({
             valueName={t('attendance.title')}
             noDataLabel={t('noValue')}
           />
-          {data.length > 1 ? (
-            <p {...stylex.props(styles.caption)}>{t('attendance.gapNote')}</p>
-          ) : null}
+          {data.length > 1 ? <p {...stylex.props(styles.note)}>{t('attendance.gapNote')}</p> : null}
         </>
       ) : (
         <EmptyState>{t('attendance.empty')}</EmptyState>
@@ -95,11 +100,11 @@ export function AttendanceRateCard({
         Rendered whether or not there is a chart: a tab with nothing marked is
         exactly the case where the reader most needs to be told why.
       */}
-      <p {...stylex.props(styles.caption)}>
+      <p {...stylex.props(styles.coverage)}>
         {coverage === null
           ? t('attendance.coverageUnknown')
           : t('attendance.coverage', { coverage })}
       </p>
-    </Card>
+    </DashboardCard>
   );
 }

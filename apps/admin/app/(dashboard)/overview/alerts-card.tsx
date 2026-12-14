@@ -1,34 +1,41 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
 import * as stylex from '@stylexjs/stylex';
 import type { DashboardAlert, DashboardOverviewResponse } from '@fit/types';
 import { Icon, type IconName } from '@/components/ui';
 import { EmptyState, timeAgo } from './format';
 import { CardTitle } from '../card-title';
+import { DashboardArt } from '../dashboard-art';
 
 const styles = stylex.create({
-  card: {
-    display: 'flex',
-    flexDirection: 'column',
-    padding: '1.25rem',
-  },
-  cardHeadBaseline: {
+  head: {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: '0.5rem',
     marginBottom: '1rem',
   },
   metaText: {
+    display: 'grid',
+    placeItems: 'center',
+    height: '1.5rem',
+    minWidth: '1.5rem',
+    borderRadius: 'var(--radius-full)',
+    paddingInline: '0.375rem',
+    backgroundColor: 'var(--color-background-muted)',
     fontFamily: 'var(--font-family-code)',
     fontSize: '0.75rem',
     color: 'var(--color-text-secondary)',
   },
   list: {
+    position: 'relative',
+    paddingRight: '6rem',
     listStyle: 'none',
     margin: 0,
-    padding: 0,
+    paddingBlock: 0,
+    paddingLeft: 0,
     display: 'flex',
     flexDirection: 'column',
     gap: '0.5rem',
@@ -48,12 +55,12 @@ const styles = stylex.create({
     borderRadius: 'var(--radius-element)',
   },
   alertToneSuccess: {
-    backgroundColor: 'var(--color-success-muted)',
+    backgroundColor: 'var(--brand-tint)',
     color: 'var(--color-text-accent)',
   },
   alertToneWarning: {
-    backgroundColor: 'var(--color-warning-muted)',
-    color: 'var(--color-warning)',
+    backgroundColor: 'var(--brand-tint)',
+    color: 'var(--brand-ink)',
   },
   alertToneError: {
     backgroundColor: 'var(--color-error-muted)',
@@ -106,11 +113,15 @@ export function AlertsCard({ data }: { data: DashboardOverviewResponse }) {
   const t = useTranslations('admin.dashboard');
   const alerts = data.alerts;
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <div {...stylex.props(styles.cardHeadBaseline)}>
+    <DashboardCard>
+      <div {...stylex.props(styles.head)}>
         <CardTitle icon="bell">{t('alerts.title')}</CardTitle>
         <span {...stylex.props(styles.metaText)}>{alerts.length}</span>
       </div>
+      <DashboardArt
+        name="c-bell"
+        style={{ position: 'absolute', right: 20, bottom: 4, width: 84, height: 84 }}
+      />
       {alerts.length === 0 ? (
         <EmptyState>{t('alerts.empty')}</EmptyState>
       ) : (
@@ -130,6 +141,6 @@ export function AlertsCard({ data }: { data: DashboardOverviewResponse }) {
           ))}
         </ul>
       )}
-    </Card>
+    </DashboardCard>
   );
 }

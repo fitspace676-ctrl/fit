@@ -15,39 +15,28 @@
 // stays locale-free — the Reports drill-down puts English labels on the wire and
 // this deliberately does not copy that.
 
-import * as stylex from '@stylexjs/stylex';
-import { Card } from '@fit/ui-kit';
+import { DashboardCard } from '../work-area';
 import { useTranslations } from 'next-intl';
 import { HEATMAP_COLS } from '@fit/types';
 import { Heatmap } from '../charts';
 import { EmptyState } from '../overview/format';
-import { CardTitle } from '../card-title';
+import { CardHead } from '../card-title';
 
 /** Row order, Monday first — the same order the API fills its rows in. */
 const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
-
-const styles = stylex.create({
-  card: { display: 'flex', flexDirection: 'column', padding: '1.25rem' },
-  head: { marginBottom: '1rem' },
-  caption: {
-    margin: 0,
-    marginTop: '0.125rem',
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.75rem',
-    color: 'var(--color-text-secondary)',
-  },
-});
 
 export function DemandHeatmapCard({ cells }: { cells: number[][] }) {
   const t = useTranslations('admin.dashboard.classes');
   const hasData = cells.some((row) => row.some((value) => value > 0));
 
   return (
-    <Card padding="none" xstyle={styles.card}>
-      <div {...stylex.props(styles.head)}>
-        <CardTitle icon="flame">{t('heatmap.title')}</CardTitle>
-        <p {...stylex.props(styles.caption)}>{t('heatmap.caption')}</p>
-      </div>
+    <DashboardCard>
+      <CardHead
+        icon="flame"
+        art="c-wallclock"
+        title={t('heatmap.title')}
+        caption={t('heatmap.caption')}
+      />
 
       {hasData ? (
         <Heatmap
@@ -59,6 +48,6 @@ export function DemandHeatmapCard({ cells }: { cells: number[][] }) {
       ) : (
         <EmptyState>{t('heatmap.empty')}</EmptyState>
       )}
-    </Card>
+    </DashboardCard>
   );
 }

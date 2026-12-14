@@ -13,7 +13,7 @@
 // scale, so money going out reads as the opposite of money coming in rather than
 // as a second line tangled with the first.
 
-import { useState, type CSSProperties } from 'react';
+import { useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { SingleBucket, type SingleBucketPart } from './single-bucket';
 
@@ -28,17 +28,16 @@ export interface ColumnDatum {
   stack?: number;
 }
 
-const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
-
 const styles = stylex.create({
   // Headroom for the peak's label above the tallest column.
   wrap: {
-    paddingTop: '1.25rem',
+    marginTop: '1.5rem',
+    paddingTop: '1.375rem',
   },
   frame: {
     position: 'relative',
     display: 'grid',
-    gridTemplateColumns: 'auto minmax(0, 1fr)',
+    gridTemplateColumns: 'minmax(0, 1fr)',
     columnGap: '0.625rem',
   },
   yAxis: {
@@ -80,13 +79,10 @@ const styles = stylex.create({
     opacity: 0.6,
   },
   meanLabel: {
-    position: 'absolute',
-    insetInlineEnd: 0,
-    transform: 'translateY(-115%)',
-    paddingInline: '0.375rem',
-    paddingBlock: '0.0625rem',
-    borderRadius: 'var(--radius-full)',
-    backgroundColor: 'var(--color-background-muted)',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '0.5rem',
+    marginTop: '0.75rem',
     fontFamily: 'var(--font-family-code)',
     fontSize: '0.625rem',
     whiteSpace: 'nowrap',
@@ -108,23 +104,23 @@ const styles = stylex.create({
   // away from zero in its own direction.
   up: {
     position: 'absolute',
-    insetInline: '18%',
+    left: '50%',
+    transform: 'translateX(-50%)',
+    width: 'calc(100% - 0.625rem)',
+    maxWidth: '2.75rem',
     borderTopLeftRadius: '4px',
     borderTopRightRadius: '4px',
     backgroundColor: 'var(--chart-series-1)',
-    transitionProperty: 'opacity',
-    transitionDuration: '150ms',
-    transitionTimingFunction: EASE_OUT,
   },
   down: {
     position: 'absolute',
-    insetInline: '18%',
+    left: '50%',
+    transform: 'translateX(-50%)',
+    width: 'calc(100% - 0.625rem)',
+    maxWidth: '2.75rem',
     borderBottomLeftRadius: '4px',
     borderBottomRightRadius: '4px',
-    backgroundColor: 'var(--color-error)',
-    transitionProperty: 'opacity',
-    transitionDuration: '150ms',
-    transitionTimingFunction: EASE_OUT,
+    backgroundColor: 'var(--alert-ink)',
   },
   // While one column is hovered the rest step back, so the read is one bucket.
   dimmed: {
@@ -183,13 +179,13 @@ const styles = stylex.create({
   // The stacked part: its own hue, carrying the column's rounded end.
   stacked: {
     position: 'absolute',
-    insetInline: '18%',
+    left: '50%',
+    transform: 'translateX(-50%)',
+    width: 'calc(100% - 0.625rem)',
+    maxWidth: '2.75rem',
     borderTopLeftRadius: '4px',
     borderTopRightRadius: '4px',
     backgroundColor: 'var(--chart-series-2)',
-    transitionProperty: 'opacity',
-    transitionDuration: '150ms',
-    transitionTimingFunction: EASE_OUT,
   },
   flatTop: {
     borderTopLeftRadius: 0,
@@ -202,7 +198,7 @@ const styles = stylex.create({
     borderTopStyle: 'solid',
     borderTopColor: 'var(--color-border)',
   },
-  swatchDown: { backgroundColor: 'var(--color-error)' },
+  swatchDown: { backgroundColor: 'var(--alert-ink)' },
   xAxis: {
     display: 'flex',
     marginTop: '0.5rem',
@@ -224,14 +220,6 @@ const styles = stylex.create({
   xLabelLast: { justifyContent: 'flex-end' },
 });
 
-/** The smallest 1/2/2.5/5 × 10ⁿ at or above `value`, so ticks land on round figures. */
-function niceCeil(value: number): number {
-  if (value <= 0) return 1;
-  const power = 10 ** Math.floor(Math.log10(value));
-  const step = [1, 2, 2.5, 5, 10].find((m) => m * power >= value) ?? 10;
-  return step * power;
-}
-
 export function ColumnChart({
   data,
   formatValue,
@@ -244,8 +232,10 @@ export function ColumnChart({
   meanLabel,
   maxValue,
   integer,
+  currentLabel,
   noDataLabel = '—',
-  height = 220,
+  height = 168,
+  labelEvery: labelEveryProp,
 }: {
   data: ColumnDatum[];
   /** Renders a figure for the axis, the labels and the tooltip. */
@@ -268,6 +258,10 @@ export function ColumnChart({
   /** What the tooltip says for a `null` bucket. */
   noDataLabel?: string;
   height?: number;
+  /** Optional API bucket key for the current period; defaults to the last measured bucket. */
+  currentLabel?: string;
+  /** Show every n-th x label; for a narrow plot whose labels would collide. */
+  labelEvery?: number;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const n = data.length;
@@ -311,24 +305,18 @@ export function ColumnChart({
   }
 
   // A column's height is its full positive total: the value plus any stacked part.
-  const values = data.map((d) => (d.value ?? 0) + (d.stack ?? 0));
-  const rawUp = niceCeil(Math.max(0, ...values));
-  const upMax = maxValue ?? (integer ? Math.max(2, Math.ceil(rawUp / 2) * 2) : rawUp);
+  const values = data.map((d) => (d.value === null ? 0 : d.value + (d.stack ?? 0)));
+  const rawUp = Math.max(1, ...values);
+  const upMax = Math.max(1, maxValue ?? rawUp);
   const rawDown = Math.max(0, ...data.map((d) => d.negative ?? 0));
-  // At least a fifth of the up range below zero, so the baseline's tick and the
-  // negative tick never collide. Still one scale: only the headroom grows.
-  const downMax =
-    rawDown <= 0
-      ? 0
-      : integer
-        ? Math.max(Math.ceil(rawDown), Math.ceil(upMax * 0.15))
-        : Math.max(niceCeil(rawDown), niceCeil(upMax * 0.15));
+  // Keep the positive plot's height; refunds extend beneath it on the same scale.
+  const downMax = rawDown > 0 ? rawDown + (upMax * 4) / height : 0;
   // One scale for both directions: the baseline sits where the two ranges meet.
   const span = upMax + downMax;
   const baseFromTop = (upMax / span) * 100;
   const y = (value: number) => baseFromTop - (value / span) * 100;
 
-  const ticks = [upMax, upMax / 2, 0, ...(downMax > 0 ? [-downMax] : [])];
+  const ticks = [upMax, upMax / 2, 0];
   const measured = data.filter((d) => d.value !== null);
   const mean =
     meanLabel && measured.length > 2
@@ -336,30 +324,21 @@ export function ColumnChart({
       : null;
 
   const peakIndex = values.reduce((best, v, i) => (v > (values[best] ?? -Infinity) ? i : best), 0);
-  // Thin the axis to about eight dates, counted back from the latest so it always shows.
-  const labelEvery = Math.max(1, Math.ceil(n / 8));
+  // Keep dense date labels readable without changing the underlying buckets.
+  const labelEvery = labelEveryProp ?? (n > 16 ? 4 : n > 10 ? 2 : 1);
+  const currentIndex = currentLabel
+    ? data.findIndex((d) => d.label === currentLabel)
+    : data.reduce((last, d, i) => (d.value === null ? last : i), -1);
   const hovered = hover === null ? null : data[hover];
-  // Columns grow left to right as one wave: ~300ms across the whole chart however
-  // many there are, so a 90-day chart is no slower to arrive than a 7-day one.
-  const growDelay = (i: number) => `${160 + Math.round((i / Math.max(1, n - 1)) * 300)}ms`;
 
   return (
     <div {...stylex.props(styles.wrap)}>
       <div {...stylex.props(styles.frame)}>
-        <div aria-hidden {...stylex.props(styles.yAxis)} style={{ height }}>
-          <span {...stylex.props(styles.tickSizer)}>{formatValue(upMax)}</span>
-          {ticks.map((tick) => (
-            <span key={tick} {...stylex.props(styles.tick)} style={{ top: `${y(tick)}%` }}>
-              {tick < 0 ? `−${formatValue(-tick)}` : formatValue(tick)}
-            </span>
-          ))}
-        </div>
-
         <div
-          role="img"
+          role="group"
           aria-label={ariaLabel}
           {...stylex.props(styles.plot)}
-          style={{ height }}
+          style={{ height: (height * span) / upMax }}
           onPointerLeave={() => setHover(null)}
         >
           {ticks.map((tick) => (
@@ -378,8 +357,24 @@ export function ColumnChart({
                 <div
                   key={d.label}
                   {...stylex.props(styles.column)}
+                  tabIndex={0}
+                  aria-label={`${formatLabel(d.label)}: ${valueName} ${d.value === null ? noDataLabel : formatValue(d.value)}${stackName ? `, ${stackName} ${formatValue(d.stack ?? 0)}` : ''}${negativeName ? `, ${negativeName} ${formatValue(d.negative ?? 0)}` : ''}`}
+                  onFocus={() => setHover(i)}
+                  onBlur={() => setHover(null)}
                   onPointerEnter={() => setHover(i)}
                 >
+                  {d.value === null && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        bottom: `${100 - baseFromTop}%`,
+                        left: '50%',
+                        color: 'var(--color-text-secondary)',
+                      }}
+                    >
+                      —
+                    </span>
+                  )}
                   {d.value !== null && d.value > 0 ? (
                     <span
                       {...stylex.props(
@@ -387,51 +382,42 @@ export function ColumnChart({
                         (d.stack ?? 0) > 0 && styles.flatTop,
                         dim && styles.dimmed,
                       )}
-                      data-grow="up"
-                      style={
-                        {
-                          top: `${y(d.value)}%`,
-                          bottom: `${100 - baseFromTop}%`,
-                          '--grow-delay': growDelay(i),
-                        } as CSSProperties
-                      }
+                      style={{
+                        top: `${y(d.value)}%`,
+                        bottom: `${100 - baseFromTop}%`,
+                      }}
                     >
-                      {i === peakIndex && hover === null && n > 1 && !d.stack ? (
+                      {(i === peakIndex || i === currentIndex) &&
+                      hover === null &&
+                      n > 1 &&
+                      !d.stack ? (
                         <span {...stylex.props(styles.peakLabel)}>{formatValue(d.value)}</span>
                       ) : null}
                     </span>
                   ) : null}
-                  {d.stack && d.stack > 0 ? (
+                  {d.value !== null && d.stack && d.stack > 0 ? (
                     <span
                       {...stylex.props(styles.stacked, dim && styles.dimmed)}
-                      data-grow="up"
-                      style={
-                        {
-                          top: `${y((d.value ?? 0) + d.stack)}%`,
-                          // A 2px surface gap between the two parts of one column.
-                          bottom: `calc(${100 - y(d.value ?? 0)}% + ${d.value ? 2 : 0}px)`,
-                          '--grow-delay': growDelay(i),
-                        } as CSSProperties
-                      }
+                      style={{
+                        top: `${y((d.value ?? 0) + d.stack)}%`,
+                        // A 2px surface gap between the two parts of one column.
+                        bottom: `calc(${100 - y(d.value ?? 0)}% + ${d.value ? 2 : 0}px)`,
+                      }}
                     >
-                      {i === peakIndex && hover === null && n > 1 ? (
+                      {(i === peakIndex || i === currentIndex) && hover === null && n > 1 ? (
                         <span {...stylex.props(styles.peakLabel)}>
                           {formatValue((d.value ?? 0) + d.stack)}
                         </span>
                       ) : null}
                     </span>
                   ) : null}
-                  {d.negative && d.negative > 0 ? (
+                  {d.value !== null && d.negative && d.negative > 0 ? (
                     <span
                       {...stylex.props(styles.down, dim && styles.dimmed)}
-                      data-grow="down"
-                      style={
-                        {
-                          top: `${baseFromTop}%`,
-                          bottom: `${100 - y(-d.negative)}%`,
-                          '--grow-delay': growDelay(i),
-                        } as CSSProperties
-                      }
+                      style={{
+                        top: `${baseFromTop}%`,
+                        bottom: `${100 - y(-d.negative)}%`,
+                      }}
                     />
                   ) : null}
                 </div>
@@ -446,9 +432,6 @@ export function ColumnChart({
                 {...stylex.props(styles.grid, styles.mean)}
                 style={{ top: `${y(mean)}%` }}
               />
-              <span {...stylex.props(styles.meanLabel)} style={{ top: `${y(mean)}%` }}>
-                {meanLabel} {formatValue(integer ? Math.round(mean) : mean)}
-              </span>
             </>
           ) : null}
 
@@ -488,7 +471,6 @@ export function ColumnChart({
       </div>
 
       <div aria-hidden {...stylex.props(styles.frame)}>
-        <span {...stylex.props(styles.yAxis, styles.tickSizer)}>{formatValue(upMax)}</span>
         <div {...stylex.props(styles.xAxis)}>
           {data.map((d, i) => (
             <span
@@ -499,11 +481,20 @@ export function ColumnChart({
                 i === n - 1 && styles.xLabelLast,
               )}
             >
-              {(n - 1 - i) % labelEvery === 0 ? formatLabel(d.label) : ''}
+              {i % labelEvery === 0 ? formatLabel(d.label) : ''}
             </span>
           ))}
         </div>
       </div>
+      {mean !== null && (
+        <div {...stylex.props(styles.meanLabel)}>
+          <span
+            aria-hidden
+            style={{ width: 20, borderTop: '1px dashed var(--color-text-secondary)' }}
+          />
+          {meanLabel} · {formatValue(integer ? Math.round(mean) : mean)}
+        </div>
+      )}
     </div>
   );
 }
