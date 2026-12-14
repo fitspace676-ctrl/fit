@@ -330,11 +330,9 @@ export class SubscriptionFreezeService {
       if (!subscription) {
         throw this.subscriptionNotFound();
       }
-      if (
-        subscription.status !== SubscriptionStatus.FROZEN ||
-        !subscription.frozenAt ||
-        !subscription.frozenUntil
-      ) {
+      // `frozenUntil` may be null: a pause imported without an end date is still a
+      // pause, and resuming it by hand is the only way it ever ends.
+      if (subscription.status !== SubscriptionStatus.FROZEN || !subscription.frozenAt) {
         throw new ConflictException({
           message: 'This subscription is not frozen',
           code: 'NOT_FROZEN',

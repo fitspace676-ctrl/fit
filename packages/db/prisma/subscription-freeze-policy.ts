@@ -76,11 +76,13 @@ export function freezeUntil(startDate: Date, durationDays: number): Date {
  * `now` — the amount `currentPeriodEnd` is pushed out to give the paused-for time
  * back. Measured from `frozenAt` and capped at `frozenUntil` (resuming after the
  * scheduled end never credits more than the booked duration; the early-unfreeze
- * case credits only the elapsed days). Never negative — a resume at or before the
- * freeze started compensates nothing.
+ * case credits only the elapsed days). An open-ended pause — `frozenUntil` is `null`,
+ * as on a membership imported from a system whose pauses carry no end date — has no
+ * booked duration to cap at, so it credits every day up to `now`. Never negative — a
+ * resume at or before the freeze started compensates nothing.
  */
-export function resumeExtensionDays(frozenAt: Date, frozenUntil: Date, now: Date): number {
-  const cappedNow = now.getTime() > frozenUntil.getTime() ? frozenUntil : now;
+export function resumeExtensionDays(frozenAt: Date, frozenUntil: Date | null, now: Date): number {
+  const cappedNow = frozenUntil && now.getTime() > frozenUntil.getTime() ? frozenUntil : now;
   const elapsedMs = cappedNow.getTime() - frozenAt.getTime();
   if (elapsedMs <= 0) {
     return 0;
