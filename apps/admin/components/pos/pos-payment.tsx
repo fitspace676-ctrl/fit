@@ -76,9 +76,13 @@ const styles = stylex.create({
   dialog: {
     display: 'flex',
     width: '100%',
-    maxWidth: '28rem',
+    maxWidth: '32rem',
+    // Never taller than the screen: the middle scrolls, the total and the buttons stay.
+    maxHeight: 'calc(100dvh - 2rem)',
+    boxSizing: 'border-box',
     flexDirection: 'column',
     gap: '1rem',
+    overflow: 'hidden',
     borderRadius: 'var(--radius-container)',
     borderWidth: '1px',
     borderStyle: 'solid',
@@ -88,7 +92,24 @@ const styles = stylex.create({
     boxShadow: '0 24px 60px -20px var(--color-shadow)',
     outline: 'none',
   },
+  /** One size whatever is picked or however many methods the gym has: the rest scrolls. */
+  dialogPaying: { height: '36rem' },
+  /** The scrolling part; its padding keeps the selection rings from being cut. */
+  body: {
+    display: 'flex',
+    flexGrow: 1,
+    minHeight: 0,
+    flexDirection: 'column',
+    gap: '1rem',
+    overflowY: 'auto',
+    scrollbarWidth: 'thin',
+    scrollbarColor: 'var(--color-border-emphasized) transparent',
+    overscrollBehavior: 'contain',
+    marginInline: '-0.25rem',
+    padding: '0.25rem',
+  },
   titleRow: {
+    flexShrink: 0,
     display: 'flex',
     alignItems: 'baseline',
     justifyContent: 'space-between',
@@ -108,10 +129,8 @@ const styles = stylex.create({
     fontVariantNumeric: 'tabular-nums',
     color: 'var(--color-text-primary)',
   },
-  // Flex, not a fixed three-column grid: a gym that offers only cash + card gets
-  // two buttons sharing the row rather than an empty third column. Wrapping, with
-  // a basis of a third of the row: a gym with more than three methods gets more
-  // rows of up to three, which still fit a 390pt-wide phone.
+  // Flex, not a fixed grid: a gym that offers a single method gets one full-width
+  // button. Two to a row, so a Georgian label fits on its line.
   methodGrid: {
     display: 'flex',
     flexWrap: 'wrap',
@@ -121,15 +140,16 @@ const styles = stylex.create({
     display: 'flex',
     flexGrow: 1,
     flexShrink: 1,
-    flexBasis: 'calc((100% - 1rem) / 3)',
+    flexBasis: 'calc((100% - 0.5rem) / 2)',
     minWidth: '5.5rem',
     flexDirection: 'column',
     alignItems: 'center',
-    gap: '0.25rem',
+    justifyContent: 'center',
+    gap: '0.125rem',
     borderRadius: 'var(--radius-container)',
     borderWidth: '1px',
     borderStyle: 'solid',
-    padding: '0.75rem',
+    padding: '0.625rem',
     textAlign: 'center',
     transitionProperty: 'color, background-color, border-color, box-shadow',
     transitionDuration: '150ms',
@@ -320,6 +340,7 @@ const styles = stylex.create({
     textTransform: 'uppercase',
   },
   errorCard: {
+    flexShrink: 0,
     display: 'flex',
     alignItems: 'center',
     gap: '0.5rem',
@@ -340,9 +361,13 @@ const styles = stylex.create({
     color: 'var(--color-error)',
   },
   footer: {
+    flexShrink: 0,
     display: 'flex',
     gap: '0.5rem',
-    paddingTop: '0.25rem',
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    paddingTop: '1rem',
   },
   flex1: {
     flexGrow: 1,
@@ -357,6 +382,8 @@ const styles = stylex.create({
 
   // PaymentSuccess.
   successRoot: {
+    minHeight: 0,
+    overflowY: 'auto',
     display: 'flex',
     flexDirection: 'column',
     gap: '1rem',
@@ -670,6 +697,12 @@ export function PosPayment({
     }
   }, [method, picked, setPaymentMethod]);
 
+  // The cash box opens below the methods, so it is brought into view with its change line.
+  const cashRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (method === 'cash') cashRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [method]);
+
   const cashShort = method === 'cash' && cashTendered < total;
   const canComplete =
     total > 0 &&
@@ -784,7 +817,7 @@ export function PosPayment({
         aria-label={t('title')}
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
-        {...stylex.props(styles.dialog)}
+        {...stylex.props(styles.dialog, completed === null && styles.dialogPaying)}
       >
         {completed ? (
           <PaymentSuccess sale={completed} receipt={receipt} onFinish={finish} />
@@ -795,164 +828,168 @@ export function PosPayment({
               <span {...stylex.props(styles.titleTotal)}>{formatPrice(total, currency)}</span>
             </div>
 
-            {planId && member && held ? (
-              <div {...stylex.props(styles.startRow)}>
-                <span id="pos-start-label" {...stylex.props(styles.promoLabel)}>
-                  {t('startWhen')}
-                </span>
-                <div
-                  role="radiogroup"
-                  aria-labelledby="pos-start-label"
-                  {...stylex.props(styles.startChoices)}
-                >
-                  {startChoices.map((choice) => (
+            <div {...stylex.props(styles.body)}>
+              {planId && member && held ? (
+                <div {...stylex.props(styles.startRow)}>
+                  <span id="pos-start-label" {...stylex.props(styles.promoLabel)}>
+                    {t('startWhen')}
+                  </span>
+                  <div
+                    role="radiogroup"
+                    aria-labelledby="pos-start-label"
+                    {...stylex.props(styles.startChoices)}
+                  >
+                    {startChoices.map((choice) => (
+                      <button
+                        key={choice}
+                        type="button"
+                        role="radio"
+                        aria-checked={choice === startChoice}
+                        onClick={() => setPickedChoice(choice)}
+                        {...stylex.props(
+                          styles.startChoice,
+                          choice === startChoice ? styles.methodBtnSelected : styles.methodBtnIdle,
+                        )}
+                      >
+                        {t(`startChoice.${choice}`)}
+                      </button>
+                    ))}
+                  </div>
+                  {startChoice === 'DATE' ? (
+                    <input
+                      id="pos-start-date"
+                      type="date"
+                      aria-label={t('startDate')}
+                      min={earliestStart}
+                      max={latestStart}
+                      value={startDate}
+                      onChange={(event) => setPickedStart(event.target.value)}
+                      {...stylex.props(styles.promoInput)}
+                    />
+                  ) : null}
+                  {!held.renewal && heldUntilDay && heldUntilDay > today ? (
+                    <p {...stylex.props(styles.heldNote)}>
+                      {t('heldUntil', { date: day(held.heldUntil!) })}
+                    </p>
+                  ) : null}
+                  {!startDateValid ? (
+                    <p role="alert" {...stylex.props(styles.heldNote)}>
+                      {t('startDateInvalid')}
+                    </p>
+                  ) : renewal || startDate !== today ? (
+                    <p role="status" {...stylex.props(styles.chargedTo)}>
+                      {renewal
+                        ? t('renewal', { from: day(renewal.from), until: day(renewal.until) })
+                        : t('startsOn', { date: dayLabel(startDate) })}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <div {...stylex.props(styles.methodGrid)}>
+                {methods.map((entry) => {
+                  // A member-account method needs an account to charge, whatever the
+                  // gym named it.
+                  const disabled = entry.kind === 'member_account' && member === null;
+                  const selected = methodId === entry.id;
+                  const text = textOf(entry);
+                  return (
                     <button
-                      key={choice}
+                      key={entry.id}
                       type="button"
-                      role="radio"
-                      aria-checked={choice === startChoice}
-                      onClick={() => setPickedChoice(choice)}
+                      disabled={disabled}
+                      aria-pressed={selected}
+                      onClick={() => setPaymentMethod(entry.kind, entry.id)}
                       {...stylex.props(
-                        styles.startChoice,
-                        choice === startChoice ? styles.methodBtnSelected : styles.methodBtnIdle,
+                        styles.methodBtn,
+                        selected ? styles.methodBtnSelected : styles.methodBtnIdle,
                       )}
                     >
-                      {t(`startChoice.${choice}`)}
+                      <span {...stylex.props(styles.methodLabel)}>{text.label}</span>
+                      {text.hint ? (
+                        <span {...stylex.props(styles.methodHint)}>{text.hint}</span>
+                      ) : null}
                     </button>
-                  ))}
-                </div>
-                {startChoice === 'DATE' ? (
-                  <input
-                    id="pos-start-date"
-                    type="date"
-                    aria-label={t('startDate')}
-                    min={earliestStart}
-                    max={latestStart}
-                    value={startDate}
-                    onChange={(event) => setPickedStart(event.target.value)}
-                    {...stylex.props(styles.promoInput)}
-                  />
-                ) : null}
-                {!held.renewal && heldUntilDay && heldUntilDay > today ? (
-                  <p {...stylex.props(styles.heldNote)}>
-                    {t('heldUntil', { date: day(held.heldUntil!) })}
-                  </p>
-                ) : null}
-                {!startDateValid ? (
-                  <p role="alert" {...stylex.props(styles.heldNote)}>
-                    {t('startDateInvalid')}
-                  </p>
-                ) : renewal || startDate !== today ? (
-                  <p role="status" {...stylex.props(styles.chargedTo)}>
-                    {renewal
-                      ? t('renewal', { from: day(renewal.from), until: day(renewal.until) })
-                      : t('startsOn', { date: dayLabel(startDate) })}
-                  </p>
-                ) : null}
+                  );
+                })}
               </div>
-            ) : null}
 
-            <div {...stylex.props(styles.methodGrid)}>
-              {methods.map((entry) => {
-                // A member-account method needs an account to charge, whatever the
-                // gym named it.
-                const disabled = entry.kind === 'member_account' && member === null;
-                const selected = methodId === entry.id;
-                const text = textOf(entry);
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    disabled={disabled}
-                    aria-pressed={selected}
-                    onClick={() => setPaymentMethod(entry.kind, entry.id)}
-                    {...stylex.props(
-                      styles.methodBtn,
-                      selected ? styles.methodBtnSelected : styles.methodBtnIdle,
-                    )}
-                  >
-                    <span {...stylex.props(styles.methodLabel)}>{text.label}</span>
-                    {text.hint ? (
-                      <span {...stylex.props(styles.methodHint)}>{text.hint}</span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
+              {method === 'member_account' && member !== null ? (
+                <p {...stylex.props(styles.chargedTo)}>{t('chargedTo', { name: member.name })}</p>
+              ) : null}
 
-            {method === 'member_account' && member !== null ? (
-              <p {...stylex.props(styles.chargedTo)}>{t('chargedTo', { name: member.name })}</p>
-            ) : null}
-
-            {method === 'cash' ? (
-              <div {...stylex.props(styles.cashSection)}>
-                <label {...stylex.props(styles.cashLabel)}>
-                  <span>{t('cashReceived')}</span>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    autoFocus
-                    // Bound to the raw text, not to a re-formatted store value: rendering
-                    // `toFixed(2)` back into the box on every keystroke rewrote what the
-                    // operator was typing (and made a backspace impossible, since "50.0"
-                    // re-parsed straight back to "50.00"). The store still holds the
-                    // parsed minor-unit amount that the totals derive from.
-                    value={cashText}
-                    onChange={(event) => {
-                      setCashText(event.target.value);
-                      setCashTendered(inputToMinor(event.target.value) ?? 0);
-                    }}
-                    placeholder="0.00"
-                    aria-label={t('cashReceived')}
-                    {...stylex.props(styles.cashInput)}
-                  />
-                </label>
-
-                <div {...stylex.props(styles.quickRow)}>
-                  {quickTenders.map((amount) => (
-                    <button
-                      key={amount}
-                      type="button"
-                      onClick={() => {
-                        // A quick tender sets both, so the box shows what it charged.
-                        setCashTendered(amount);
-                        setCashText(minorToInput(amount));
+              {method === 'cash' ? (
+                <div ref={cashRef} {...stylex.props(styles.cashSection)}>
+                  <label {...stylex.props(styles.cashLabel)}>
+                    <span>{t('cashReceived')}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      autoFocus
+                      // Bound to the raw text, not to a re-formatted store value: rendering
+                      // `toFixed(2)` back into the box on every keystroke rewrote what the
+                      // operator was typing (and made a backspace impossible, since "50.0"
+                      // re-parsed straight back to "50.00"). The store still holds the
+                      // parsed minor-unit amount that the totals derive from.
+                      value={cashText}
+                      onChange={(event) => {
+                        setCashText(event.target.value);
+                        setCashTendered(inputToMinor(event.target.value) ?? 0);
                       }}
-                      {...stylex.props(styles.quickBtn)}
+                      placeholder="0.00"
+                      aria-label={t('cashReceived')}
+                      {...stylex.props(styles.cashInput)}
+                    />
+                  </label>
+
+                  <div {...stylex.props(styles.quickRow)}>
+                    {quickTenders.map((amount) => (
+                      <button
+                        key={amount}
+                        type="button"
+                        onClick={() => {
+                          // A quick tender sets both, so the box shows what it charged.
+                          setCashTendered(amount);
+                          setCashText(minorToInput(amount));
+                        }}
+                        {...stylex.props(styles.quickBtn)}
+                      >
+                        {amount === total ? t('exact') : formatPrice(amount, currency)}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div {...stylex.props(styles.changeRow)}>
+                    <span {...stylex.props(styles.changeLabel)}>
+                      {cashShort ? t('stillOwed') : t('changeDue')}
+                    </span>
+                    <span
+                      {...stylex.props(styles.changeValue, cashShort && styles.changeValueShort)}
                     >
-                      {amount === total ? t('exact') : formatPrice(amount, currency)}
-                    </button>
-                  ))}
+                      {formatPrice(cashShort ? total - cashTendered : changeDue, currency)}
+                    </span>
+                  </div>
                 </div>
+              ) : null}
 
-                <div {...stylex.props(styles.changeRow)}>
-                  <span {...stylex.props(styles.changeLabel)}>
-                    {cashShort ? t('stillOwed') : t('changeDue')}
-                  </span>
-                  <span {...stylex.props(styles.changeValue, cashShort && styles.changeValueShort)}>
-                    {formatPrice(cashShort ? total - cashTendered : changeDue, currency)}
-                  </span>
-                </div>
+              <div {...stylex.props(styles.promoRow)}>
+                <label htmlFor="pos-promo" {...stylex.props(styles.promoLabel)}>
+                  {t('promoLabel')}
+                </label>
+                <input
+                  id="pos-promo"
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={64}
+                  value={promoCode}
+                  disabled={saving}
+                  placeholder={t('promoPlaceholder')}
+                  onChange={(event) => setPromoCode(event.target.value)}
+                  {...stylex.props(styles.promoInput)}
+                />
               </div>
-            ) : null}
-
-            <div {...stylex.props(styles.promoRow)}>
-              <label htmlFor="pos-promo" {...stylex.props(styles.promoLabel)}>
-                {t('promoLabel')}
-              </label>
-              <input
-                id="pos-promo"
-                type="text"
-                autoComplete="off"
-                spellCheck={false}
-                maxLength={64}
-                value={promoCode}
-                disabled={saving}
-                placeholder={t('promoPlaceholder')}
-                onChange={(event) => setPromoCode(event.target.value)}
-                {...stylex.props(styles.promoInput)}
-              />
             </div>
 
             {saveError !== null ? (
