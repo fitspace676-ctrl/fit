@@ -27,6 +27,7 @@ import { Prisma } from '@fit/db';
 import { AutomationExecutorService } from '../automation/automation-executor.service';
 import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import { TenantContext } from '../common/tenant/tenant.context';
+import { isUpcoming, pushUpcoming } from './subscription-periods';
 
 /** The interactive-transaction client the extended tenant client hands to a
  * `$transaction` callback — the full model surface minus the session-management
@@ -131,6 +132,7 @@ export class SubscriptionFreezeService {
           id: true,
           status: true,
           freezeDaysUsed: true,
+          currentPeriodStart: true,
           plan: { select: { freezeDaysPerPeriod: true } },
         },
       });
@@ -141,6 +143,14 @@ export class SubscriptionFreezeService {
         throw new ConflictException({
           message: 'This subscription is already frozen',
           code: 'ALREADY_FROZEN',
+        });
+      }
+
+      // Bought for a later day: there is nothing to pause yet.
+      if (isUpcoming(subscription, new Date())) {
+        throw new ConflictException({
+          message: 'This subscription has not started yet',
+          code: 'SUBSCRIPTION_NOT_FREEZABLE',
         });
       }
 
@@ -321,6 +331,9 @@ export class SubscriptionFreezeService {
         where,
         select: {
           id: true,
+          gymId: true,
+          memberId: true,
+          planId: true,
           status: true,
           frozenAt: true,
           frozenUntil: true,
@@ -356,6 +369,11 @@ export class SubscriptionFreezeService {
           currentPeriodEnd: newPeriodEnd,
         },
       });
+      await pushUpcoming(
+        tx,
+        { ...subscription, from: subscription.currentPeriodEnd, end: newPeriodEnd },
+        new Date(),
+      );
 
       return { newPeriodEnd: newPeriodEnd.toISOString() };
     });

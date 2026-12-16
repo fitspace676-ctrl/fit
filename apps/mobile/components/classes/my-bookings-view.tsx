@@ -548,10 +548,14 @@ export function MyBookingsView({ onBrowseClasses }: MyBookingsViewProps) {
                         testID={`bookings-session-${session.id}`}
                         icon="dumbbell"
                         title={session.serviceName}
-                        hint={`${when} · ${session.staffName}`}
-                        // NO onPress and NO cancel: a member can book a session
-                        // and cannot release one — `admin/service-sessions/:id/
-                        // cancel` is `ClassWrite`. See the header.
+                        hint={`${when} · ${session.staffName}${
+                          session.pack ? ` · ${t('services.mine.pack')}` : ''
+                        }`}
+                        // Opens the service, where a pack session can be
+                        // given up beside the times it could move to.
+                        onPress={() => {
+                          router.push(`/services/${session.serviceId}`);
+                        }}
                         accessibilityLabel={`${session.serviceName}, ${when}, ${session.staffName}`}
                       />
                     );

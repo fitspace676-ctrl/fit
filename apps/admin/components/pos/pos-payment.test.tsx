@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NextIntlClientProvider } from 'next-intl';
 import type { GymPaymentMethod } from '@fit/types';
+import type { PosMemberRow } from '@/app/(dashboard)/pos/actions';
 import messages from '@fit/i18n/locales/en.json';
 
 const recordPosSaleAction = vi.fn();
+const fetchPosRenewalAction = vi.fn();
 vi.mock('@/app/(dashboard)/pos/actions', () => ({
   recordPosSaleAction: (...args: unknown[]): unknown => recordPosSaleAction(...args) as unknown,
   emailReceiptAction: vi.fn(),
+  fetchPosRenewalAction: (...args: unknown[]): unknown => fetchPosRenewalAction(...args) as unknown,
 }));
 
 const { PosPayment } = await import('./pos-payment');
@@ -37,12 +40,12 @@ const METHODS: GymPaymentMethod[] = [
   method({ id: 'pm_balance', name: 'Club balance', kind: 'member_account' }),
 ];
 
-/** A walk-in sale: no member attached. */
-function renderPayment() {
+/** A walk-in sale unless a member is given. */
+function renderPayment(member: PosMemberRow | null = null) {
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
       <PosPayment
-        member={null}
+        member={member}
         methods={METHODS}
         receipt={{ emailEnabled: false, printEnabled: false }}
         onClose={() => undefined}
@@ -82,6 +85,104 @@ describe('PosPayment', () => {
   it('keeps a member-account method unavailable for a walk-in', () => {
     renderPayment();
     expect(screen.getByRole('button', { name: 'Club balance' })).toBeDisabled();
+  });
+
+  it('shows when a held plan is extended to, and sends the end it was shown', async () => {
+    const user = userEvent.setup();
+    usePosCart.getState().clear();
+    usePosCart.getState().addItem({
+      productId: 'plan_test',
+      planId: 'plan_test',
+      name: 'Monthly',
+      unitPrice: 12000,
+      currency: 'GEL',
+    });
+    const from = '2026-12-31T10:00:00.000Z';
+    fetchPosRenewalAction.mockResolvedValue({
+      ok: true,
+      data: { renewal: { from, until: '2027-01-31T10:00:00.000Z' }, heldUntil: from },
+    });
+    renderPayment({ id: 'member_test', name: 'Test Member' } as PosMemberRow);
+    const notice = await screen.findByRole('status');
+    expect(notice).toHaveTextContent('Dec 31, 2026');
+    expect(notice).toHaveTextContent('Jan 31, 2027');
+    await user.click(screen.getByRole('button', { name: /Front terminal/ }));
+    await user.click(screen.getByRole('button', { name: messages.admin.pos.payment.complete }));
+    await waitFor(() =>
+      expect(recordPosSaleAction).toHaveBeenCalledWith(
+        expect.objectContaining({ planId: 'plan_test', renewFrom: from }),
+      ),
+    );
+  });
+
+  it('sells a held plan to start on a later day as a separate membership', async () => {
+    const user = userEvent.setup();
+    usePosCart.getState().clear();
+    usePosCart.getState().addItem({
+      productId: 'plan_test',
+      planId: 'plan_test',
+      name: 'Monthly',
+      unitPrice: 12000,
+      currency: 'GEL',
+    });
+    const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+    const from = at(10);
+    const later = at(20).slice(0, 10);
+    fetchPosRenewalAction.mockResolvedValue({
+      ok: true,
+      data: { renewal: { from, until: at(40) }, heldUntil: from },
+    });
+    renderPayment({ id: 'member_test', name: 'Test Member' } as PosMemberRow);
+    // The usual choice first: when the held one ends. A day is asked for only on request.
+    const { startChoice, startDate } = messages.admin.pos.payment;
+    expect(await screen.findByRole('radio', { name: startChoice.AFTER })).toBeChecked();
+    expect(screen.queryByRole('radio', { name: startChoice.NOW })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(startDate)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: startChoice.DATE }));
+    const field = screen.getByLabelText(startDate);
+    await user.click(screen.getByRole('button', { name: /Front terminal/ }));
+
+    // Not before the held one ends.
+    fireEvent.change(field, { target: { value: at(3).slice(0, 10) } });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: messages.admin.pos.payment.complete }),
+    ).toBeDisabled();
+
+    fireEvent.change(field, { target: { value: later } });
+    await user.click(screen.getByRole('button', { name: messages.admin.pos.payment.complete }));
+    await waitFor(() => expect(recordPosSaleAction).toHaveBeenCalledTimes(1));
+    const input = recordPosSaleAction.mock.calls[0]![0] as Record<string, unknown>;
+    expect(input).toMatchObject({ planId: 'plan_test', startDate: later });
+    expect(input).not.toHaveProperty('renewFrom');
+  });
+
+  it('lets another plan follow the held one, or start today alongside it', async () => {
+    const user = userEvent.setup();
+    const sell = async (choice: 'AFTER' | 'NOW') => {
+      usePosCart.getState().clear();
+      usePosCart.getState().addItem({
+        productId: 'plan_test',
+        planId: 'plan_test',
+        name: 'Monthly',
+        unitPrice: 12000,
+        currency: 'GEL',
+      });
+      fetchPosRenewalAction.mockResolvedValue({ ok: true, data: { renewal: null, heldUntil } });
+      const { unmount } = renderPayment({ id: 'member_test', name: 'Test' } as PosMemberRow);
+      const { startChoice, complete } = messages.admin.pos.payment;
+      await user.click(await screen.findByRole('radio', { name: startChoice[choice] }));
+      await user.click(screen.getByRole('button', { name: /Front terminal/ }));
+      await user.click(screen.getByRole('button', { name: complete }));
+      await waitFor(() => expect(recordPosSaleAction).toHaveBeenCalledTimes(1));
+      const input = recordPosSaleAction.mock.calls[0]![0] as { startDate?: string };
+      recordPosSaleAction.mockClear();
+      unmount();
+      return input.startDate;
+    };
+    const heldUntil = `${new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10)}T10:00:00.000Z`;
+    expect(await sell('AFTER')).toBe(heldUntil.slice(0, 10));
+    expect(await sell('NOW')).toBeUndefined();
   });
 
   it('records the picked method by id, with its kind and its name', async () => {

@@ -11,6 +11,7 @@ import {
 import {
   AutomationTriggerType,
   OrderStatus,
+  PackagePlanStatus,
   PaymentMethod as DbPaymentMethod,
   PaymentStatus,
   Prisma,
@@ -56,6 +57,7 @@ import { SubscriptionEnrollmentService } from '../subscriptions/subscription-enr
 import { PromoRedemptionService } from '../marketing/promo-redemption.service';
 import { AutomationExecutorService } from '../automation/automation-executor.service';
 import { dispatchSaleAutomation } from './order-automation';
+import { mintCreditPack } from '../payments/order-fulfilment';
 import { ProviderRefundService } from '../payments/provider-refund.service';
 import { resolveSaleMethod } from '../payment-methods/payment-methods.service';
 
@@ -173,7 +175,7 @@ export class OrdersService {
       throw new ForbiddenException('Tenant scope is required to record a sale');
     }
 
-    const { memberId, planId, locationId } = input;
+    const { memberId, planId, packId, locationId } = input;
     // Ringing up a discount is its own capability (`discount:apply`), checked here
     // because it depends on the body, not the route.
     if (input.promoCode) {
@@ -183,6 +185,13 @@ export class OrdersService {
       // The schema already refuses this; re-asserted so a direct API caller can't
       // reach the enrolment below without a member to enrol.
       throw new BadRequestException('A membership sale must be attached to a member');
+    }
+
+    if (packId) {
+      assertPermission(this.tenant.role, Permission.PtPackageSell);
+      if (!memberId) {
+        throw new BadRequestException('A pack sale must be attached to a member');
+      }
     }
 
     // Settings → Payment methods decides what the gym accepts. The till only
@@ -210,9 +219,38 @@ export class OrdersService {
       throw new BadRequestException('A member-account sale must be attached to a member');
     }
 
+    // Resolved before anything is written: a pack taken off sale refuses the sale.
+    const pack = packId
+      ? await this.prisma.client.packagePlan.findFirst({
+          where: { id: packId, status: PackagePlanStatus.ACTIVE, sessionCount: { gt: 0 } },
+          select: {
+            id: true,
+            name: true,
+            sessionCount: true,
+            creditValidityDays: true,
+            serviceId: true,
+          },
+        })
+      : null;
+    if (packId && !pack) {
+      throw new ConflictException({
+        message: 'This pack is no longer on sale',
+        code: 'PACK_UNAVAILABLE',
+      });
+    }
+
     // Enrol first — see the note above on why this precedes the payment.
     if (planId && memberId) {
-      await this.enrollment.enrollMember(memberId, planId);
+      const { subscription } = await this.enrollment.enrollMember(memberId, planId, {
+        renewFrom: input.renewFrom,
+        startDate: input.startDate,
+      });
+      if (input.renewFrom) {
+        void this.automation.dispatchForGym(gymId, AutomationTriggerType.membership_renewed, {
+          entityId: subscription.id,
+          entityType: 'subscription',
+        });
+      }
     }
 
     // A service line must name an ACTIVE service of this gym. Resolved once for
@@ -251,7 +289,7 @@ export class OrdersService {
       gymId,
       code: input.promoCode,
       amount: receipt.total,
-      scope: planId ? 'subscriptions' : 'products',
+      scope: planId ? 'subscriptions' : pack ? 'packages' : 'products',
       memberId: memberId ?? null,
       // The till's branch, so a code exclusive to another branch is refused here
       // rather than honoured at every desk. A till that sends no branch — a
@@ -275,6 +313,7 @@ export class OrdersService {
           currency: receipt.currency,
           status: OrderStatus.PAID,
           memberId: memberId ?? null,
+          packageId: pack?.id ?? null,
           // The branch the till belongs to, when the gym runs more than one.
           locationId: locationId ?? null,
           // The operator behind the till, for the sales-by-staff report. Null when
@@ -312,6 +351,19 @@ export class OrdersService {
         },
         select: { id: true },
       });
+
+      if (pack && memberId) {
+        await mintCreditPack(tx, {
+          gymId,
+          memberId,
+          orderId: order.id,
+          planId: pack.id,
+          name: pack.name,
+          credits: pack.sessionCount ?? 0,
+          validityDays: pack.creditValidityDays,
+          serviceId: pack.serviceId,
+        });
+      }
 
       if (promo) {
         await this.promos.consume(tx, {

@@ -29,12 +29,15 @@ export type MeSubscriptionStatus = z.infer<typeof meSubscriptionStatusSchema>;
  *
  * - `mode` — `manual`: paid by hand each period on the gym's online checkout (no
  *   card stored, nothing charged automatically; unpaid at period end → past due →
- *   grace → expired). `auto`: renewed by the billing job / at the desk — nothing
+ *   grace → expired), or bought at the desk of a gym that takes online payments.
+ *   `auto`: renewed by the billing job / at the desk — nothing
  *   for the member to pay here. `none`: the membership is over (cancelled /
  *   expired).
  * - `canPayNow` — `POST /me/subscription/pay` would open (or hand back) a
- *   checkout: a manual membership, not frozen or cancelling, whose period ends
- *   within 7 days or that is past due, at a gym whose online payments are on.
+ *   checkout. At any time: any running membership, at a gym whose online payments
+ *   are on.
+ * - `nextPeriodStart` / `nextPeriodEnd` — the period that payment would buy: it
+ *   starts where the current one ends, so no paid day is lost. Absent on an older API.
  * - `dueAt` — when the next payment falls due (the current period end), ISO; null
  *   for `none`.
  * - `amount` / `currency` — what the next period costs (MINOR units).
@@ -48,6 +51,8 @@ export const meSubscriptionPaymentSchema = z.object({
   amount: z.number().int().nonnegative(),
   currency: z.string(),
   pendingOrderId: z.string().nullable(),
+  nextPeriodStart: z.string().optional(),
+  nextPeriodEnd: z.string().optional(),
 });
 export type MeSubscriptionPayment = z.infer<typeof meSubscriptionPaymentSchema>;
 

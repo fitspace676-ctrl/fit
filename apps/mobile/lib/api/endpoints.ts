@@ -320,10 +320,22 @@ export const ENDPOINTS = {
     path: '/me/service-sessions',
     permission: [Permission.ClassBook],
   },
+  /** `GET /me/service-sessions/pack-slots?serviceId&from&to` — slots for holders of the caller's pack. */
+  listPackSlots: {
+    method: 'GET',
+    path: '/me/service-sessions/pack-slots',
+    permission: [Permission.ClassBook],
+  },
   /** `POST /me/service-sessions/:id/book` — claim a slot; raises an invoice. */
   bookServiceSession: {
     method: 'POST',
     path: '/me/service-sessions/:id/book',
+    permission: [Permission.ClassBook],
+  },
+  /** `POST /me/service-sessions/:id/cancel` — give up a session booked on a pack. */
+  cancelServiceSession: {
+    method: 'POST',
+    path: '/me/service-sessions/:id/cancel',
     permission: [Permission.ClassBook],
   },
 

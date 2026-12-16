@@ -18,6 +18,7 @@ import { Link } from '@/src/i18n/navigation';
 import { RenewalPayment } from './renewal-payment';
 import { FreezeCard } from './freeze-card';
 import { ChangePlanButton } from './change-plan-modal';
+import { ServicePacks } from '@/src/components/services/ServicePacks';
 import { BuyCreditsCard } from './buy-credits-card';
 import { createDateTimeFormat } from '@fit/i18n';
 
@@ -377,6 +378,8 @@ export default async function MembershipPage({ params }: { params: Promise<{ loc
   ]);
 
   const credits = totalRemainingCredits(creditPacks);
+  const servicePacks = creditPacks.filter((pack) => pack.serviceId);
+  const servicePacksOnSale = catalogue.filter((pack) => pack.serviceId);
   const attended = bookings.filter((b) => b.status === 'ATTENDED').length;
   // Live membership (GET /me/subscription) is the single source of truth: plan,
   // status, billing dates and freeze allowance all come straight off the wire.
@@ -410,7 +413,10 @@ export default async function MembershipPage({ params }: { params: Promise<{ loc
             came with. */}
         <ChangePlanButton
           gymId={gymId}
-          currentPlanIds={subscriptions.flatMap((sub) => (sub.planId ? [sub.planId] : []))}
+          timeZone={timeZone}
+          held={subscriptions.flatMap((sub) =>
+            sub.currentPeriodEnd ? [{ planId: sub.planId, until: sub.currentPeriodEnd }] : [],
+          )}
           hasMembership={hasMembership}
         />
       </div>
@@ -435,6 +441,17 @@ export default async function MembershipPage({ params }: { params: Promise<{ loc
         const terminal = subStatus === 'CANCELED' || subStatus === 'EXPIRED';
         const pendingCancel = sub?.cancelAtPeriodEnd ?? false;
         const renewing = sub !== null && !pendingCancel && !terminal;
+        const upcoming = Boolean(
+          sub?.currentPeriodStart && new Date(sub.currentPeriodStart) > new Date(),
+        );
+        // The same plan bought again to follow this one.
+        const followed = subscriptions.some(
+          (other) =>
+            sub?.planId != null &&
+            other.id !== sub.id &&
+            other.planId === sub.planId &&
+            (other.currentPeriodEnd ?? '') > (sub.currentPeriodEnd ?? ''),
+        );
         return (
           <Fragment key={sub?.id ?? index}>
             <RenewalPayment
@@ -444,7 +461,7 @@ export default async function MembershipPage({ params }: { params: Promise<{ loc
               subscriptionId={sub?.id}
             />
 
-            <section {...stylex.props(styles.twoCol, !sub && styles.oneCol)}>
+            <section {...stylex.props(styles.twoCol, (!sub || upcoming) && styles.oneCol)}>
               {/* Current plan */}
               <div {...stylex.props(styles.planCard)}>
                 <div {...stylex.props(styles.planTop)}>
@@ -453,8 +470,12 @@ export default async function MembershipPage({ params }: { params: Promise<{ loc
                   </span>
                   {sub ? (
                     <Badge
-                      tone={STATUS_TONE[sub.status] ?? 'neutral'}
-                      label={t(`status.${sub.status}`)}
+                      tone={upcoming ? 'neutral' : (STATUS_TONE[sub.status] ?? 'neutral')}
+                      label={
+                        upcoming
+                          ? t('startsOn', { date: fmtDate(sub.currentPeriodStart) })
+                          : t(`status.${sub.status}`)
+                      }
                       xstyle={styles.planBadge}
                     />
                   ) : null}
@@ -471,11 +492,13 @@ export default async function MembershipPage({ params }: { params: Promise<{ loc
                         <p {...stylex.props(styles.metaValue)}>
                           {fmtDate(sub.currentPeriodEnd)}
                           {renewing
-                            ? ` · ${formatMoney(sub.priceAmount, sub.currency, activeLocale)}`
+                            ? ` · ${formatMoney(sub.payment?.amount ?? sub.priceAmount, sub.currency, activeLocale)}`
                             : ''}
                         </p>
                         {pendingCancel ? (
-                          <p {...stylex.props(styles.metaNote)}>{t('cancelNotice')}</p>
+                          <p {...stylex.props(styles.metaNote)}>
+                            {followed ? t('nextBought') : t('cancelNotice')}
+                          </p>
                         ) : null}
                       </div>
                       <div>
@@ -498,7 +521,7 @@ export default async function MembershipPage({ params }: { params: Promise<{ loc
             copy of navigation that never leaves the screen — and being the only
             card in the right column, it existed mostly to stop the grid
             looking empty. */}
-              {sub ? (
+              {sub && !upcoming ? (
                 <FreezeCard
                   timeZone={timeZone}
                   id={sub.id}
@@ -542,8 +565,22 @@ export default async function MembershipPage({ params }: { params: Promise<{ loc
             />
           </div>
         </Card>
-        <BuyCreditsCard credits={credits} catalogue={catalogue} />
+        <BuyCreditsCard credits={credits} catalogue={catalogue.filter((p) => !p.serviceId)} />
       </section>
+
+      {servicePacks.length > 0 || servicePacksOnSale.length > 0 ? (
+        <section>
+          <div {...stylex.props(styles.invoicesHead)}>
+            <h2 {...stylex.props(styles.invoicesTitle)}>{t('sessionPacks')}</h2>
+          </div>
+          <ServicePacks
+            packs={servicePacks}
+            catalogue={servicePacksOnSale}
+            timeZone={timeZone}
+            linkToService
+          />
+        </section>
+      ) : null}
 
       {/* Invoices */}
       <section>

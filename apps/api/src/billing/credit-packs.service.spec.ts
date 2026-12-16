@@ -40,6 +40,10 @@ function matches(pack: PackRow, where: Record<string, unknown>): boolean {
   if (rem?.gt !== undefined && !(pack.remainingCredits > rem.gt)) return false;
   if (Array.isArray(where.OR)) {
     const ok = (where.OR as Record<string, unknown>[]).some((clause) => {
+      // The staff read nests the live-pack clause beside "or a service pack", and
+      // no fixture here is one.
+      if ('serviceId' in clause) return false;
+      if ('status' in clause) return matches(pack, clause);
       if ('expiresAt' in clause && clause.expiresAt === null) return pack.expiresAt === null;
       const gt = (clause.expiresAt as { gt?: Date } | undefined)?.gt;
       return gt !== undefined && pack.expiresAt !== null && pack.expiresAt.getTime() > gt.getTime();
@@ -126,6 +130,9 @@ function setup(opts?: Options) {
           remainingCredits: p.remainingCredits,
           expiresAt: p.expiresAt,
           name: p.name,
+          serviceId: null,
+          service: null,
+          _count: { serviceSessions: 1 },
         })),
       );
     }),
@@ -161,6 +168,8 @@ function setup(opts?: Options) {
             currency: p.currency,
             sessionCount: p.sessionCount,
             creditValidityDays: p.creditValidityDays,
+            serviceId: null,
+            service: null,
           }));
         return Promise.resolve(rows);
       }),
@@ -354,6 +363,7 @@ describe('CreditPacksService', () => {
         totalCredits: 10,
         remainingCredits: 2,
         planTitle: 'A',
+        reservedCredits: 1,
       });
       expect(result.packs[0]?.expiresAt).toBe(utc(2026, 6, 15).toISOString());
     });
@@ -388,6 +398,9 @@ describe('CreditPacksService', () => {
         currency: 'USD',
         sessionCount: 10,
         validityDays: null,
+        serviceId: null,
+        serviceName: null,
+        staffName: null,
       });
       expect(result.packs[1]?.validityDays).toBe(30);
     });
@@ -398,47 +411,6 @@ describe('CreditPacksService', () => {
       const result = await ctx.service.listCatalogue();
 
       expect(result.packs).toEqual([]);
-    });
-  });
-
-  describe('grantPackForMember', () => {
-    it('mints a pack for the named member after validating they belong to the gym', async () => {
-      const ctx = setup({ plan: activePlan() });
-
-      const result = await ctx.service.grantPackForMember(MEMBER_ID, { packId: 'plan-1' });
-
-      expect(result.creditPackId).toBe('pack-1');
-      expect(ctx.client.gymMember.findFirst).toHaveBeenCalled();
-      const packData = ctx.creditPackCreate.mock.calls[0]?.[0]?.data as Record<string, unknown>;
-      expect(packData).toMatchObject({
-        memberId: MEMBER_ID,
-        totalCredits: 10,
-        remainingCredits: 10,
-      });
-    });
-
-    it('404 MEMBER_NOT_FOUND for an unknown / cross-tenant member, without minting', async () => {
-      const ctx = setup({ plan: activePlan(), member: false });
-
-      const error = await ctx.service
-        .grantPackForMember('ghost', { packId: 'plan-1' })
-        .catch((e: unknown) => e);
-
-      expect(error).toBeInstanceOf(NotFoundException);
-      expect((error as NotFoundException).getResponse()).toMatchObject({
-        code: 'MEMBER_NOT_FOUND',
-      });
-      expect(ctx.creditPackCreate).not.toHaveBeenCalled();
-    });
-
-    it('422 PACK_UNAVAILABLE for an unlimited plan even when the member exists', async () => {
-      const ctx = setup({ plan: activePlan({ sessionCount: null }) });
-
-      const error = await ctx.service
-        .grantPackForMember(MEMBER_ID, { packId: 'plan-1' })
-        .catch((e: unknown) => e);
-
-      expect(error).toBeInstanceOf(UnprocessableEntityException);
     });
   });
 

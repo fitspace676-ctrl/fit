@@ -963,6 +963,9 @@ export function CheckoutScreen({ gymId, locale, timezone }: CheckoutScreenProps)
           productType,
           productId: product.id,
           ...(locationId ? { locationId } : {}),
+          ...(productType === 'subscription' && asks('startDate') && startDate > today
+            ? { startDate }
+            : {}),
         }).then(({ orderId, payment }) => {
           if (online.redirect(payment)) return;
           // Replace (not push) so Back from the confirmation cannot resubmit.

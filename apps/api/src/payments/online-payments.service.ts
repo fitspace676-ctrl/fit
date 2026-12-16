@@ -13,7 +13,7 @@ import {
   PaymentAttemptStatus,
   PaymentStatus,
   StockMovementReason,
-  SubscriptionStatus,
+  isLiveStatus,
   type PaymentAttempt as AttemptRow,
   type Prisma,
 } from '@fit/db';
@@ -48,6 +48,8 @@ import {
   MANUAL_PAY_PROVIDER,
   applyRenewal,
   nextManualPeriod,
+  pushUpcoming,
+  runningSubscriptionWhere,
   startSubscription,
 } from '../subscriptions/subscription-periods';
 import { mintCreditPack, parseFulfilment, type OrderFulfilment } from './order-fulfilment';
@@ -131,13 +133,6 @@ interface FulfilmentEffects {
 }
 
 const NO_EFFECTS: FulfilmentEffects = { invoice: null, renewedSubscriptionId: null };
-
-/** Subscription statuses a manual renewal payment may be applied to. */
-const RENEWABLE_STATUSES: readonly SubscriptionStatus[] = [
-  SubscriptionStatus.TRIAL,
-  SubscriptionStatus.ACTIVE,
-  SubscriptionStatus.PAST_DUE,
-];
 
 /** Callback verdict → HTTP status the webhook replies with. */
 export type CallbackVerdict = 'accepted' | 'bad_request' | 'unknown_order';
@@ -906,6 +901,7 @@ export class OnlinePaymentsService {
           name: fulfilment.name,
           credits: fulfilment.credits,
           validityDays: fulfilment.validityDays,
+          serviceId: fulfilment.serviceId ?? null,
           now,
         });
         return NO_EFFECTS;
@@ -934,6 +930,22 @@ export class OnlinePaymentsService {
       where: { id: fulfilment.planId, gymId: target.gymId },
       select: { id: true },
     });
+    let startsAt = fulfilment.startsAt ? new Date(fulfilment.startsAt) : null;
+    if (startsAt && plan) {
+      // The membership it follows may have been extended while the buyer paid: the
+      // paid period then begins when that one ends.
+      const before = await tx.subscription.findFirst({
+        where: {
+          gymId: target.gymId,
+          memberId: target.memberId,
+          planId: plan.id,
+          ...runningSubscriptionWhere(now),
+        },
+        orderBy: { currentPeriodEnd: 'desc' },
+        select: { currentPeriodEnd: true },
+      });
+      if (before && before.currentPeriodEnd > startsAt) startsAt = before.currentPeriodEnd;
+    }
     try {
       const started = await startSubscription(tx, this.invoices, {
         gymId: target.gymId,
@@ -949,6 +961,7 @@ export class OnlinePaymentsService {
         provider: MANUAL_PAY_PROVIDER,
         orderId: target.orderId,
         now,
+        startsAt,
       });
       return { invoice: started.invoice, renewedSubscriptionId: null };
     } catch (error) {
@@ -976,6 +989,7 @@ export class OnlinePaymentsService {
         id: true,
         gymId: true,
         memberId: true,
+        planId: true,
         status: true,
         currentPeriodEnd: true,
         priceAmount: true,
@@ -991,13 +1005,14 @@ export class OnlinePaymentsService {
     if (sub.currentPeriodEnd.toISOString() !== new Date(fulfilment.periodEnd).toISOString()) {
       throw new FulfilmentConflictError('period_already_paid');
     }
-    if (!RENEWABLE_STATUSES.includes(sub.status)) {
+    if (!isLiveStatus(sub.status)) {
       throw new FulfilmentConflictError('subscription_not_payable');
     }
+    const { terms } = fulfilment;
     const { nextPeriodStart, nextPeriodEnd } = nextManualPeriod(
       sub.currentPeriodEnd,
-      sub.interval,
-      sub.intervalCount,
+      terms?.interval ?? sub.interval,
+      terms?.intervalCount ?? sub.intervalCount,
     );
     const invoice = await applyRenewal(tx, this.invoices, {
       sub: {
@@ -1016,9 +1031,11 @@ export class OnlinePaymentsService {
       nextPeriodEnd,
       provider: MANUAL_PAY_PROVIDER,
       orderId: target.orderId,
+      terms,
     });
     // Another writer advanced or moved it between the read and the update.
     if (!invoice) throw new FulfilmentConflictError('period_already_paid');
+    await pushUpcoming(tx, { ...sub, from: sub.currentPeriodEnd, end: nextPeriodEnd }, new Date());
     return { invoice, renewedSubscriptionId: sub.id };
   }
 

@@ -34,11 +34,11 @@
 // (someone else just took one).
 // ===========================================================================
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ServiceSlot } from '@fit/types';
+import { packForSession, type MemberServiceSession, type ServiceSlot } from '@fit/types';
 import {
   AppBar,
   Avatar,
@@ -63,7 +63,9 @@ import { OfflineNotice } from '../../components/auth/notices';
 import { useIsOnline } from '../../components/auth/use-online';
 import { sectionPhase } from '../../components/home/section';
 import { formatMoney } from '../../components/services/money';
+import { CancelSessionSheet } from '../../components/services/cancel-session';
 import { MySessions } from '../../components/services/my-sessions';
+import { PackCard } from '../../components/services/pack-card';
 import { serviceTitle } from '../../components/services/service-card';
 import { SlotCalendar } from '../../components/services/slot-calendar';
 import { trainerInitials } from '../../components/trainers/trainer-filters';
@@ -74,6 +76,7 @@ import {
   myServiceSessionsQueryOptions,
   servicesQueryOptions,
 } from '../../hooks/queries/useServices';
+import { creditPacksQueryOptions } from '../../hooks/queries/useMembership';
 import { useGymId } from '../../hooks/useActiveGym';
 import { useDiscoveryGym } from '../../hooks/useDiscoveryGym';
 import { queryKeys } from '../../lib/query-keys';
@@ -89,7 +92,7 @@ export default function ServiceDetailScreen() {
   const queryClient = useQueryClient();
   const toast = useToast();
 
-  const params = useLocalSearchParams<{ id?: string }>();
+  const params = useLocalSearchParams<{ id?: string; pack?: string }>();
   const serviceId = typeof params.id === 'string' ? params.id : null;
 
   const gym = useDiscoveryGym();
@@ -105,8 +108,24 @@ export default function ServiceDetailScreen() {
     enabled: signedIn && sessionGymId !== null,
   });
 
+  const credits = useQuery({
+    ...creditPacksQueryOptions(sessionGymId),
+    enabled: signedIn && sessionGymId !== null,
+  });
+
   const book = useBookServiceSession();
   const sheet = useBookingSheetState();
+  const [cancelling, setCancelling] = useState<MemberServiceSession | null>(null);
+
+  // The member's packs for THIS service.
+  const packs = useMemo(
+    () => (credits.data?.packs ?? []).filter((pack) => pack.serviceId === serviceId),
+    [credits.data, serviceId],
+  );
+
+  // Two faces that never mix: individual sessions at the service price, and (with
+  // `?pack=1`, for a member who holds one) the times opened for pack holders.
+  const onPack = params.pack !== undefined && packs.length > 0;
 
   const service = useMemo(
     () => catalogue.data?.services.find((candidate) => candidate.id === serviceId),
@@ -114,8 +133,11 @@ export default function ServiceDetailScreen() {
   );
 
   const mySessions = useMemo(
-    () => (mine.data?.sessions ?? []).filter((session) => session.serviceId === serviceId),
-    [mine.data, serviceId],
+    () =>
+      (mine.data?.sessions ?? []).filter(
+        (session) => session.serviceId === serviceId && (session.pack !== null) === onPack,
+      ),
+    [mine.data, serviceId, onPack],
   );
 
   /**
@@ -307,25 +329,27 @@ export default function ServiceDetailScreen() {
                     t('services.card.minutes', { count: service.durationMinutes }),
                   ].join(' · ')}
                 </Text>
-                <View
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}
-                  accessible
-                  accessibilityLabel={`${formatMoney(
-                    service.priceMinor,
-                    service.currency,
-                    locale,
-                  )} ${t('services.card.perSession')}`}
-                >
-                  <Money
-                    accessibilityLabel={formatMoney(service.priceMinor, service.currency, locale)}
-                    variant="monoBody"
+                {onPack ? null : (
+                  <View
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}
+                    accessible
+                    accessibilityLabel={`${formatMoney(
+                      service.priceMinor,
+                      service.currency,
+                      locale,
+                    )} ${t('services.card.perSession')}`}
                   >
-                    {formatMoney(service.priceMinor, service.currency, locale)}
-                  </Money>
-                  <Text variant="caption" color="textSecondary">
-                    {t('services.card.perSession')}
-                  </Text>
-                </View>
+                    <Money
+                      accessibilityLabel={formatMoney(service.priceMinor, service.currency, locale)}
+                      variant="monoBody"
+                    >
+                      {formatMoney(service.priceMinor, service.currency, locale)}
+                    </Money>
+                    <Text variant="caption" color="textSecondary">
+                      {t('services.card.perSession')}
+                    </Text>
+                  </View>
+                )}
               </View>
             </View>
 
@@ -335,6 +359,20 @@ export default function ServiceDetailScreen() {
               </Text>
             ) : null}
 
+            {packs.map((pack) => (
+              <PackCard
+                key={pack.id}
+                pack={pack}
+                {...(onPack
+                  ? {}
+                  : {
+                      onPress: () => {
+                        router.push(`/services/${service.id}?pack=1`);
+                      },
+                    })}
+              />
+            ))}
+
             {/* ── Your sessions — signed in only, and only when non-empty ─ */}
             {signedIn ? (
               <MySessions
@@ -342,16 +380,25 @@ export default function ServiceDetailScreen() {
                 locale={locale}
                 phase={sessionsPhase}
                 onRetry={retryMine}
+                onCancel={setCancelling}
               />
             ) : null}
 
             {/* ── Pick a free slot ─────────────────────────────────────── */}
             <View style={{ gap: spacing[3] }} testID="service-slots">
               <SectionHeader
-                title={t('services.detail.pickSlot')}
-                subtitle={t('services.detail.pickSlotHint')}
+                title={t(onPack ? 'services.detail.pickSlot' : 'services.sections.single')}
+                subtitle={t(
+                  onPack ? 'services.detail.pickSlotPackHint' : 'services.detail.pickSlotHint',
+                )}
               />
-              <SlotCalendar gymId={gym.gymId} serviceId={service.id} onPickSlot={sheet.open} />
+              <SlotCalendar
+                key={String(onPack)}
+                gymId={gym.gymId}
+                serviceId={service.id}
+                onPickSlot={sheet.open}
+                packs={onPack ? packs : []}
+              />
             </View>
           </>
         ) : null}
@@ -359,6 +406,11 @@ export default function ServiceDetailScreen() {
 
       <BookingSheet
         slot={sheet.slot}
+        pack={
+          !onPack || sheet.slot === null || serviceId === null
+            ? undefined
+            : packForSession(packs, serviceId, sheet.slot.startsAt)
+        }
         locale={locale}
         signedIn={signedIn}
         busy={book.isPending}
@@ -367,6 +419,12 @@ export default function ServiceDetailScreen() {
         onConfirm={confirmBooking}
         onSignIn={signInForBooking}
         t={t}
+      />
+      <CancelSessionSheet
+        session={cancelling}
+        onClose={() => {
+          setCancelling(null);
+        }}
       />
     </Screen>
   );

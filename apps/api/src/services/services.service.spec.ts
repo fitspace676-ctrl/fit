@@ -55,6 +55,23 @@ describe('ServicesService.listServices', () => {
     });
   });
 
+  it('keeps a service the member holds a live pack for, wherever its coach works', async () => {
+    const findMany = vi.fn<(args: unknown) => Promise<unknown[]>>(() => Promise.resolve([]));
+    const prisma = { client: { service: { findMany } } } as unknown as PrismaService;
+
+    await new ServicesService(prisma).listServices({ gymId: 'gym-1', locationId: 'loc-1' }, 'u-1');
+
+    expect(findMany.mock.calls[0]?.[0]).toMatchObject({
+      where: {
+        gymId: 'gym-1',
+        OR: [
+          { staff: { is: { locationAssignments: { some: { locationId: 'loc-1' } } } } },
+          { creditPacks: { some: { member: { userId: 'u-1' }, status: 'ACTIVE' } } },
+        ],
+      },
+    });
+  });
+
   it('adds no roster predicate when no branch is resolved', async () => {
     const findMany = vi.fn<(args: { where: object }) => Promise<unknown[]>>(() =>
       Promise.resolve([]),

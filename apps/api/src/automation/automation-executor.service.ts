@@ -902,6 +902,7 @@ export class AutomationExecutorService {
         where: {
           gymId,
           status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL] },
+          currentPeriodStart: { lte: now },
           currentPeriodEnd: utcDayWindow(now, days + offset),
         },
         select: { id: true },

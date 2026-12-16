@@ -553,6 +553,13 @@
     "controller": "subscriptions/admin-subscription-enrollment.controller.ts"
   },
   {
+    "name": "change_subscription_start",
+    "method": "patch",
+    "path": "/admin/subscriptions/:id/start-date",
+    "activePath": null,
+    "controller": "subscriptions/admin-subscription-enrollment.controller.ts"
+  },
+  {
     "name": "freeze_subscription",
     "method": "post",
     "path": "/admin/subscriptions/:id/freeze",
@@ -1472,13 +1479,6 @@
   {
     "name": "list_member_credit_packs",
     "method": "get",
-    "path": "/admin/members/:id/credit-packs",
-    "activePath": null,
-    "controller": "billing/admin-credit-packs.controller.ts"
-  },
-  {
-    "name": "grant_member_credit_pack",
-    "method": "post",
     "path": "/admin/members/:id/credit-packs",
     "activePath": null,
     "controller": "billing/admin-credit-packs.controller.ts"

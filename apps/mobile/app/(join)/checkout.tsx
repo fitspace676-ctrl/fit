@@ -296,6 +296,9 @@ export default function JoinCheckoutScreen() {
         productType: state.productType,
         productId: product.id,
         ...(state.locationId === null ? {} : { locationId: state.locationId }),
+        ...(state.productType === 'subscription' && state.startDate > today
+          ? { startDate: state.startDate }
+          : {}),
       });
 
       if (await openPayment(result.payment)) return;

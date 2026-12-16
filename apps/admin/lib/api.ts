@@ -124,10 +124,11 @@ import type {
   UpdateSubscriptionPlanData,
   UpdateSubscriptionPlanResponse,
   FreezeSubscriptionData,
+  EnrollSubscriptionResponse,
   FreezeSubscriptionResponse,
   UnfreezeSubscriptionResponse,
-  PurchaseCreditPackData,
-  PurchaseCreditPackResponse,
+  UpdateMemberCreditPackData,
+  CreditPackSummary,
   ListCreditPacksResponse,
   ListCreditPackCatalogueResponse,
   ListAdminClassTemplatesQuery,
@@ -190,6 +191,7 @@ import type {
   SendReceiptResponse,
   RecordPosSaleInput,
   RecordPosSaleResponse,
+  SubscriptionRenewalPreview,
   CashReconciliationReport,
   ListAdminInvoicesQuery,
   ListAdminInvoicesResponse,
@@ -1043,7 +1045,7 @@ export async function createServiceSession(
 /** `POST /admin/service-sessions/:id/cancel` / `/complete`. */
 export async function setServiceSessionStatus(
   id: string,
-  action: 'cancel' | 'complete',
+  action: 'cancel' | 'complete' | 'no-show' | 'reopen',
 ): Promise<AdminServiceSession> {
   const res = await fetch(
     `${apiBaseUrl()}/admin/service-sessions/${encodeURIComponent(id)}/${action}`,
@@ -1400,6 +1402,20 @@ export async function unfreezeMemberSubscription(
   return unwrap<UnfreezeSubscriptionResponse>(res);
 }
 
+/** `PATCH /admin/subscriptions/:id/start-date` — move the start of a membership bought for later. */
+export async function changeSubscriptionStart(id: string, startDate: string): Promise<void> {
+  const res = await fetch(
+    `${apiBaseUrl()}/admin/subscriptions/${encodeURIComponent(id)}/start-date`,
+    {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+      body: JSON.stringify({ startDate }),
+      cache: 'no-store',
+    },
+  );
+  await unwrap<EnrollSubscriptionResponse>(res);
+}
+
 // ── Credit packs (T5.8) ───────────────────────────────────────────────────────
 
 /**
@@ -1415,7 +1431,7 @@ export async function fetchMemberCreditPacks(id: string): Promise<ListCreditPack
   return unwrap<ListCreditPacksResponse>(res);
 }
 
-/** `GET /admin/credit-packs/catalogue` — the gym's buyable credit packs, for the "Add credit" modal. */
+/** `GET /admin/credit-packs/catalogue` — the gym's buyable credit packs, for the till's Services tab. */
 export async function fetchCreditPackCatalogue(): Promise<ListCreditPackCatalogueResponse> {
   const res = await fetch(`${apiBaseUrl()}/admin/credit-packs/catalogue`, {
     headers: await authHeaders(),
@@ -1424,22 +1440,22 @@ export async function fetchCreditPackCatalogue(): Promise<ListCreditPackCatalogu
   return unwrap<ListCreditPackCatalogueResponse>(res);
 }
 
-/**
- * `POST /admin/members/:id/credit-packs` — sell / grant a credit pack (named by
- * `{ packId }`) to a member from the console. A plan that isn't a purchasable pack
- * is a `422 PACK_UNAVAILABLE`; an unknown member is a `404 MEMBER_NOT_FOUND`.
- */
-export async function grantMemberCreditPack(
+/** `PATCH /admin/members/:id/credit-packs/:packId` - move the day the pack lapses. */
+export async function updateMemberCreditPack(
   id: string,
-  input: PurchaseCreditPackData,
-): Promise<PurchaseCreditPackResponse> {
-  const res = await fetch(`${apiBaseUrl()}/admin/members/${encodeURIComponent(id)}/credit-packs`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...(await authHeaders()) },
-    body: JSON.stringify(input),
-    cache: 'no-store',
-  });
-  return unwrap<PurchaseCreditPackResponse>(res);
+  packId: string,
+  input: UpdateMemberCreditPackData,
+): Promise<CreditPackSummary> {
+  const res = await fetch(
+    `${apiBaseUrl()}/admin/members/${encodeURIComponent(id)}/credit-packs/${encodeURIComponent(packId)}`,
+    {
+      method: 'PATCH',
+      headers: { ...(await authHeaders()), 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+      cache: 'no-store',
+    },
+  );
+  return unwrap<CreditPackSummary>(res);
 }
 
 // ── Class templates (T5.2) ────────────────────────────────────────────────────
@@ -2830,6 +2846,19 @@ export async function sendPosReceipt(input: SendReceiptInput): Promise<SendRecei
     cache: 'no-store',
   });
   return unwrap<SendReceiptResponse>(res);
+}
+
+/** Whether selling this plan to this member extends one they hold, and to when. */
+export async function fetchSubscriptionRenewal(
+  memberId: string,
+  planId: string,
+): Promise<SubscriptionRenewalPreview> {
+  const qs = new URLSearchParams({ memberId, planId }).toString();
+  const res = await fetch(`${apiBaseUrl()}/admin/subscriptions/enroll/renewal?${qs}`, {
+    headers: await authHeaders(),
+    cache: 'no-store',
+  });
+  return unwrap<SubscriptionRenewalPreview>(res);
 }
 
 /**

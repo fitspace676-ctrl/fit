@@ -1,4 +1,5 @@
 import { CreditPackStatus, MS_PER_DAY, SubscriptionInterval } from '@fit/db';
+import type { SubscriptionTerms } from '../subscriptions/subscription-periods';
 
 /**
  * What paying for an order grants, shared by the instant stub purchase and the
@@ -28,6 +29,8 @@ export type OrderFulfilment =
       name: string;
       credits: number;
       validityDays: number | null;
+      /** The service the pack pays for; absent on an order opened before packs had one. */
+      serviceId?: string | null;
     }
   | { kind: 'shop' }
   | {
@@ -42,8 +45,16 @@ export type OrderFulfilment =
       intervalCount?: number;
       /** A plan sold once — the subscription does not renew. */
       oneTime?: boolean;
+      /** The later start the buyer chose (ISO); absent when it begins with the payment. */
+      startsAt?: string;
     }
-  | { kind: 'subscription_renewal'; subscriptionId: string; periodEnd: string };
+  | {
+      kind: 'subscription_renewal';
+      subscriptionId: string;
+      periodEnd: string;
+      /** What the period was sold at; absent on an older order: the membership's own terms. */
+      terms?: SubscriptionTerms;
+    };
 
 /** The slice of a transaction client {@link mintCreditPack} needs (tenant-scoped or base). */
 export interface CreditPackMintClient {
@@ -54,6 +65,7 @@ export interface CreditPackMintClient {
         memberId: string;
         planId: string;
         orderId: string;
+        serviceId: string | null;
         name: string;
         totalCredits: number;
         remainingCredits: number;
@@ -81,6 +93,7 @@ export async function mintCreditPack(
     name: string;
     credits: number;
     validityDays: number | null;
+    serviceId: string | null;
     now?: Date;
   },
 ): Promise<string> {
@@ -93,6 +106,7 @@ export async function mintCreditPack(
       memberId: input.memberId,
       planId: input.planId,
       orderId: input.orderId,
+      serviceId: input.serviceId,
       name: input.name,
       totalCredits: input.credits,
       remainingCredits: input.credits,
@@ -128,6 +142,7 @@ export function parseFulfilment(value: unknown): OrderFulfilment | null {
           name: record.name,
           credits: record.credits,
           validityDays: record.validityDays,
+          serviceId: typeof record.serviceId === 'string' ? record.serviceId : null,
         };
       }
       return null;
@@ -155,6 +170,9 @@ export function parseFulfilment(value: unknown): OrderFulfilment | null {
               ? record.intervalCount
               : 1,
           oneTime: record.oneTime === true,
+          ...(typeof record.startsAt === 'string' && !Number.isNaN(Date.parse(record.startsAt))
+            ? { startsAt: record.startsAt }
+            : {}),
         };
       }
       return null;
@@ -168,10 +186,31 @@ export function parseFulfilment(value: unknown): OrderFulfilment | null {
           kind: 'subscription_renewal',
           subscriptionId: record.subscriptionId,
           periodEnd: record.periodEnd,
+          ...parseTerms(record.terms),
         };
       }
       return null;
     default:
       return null;
   }
+}
+
+function parseTerms(value: unknown): { terms?: SubscriptionTerms } {
+  if (typeof value !== 'object' || value === null) return {};
+  const { priceAmount, currency, interval, intervalCount } = value as Record<string, unknown>;
+  if (
+    typeof priceAmount !== 'number' ||
+    !Number.isInteger(priceAmount) ||
+    priceAmount < 0 ||
+    typeof currency !== 'string' ||
+    !Object.values(SubscriptionInterval).includes(interval as SubscriptionInterval) ||
+    typeof intervalCount !== 'number' ||
+    !Number.isInteger(intervalCount) ||
+    intervalCount < 1
+  ) {
+    return {};
+  }
+  return {
+    terms: { priceAmount, currency, interval: interval as SubscriptionInterval, intervalCount },
+  };
 }

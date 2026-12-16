@@ -4,7 +4,7 @@ import { gymSettingsStoredSchema } from '@fit/types';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notifications/notification.service';
 import { resolveEmailLocale, type EmailLocale } from '../notifications/notification-email';
-import { MANUAL_PAY_PROVIDER } from './subscription-periods';
+import { MANUAL_PAY_PROVIDER, RENEWAL_TERMS_SELECT, renewalTerms } from './subscription-periods';
 
 /** In-app deep link every billing notification routes to — the member portal's
  *  membership screen, where they can see their plan, update payment and (for a
@@ -147,8 +147,8 @@ export class BillingNotificationsService {
       select: {
         id: true,
         gymId: true,
-        priceAmount: true,
-        currency: true,
+        ...RENEWAL_TERMS_SELECT,
+        plan: { select: RENEWAL_TERMS_SELECT },
         currentPeriodEnd: true,
         member: { select: { userId: true } },
       },
@@ -164,7 +164,8 @@ export class BillingNotificationsService {
     for (const sub of due) {
       try {
         const locale = await this.resolveGymLocale(sub.gymId);
-        const amount = formatMoney(sub.priceAmount, sub.currency, locale);
+        const next = renewalTerms(sub);
+        const amount = formatMoney(next.priceAmount, next.currency, locale);
         const when = formatDate(sub.currentPeriodEnd, locale);
         const result = await this.notifications.send({
           gymId: sub.gymId,
@@ -209,8 +210,8 @@ export class BillingNotificationsService {
       select: {
         id: true,
         gymId: true,
-        priceAmount: true,
-        currency: true,
+        ...RENEWAL_TERMS_SELECT,
+        plan: { select: RENEWAL_TERMS_SELECT },
         currentPeriodEnd: true,
         member: { select: { userId: true } },
       },
@@ -227,7 +228,8 @@ export class BillingNotificationsService {
     for (const trial of trials) {
       try {
         const locale = await this.resolveGymLocale(trial.gymId);
-        const amount = formatMoney(trial.priceAmount, trial.currency, locale);
+        const next = renewalTerms(trial);
+        const amount = formatMoney(next.priceAmount, next.currency, locale);
         const when = formatDate(trial.currentPeriodEnd, locale);
         const result = await this.notifications.send({
           gymId: trial.gymId,

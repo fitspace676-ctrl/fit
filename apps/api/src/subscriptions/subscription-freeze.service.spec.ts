@@ -70,6 +70,8 @@ function setup(overrides?: {
       findFirst: subscriptionFindFirst,
       update: subscriptionUpdate,
       updateMany: subscriptionUpdateMany,
+      // Nothing bought to follow it.
+      findMany: vi.fn(() => Promise.resolve([])),
     },
     gym: { findFirst: gymFindFirst },
     // Interactive transaction: run the callback against the same scoped client.

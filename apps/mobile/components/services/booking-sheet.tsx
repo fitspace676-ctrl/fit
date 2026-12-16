@@ -29,15 +29,14 @@
 // (`SESSION_PAST` aside) pressing again is a legitimate next move.
 //
 // ---------------------------------------------------------------------------
-// THERE IS NO CANCEL AFFORDANCE ANYWHERE IN THIS STACK, AND THAT IS THE API,
-// NOT AN OMISSION. `admin/service-sessions/:id/cancel` is `ClassWrite`; a
-// member can book a session and cannot release one. Plan §7 records it. A
-// button here would be a button with no endpoint behind it.
+// A PACK PAYS WHERE IT COVERS THE SLOT. Then there is no price and no invoice, and
+// the sheet says so; the caller picks the pack with `packForSession`, the same
+// choice the API makes.
 // ===========================================================================
 
 import { useCallback, useMemo, useState } from 'react';
 import type { Locale } from '@fit/i18n';
-import type { ServiceSlot } from '@fit/types';
+import { bookableCredits, type CreditPackSummary, type ServiceSlot } from '@fit/types';
 import { Alert, ConfirmSheet } from '@fit/ui-mobile';
 
 import { formatDayLong, formatTimeRange } from './date-format';
@@ -59,6 +58,8 @@ export function bookingErrorKey(error: unknown): MessageKey {
   switch (error.code) {
     case 'SESSION_TAKEN':
       return 'services.booking.errors.taken';
+    case 'PACK_REQUIRED':
+      return 'services.booking.errors.pack';
     case 'SESSION_PAST':
       return 'services.booking.errors.past';
     case 'NOT_A_MEMBER':
@@ -79,6 +80,8 @@ export interface BookingSheetProps {
   /** The slot being confirmed, or `null` when the sheet is closed. */
   slot: ServiceSlot | null;
   locale: Locale;
+  /** The member's pack this slot will be booked on; absent when it is invoiced. */
+  pack?: CreditPackSummary;
   /** Signed in? Drives which action the confirm button performs. */
   signedIn: boolean;
   /** A booking is in flight. */
@@ -104,6 +107,7 @@ export interface BookingSheetProps {
 export function BookingSheet({
   slot,
   locale,
+  pack,
   signedIn,
   busy,
   error,
@@ -127,10 +131,12 @@ export function BookingSheet({
           count: slot.durationMinutes,
         })}`,
         slot.staffName,
-        formatMoney(slot.priceMinor, slot.currency, locale),
+        pack
+          ? (pack.planTitle ?? t('services.booking.pack'))
+          : formatMoney(slot.priceMinor, slot.currency, locale),
       ],
     };
-  }, [slot, locale, t]);
+  }, [slot, locale, pack, t]);
 
   const confirm = useCallback(() => {
     if (slot === null) return;
@@ -150,9 +156,21 @@ export function BookingSheet({
       // "Booking issues an invoice for the session price. Pay at the front desk
       // before the session." — the one thing a member must know BEFORE
       // confirming, because confirming raises a real charge.
-      note={t('services.booking.invoiceHint')}
+      note={
+        pack
+          ? t('services.booking.packHint', { count: bookableCredits(pack) })
+          : t('services.booking.invoiceHint')
+      }
       noteIcon="info"
-      confirmLabel={signedIn ? t('services.booking.book') : t('services.booking.signInToBook')}
+      confirmLabel={
+        !signedIn
+          ? t('services.booking.signInToBook')
+          : pack || slot === null
+            ? t('services.booking.bookWithPack')
+            : t('services.booking.bookForPrice', {
+                price: formatMoney(slot.priceMinor, slot.currency, locale),
+              })
+      }
       busyLabel={t('services.booking.booking')}
       busy={busy}
       cancelLabel={t('services.booking.cancel')}

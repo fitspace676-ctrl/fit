@@ -123,7 +123,12 @@ describe('BookingRulesService', () => {
     c.booking.findMany.mockResolvedValueOnce([seat, wait]);
     c.booking.findFirst
       .mockResolvedValueOnce(seat)
-      .mockResolvedValueOnce({ id: 'promoted', memberId: 'member-2', waitlistPosition: 1 })
+      .mockResolvedValueOnce({
+        id: 'promoted',
+        memberId: 'member-2',
+        waitlistPosition: 1,
+        classInstance: { startsAt: new Date('2026-12-20T15:00:00.000Z') },
+      })
       .mockResolvedValueOnce(wait);
     await c.service.evaluateMember('gym-1', 'member-1');
     expect(c.bookingBlock.create).toHaveBeenCalledWith(
@@ -154,6 +159,7 @@ describe('BookingRulesService', () => {
     expect(c.credit.refundCredit).toHaveBeenCalledExactlyOnceWith(c.client, 'pack-1', 'gym-1');
     expect(c.credit.chargeSeatCredit).toHaveBeenCalledWith(c.client, 'member-2', {
       required: false,
+      at: new Date('2026-12-20T15:00:00.000Z'),
       gymId: 'gym-1',
     });
     expect(c.booking.update).toHaveBeenCalledWith({

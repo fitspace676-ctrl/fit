@@ -5,15 +5,12 @@ import { parseFulfilment } from '../payments/order-fulfilment';
 import {
   AlreadySubscribedError,
   applyRenewal,
-  manualPaymentWindow,
   nextManualPeriod,
   startSubscription,
   type RenewalClient,
   type SubscriptionStartClient,
 } from './subscription-periods';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const NOW = new Date('2026-06-10T00:00:00.000Z');
 const ISSUED = { id: 'inv-1', number: '2026-0001', seq: 1, year: 2026 };
 
 function invoices() {
@@ -23,55 +20,20 @@ function invoices() {
   return { issue, service: { issue } as unknown as Pick<InvoiceService, 'issue'> };
 }
 
-describe('manualPaymentWindow', () => {
-  const sub = (over: Partial<Parameters<typeof manualPaymentWindow>[0]> = {}) => ({
-    provider: 'flitt',
-    status: SubscriptionStatus.ACTIVE,
-    cancelAtPeriodEnd: false,
-    currentPeriodEnd: new Date(NOW.getTime() + 3 * DAY_MS),
-    ...over,
-  });
-
-  it('is due within 7 days of the period end, and not before', () => {
-    expect(manualPaymentWindow(sub(), NOW)).toBe('due');
-    expect(
-      manualPaymentWindow(sub({ currentPeriodEnd: new Date(NOW.getTime() + 7 * DAY_MS) }), NOW),
-    ).toBe('due');
-    expect(
-      manualPaymentWindow(sub({ currentPeriodEnd: new Date(NOW.getTime() + 8 * DAY_MS) }), NOW),
-    ).toBe('not_due');
-  });
-
-  it('is always due while past due', () => {
-    expect(
-      manualPaymentWindow(
-        sub({
-          status: SubscriptionStatus.PAST_DUE,
-          currentPeriodEnd: new Date(NOW.getTime() - 5 * DAY_MS),
-        }),
-        NOW,
-      ),
-    ).toBe('due');
-  });
-
-  it('is not payable for another provider, a frozen, cancelling or finished subscription', () => {
-    expect(manualPaymentWindow(sub({ provider: 'stub' }), NOW)).toBe('not_payable');
-    expect(manualPaymentWindow(sub({ status: SubscriptionStatus.FROZEN }), NOW)).toBe(
-      'not_payable',
-    );
-    expect(manualPaymentWindow(sub({ status: SubscriptionStatus.EXPIRED }), NOW)).toBe(
-      'not_payable',
-    );
-    expect(manualPaymentWindow(sub({ cancelAtPeriodEnd: true }), NOW)).toBe('not_payable');
-  });
-});
-
 describe('nextManualPeriod', () => {
-  it('is contiguous with the period it pays for', () => {
-    const end = new Date('2026-01-31T00:00:00.000Z');
-    expect(nextManualPeriod(end, SubscriptionInterval.MONTH)).toEqual({
-      nextPeriodStart: end,
-      nextPeriodEnd: new Date('2026-02-28T00:00:00.000Z'),
+  const end = new Date('2026-01-31T00:00:00.000Z');
+
+  it('starts where the current period ends, so no paid day is lost', () => {
+    expect(
+      nextManualPeriod(end, SubscriptionInterval.MONTH, 1, new Date('2026-01-05T00:00:00.000Z')),
+    ).toEqual({ nextPeriodStart: end, nextPeriodEnd: new Date('2026-02-28T00:00:00.000Z') });
+  });
+
+  it('starts today once the period is over, so the days without access are not billed', () => {
+    const now = new Date('2026-02-10T00:00:00.000Z');
+    expect(nextManualPeriod(end, SubscriptionInterval.MONTH, 1, now)).toEqual({
+      nextPeriodStart: now,
+      nextPeriodEnd: new Date('2026-03-10T00:00:00.000Z'),
     });
   });
 });
@@ -96,13 +58,39 @@ describe('applyRenewal', () => {
     return { updateMany, tx: { subscription: { updateMany } } as unknown as RenewalClient };
   }
 
+  it('keeps the running period in force when the next one is paid early', async () => {
+    const { tx, updateMany } = client(1);
+    const { issue, service } = invoices();
+    const now = new Date('2026-05-10T00:00:00.000Z');
+    await applyRenewal(tx, service, {
+      sub: { ...sub, status: SubscriptionStatus.ACTIVE },
+      ...nextManualPeriod(sub.currentPeriodEnd, sub.interval, 1, now),
+      provider: 'flitt',
+      now,
+    });
+    const data = updateMany.mock.calls[0]![0].data;
+    expect(data).not.toHaveProperty('currentPeriodStart');
+    expect(data.currentPeriodEnd).toEqual(new Date('2026-07-01T00:00:00.000Z'));
+    expect(issue.mock.calls[0]![1]).toMatchObject({ issuedAt: now });
+  });
+
+  it('leaves a paused membership paused', async () => {
+    const { tx, updateMany } = client(1);
+    await applyRenewal(tx, invoices().service, {
+      sub: { ...sub, status: SubscriptionStatus.FROZEN },
+      ...nextManualPeriod(sub.currentPeriodEnd, sub.interval),
+      provider: 'flitt',
+    });
+    expect(updateMany.mock.calls[0]![0].data.status).toBe(SubscriptionStatus.FROZEN);
+  });
+
   it('advances once, guarded on the observed period end + status, and mints the invoice', async () => {
     const { tx, updateMany } = client(1);
     const { issue, service } = invoices();
 
     const issued = await applyRenewal(tx, service, {
       sub,
-      ...nextManualPeriod(sub.currentPeriodEnd, sub.interval),
+      ...nextManualPeriod(sub.currentPeriodEnd, sub.interval, 1, sub.currentPeriodEnd),
       provider: 'flitt',
       orderId: 'order-1',
     });

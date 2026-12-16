@@ -200,9 +200,12 @@ export const INVALIDATION_MATRIX = {
    * The slot flips `OPEN → BOOKED` (`serviceSlots`), it joins the member's
    * sessions (`myServiceSessions`), and it **raises an invoice** — and the
    * member's invoice history is part of `GET /me/subscription`, i.e.
-   * `membership`. That last one is the non-obvious edge this table exists for.
+   * `membership`. That one is the non-obvious edge this table exists for. Booked on
+   * a pack instead, it holds one of that pack's sessions (`creditPacks`).
    */
-  bookServiceSession: ['myServiceSessions', 'serviceSlots', 'membership'],
+  bookServiceSession: ['myServiceSessions', 'serviceSlots', 'membership', 'creditPacks'],
+  /** The slot reopens and the pack it was booked on has a session free again. */
+  cancelServiceSession: ['myServiceSessions', 'serviceSlots', 'creditPacks'],
   /**
    * The response already carries the new unread count, but other filter buckets
    * (an `unreadOnly: true` list) and the badge query are stale, and they live

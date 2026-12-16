@@ -38,7 +38,7 @@ export const adminPackagePlansTools = defineTools('plans', [
     title: 'Create package plan',
     titleKa: 'პაკეტის შექმნა',
     description:
-      'Create a package plan from a name with optional price, interval, session count and features. Returns the new plan; grant it to a member with grant_member_credit_pack.',
+      'Create a package plan from a name with optional price, interval, session count and features. Returns the new plan; sell it to a member with record_pos_sale.',
     method: 'post',
     path: '/admin/packages',
     destructive: false,

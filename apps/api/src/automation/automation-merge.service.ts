@@ -12,6 +12,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { AutomationDispatchContext } from './automation-executor.service';
 
 import { ageAt } from './automation-facts.service';
+import { currentFirst } from '../subscriptions/subscription-periods';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -91,7 +92,6 @@ const MEMBER_SELECT = {
   subscriptions: {
     where: { status: { in: [...LIVE_SUBSCRIPTION_STATUSES] } },
     orderBy: { currentPeriodEnd: 'desc' },
-    take: 1,
     select: {
       currentPeriodEnd: true,
       currentPeriodStart: true,
@@ -680,7 +680,7 @@ export class AutomationMergeService {
       days_inactive: wholeDays(lastCheckIn ?? member.joinedAt, now),
 
       // Their membership.
-      ...this.subscriptionValues(member.subscriptions[0], brand, now),
+      ...this.subscriptionValues(currentFirst(member.subscriptions, now)[0], brand, now),
 
       // Who gets it (the member, unless the rule addresses the trainer) and who
       // it is about.

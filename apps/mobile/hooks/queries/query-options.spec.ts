@@ -30,6 +30,7 @@ import {
 } from './useTrainers';
 import {
   myServiceSessionsQueryOptions,
+  packSlotsQueryOptions,
   serviceSlotsQueryOptions,
   servicesQueryOptions,
 } from './useServices';
@@ -115,6 +116,11 @@ const CASES: readonly Case[] = [
     name: 'service slots',
     build: (gymId) => serviceSlotsQueryOptions(gymId, WINDOW),
     url: `/service-sessions?gymId=${GYM}&from=${encodeURIComponent(WINDOW.from)}&to=${encodeURIComponent(WINDOW.to)}`,
+  },
+  {
+    name: 'pack slots',
+    build: (gymId) => packSlotsQueryOptions(gymId, { serviceId: 'svc_1', ...WINDOW }),
+    url: `/me/service-sessions/pack-slots?serviceId=svc_1&from=${encodeURIComponent(WINDOW.from)}&to=${encodeURIComponent(WINDOW.to)}`,
   },
   {
     name: 'my service sessions',

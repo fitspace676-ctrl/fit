@@ -11,6 +11,8 @@ import {
   OrderStatus,
   PackagePlanStatus,
   PaymentStatus,
+  Prisma,
+  ServiceSessionStatus,
 } from '@fit/db';
 import {
   INSUFFICIENT_CREDITS_CODE,
@@ -21,12 +23,27 @@ import {
   type MemberPurchaseCreditPackResponse,
   type PurchaseCreditPackData,
   type PurchaseCreditPackResponse,
+  type UpdateMemberCreditPackData,
 } from '@fit/types';
 import { TenantContext } from '../common/tenant/tenant.context';
 import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import { PromoRedemptionService } from '../marketing/promo-redemption.service';
 import { OnlinePaymentsService, resolvePurchaseMode } from '../payments/online-payments.service';
 import { mintCreditPack } from '../payments/order-fulfilment';
+
+/** A pack's service: its name and who leads it. */
+export const PACK_SERVICE_SELECT = {
+  name: true,
+  staff: { select: { firstName: true, lastName: true, user: { select: { name: true } } } },
+} satisfies Prisma.ServiceSelect;
+
+export function packStaffName(
+  service: Prisma.ServiceGetPayload<{ select: typeof PACK_SERVICE_SELECT }> | null,
+): string | null {
+  if (!service) return null;
+  const scoped = [service.staff.firstName, service.staff.lastName].filter(Boolean).join(' ').trim();
+  return scoped || service.staff.user.name || null;
+}
 
 /**
  * Credit packs / class passes (T8.5).
@@ -95,6 +112,7 @@ export class CreditPacksService {
           name: plan.name,
           credits: plan.sessionCount,
           validityDays: plan.creditValidityDays,
+          serviceId: plan.serviceId,
         },
         description: plan.name,
         returnTo: data.returnTo,
@@ -117,27 +135,10 @@ export class CreditPacksService {
   }
 
   /**
-   * Sell / grant a credit pack to a *specific* member from the staff console
-   * (T5.8) — the desk-side mirror of {@link purchasePack}. The member is named by
-   * `memberId` (from the admin member-detail screen), validated to belong to the
-   * caller's gym (`404 MEMBER_NOT_FOUND` otherwise) before the same catalogue
-   * validation + minting runs. Behind `BillingManage`, not the member's own
-   * `CreditPackManage`, so staff can top up a member who paid at the desk.
-   */
-  async grantPackForMember(
-    memberId: string,
-    data: PurchaseCreditPackData,
-  ): Promise<PurchaseCreditPackResponse> {
-    await this.requireMemberInGym(memberId);
-    // Staff record a sale paid at the desk: always written at once, never online.
-    return this.writeStubPurchase(memberId, data, await this.preparePurchase(memberId, data));
-  }
-
-  /**
    * The gym's purchasable credit packs (T5.8) — every `ACTIVE`
    * {@link PackagePlan} that grants a finite, positive credit count, cheapest
-   * first. Feeds the member portal's "Buy credits" picker and the admin
-   * "Add credit" modal. An empty list is a normal result (a gym that sells no
+   * first. Feeds the member portal's "Buy credits" picker and the till's
+   * Services tab. An empty list is a normal result (a gym that sells no
    * finite-session packs — only unlimited memberships). Tenant-scoped, so it needs
    * no `gymId` argument.
    */
@@ -152,6 +153,8 @@ export class CreditPacksService {
         currency: true,
         sessionCount: true,
         creditValidityDays: true,
+        serviceId: true,
+        service: { select: PACK_SERVICE_SELECT },
       },
     });
 
@@ -164,6 +167,9 @@ export class CreditPacksService {
         // The `sessionCount > 0` filter guarantees a non-null, positive count.
         sessionCount: plan.sessionCount ?? 0,
         validityDays: plan.creditValidityDays,
+        serviceId: plan.serviceId,
+        serviceName: plan.service?.name ?? null,
+        staffName: packStaffName(plan.service),
       })),
     };
   }
@@ -176,13 +182,34 @@ export class CreditPacksService {
    */
   async listMemberCreditPacks(memberId: string): Promise<ListCreditPacksResponse> {
     await this.requireMemberInGym(memberId);
-    return { packs: await this.readUsablePacks(memberId) };
+    return { packs: await this.readUsablePacks(memberId, true) };
   }
 
   /**
-   * Validate the catalogue plan and resolve the promo for `memberId` — the shared
-   * front half of {@link purchasePack} (the member buying for themselves) and
-   * {@link grantPackForMember} (staff selling to a member). Writes nothing.
+   * Move the day one member's pack lapses. An already lapsed pack becomes usable
+   * again when the new day is ahead. An unknown pack is a `404 PACK_NOT_FOUND`.
+   */
+  async updateMemberPack(
+    memberId: string,
+    packId: string,
+    data: UpdateMemberCreditPackData,
+  ): Promise<ListCreditPacksResponse> {
+    await this.requireMemberInGym(memberId);
+    const expiresAt = data.expiresAt === null ? null : new Date(data.expiresAt);
+    const live = expiresAt === null || expiresAt.getTime() > Date.now();
+    const updated = await this.prisma.client.creditPack.updateMany({
+      where: { id: packId, memberId },
+      data: { expiresAt, status: live ? CreditPackStatus.ACTIVE : CreditPackStatus.EXPIRED },
+    });
+    if (updated.count === 0) {
+      throw new NotFoundException({ message: 'Pack not found', code: 'PACK_NOT_FOUND' });
+    }
+    return { packs: await this.readUsablePacks(memberId, true) };
+  }
+
+  /**
+   * Validate the catalogue plan and resolve the promo for `memberId` — the
+   * front half of {@link purchasePack}. Writes nothing.
    */
   private async preparePurchase(
     memberId: string,
@@ -199,6 +226,7 @@ export class CreditPacksService {
         currency: true,
         sessionCount: true,
         creditValidityDays: true,
+        serviceId: true,
         status: true,
       },
     });
@@ -317,6 +345,7 @@ export class CreditPacksService {
         name: plan.name,
         credits,
         validityDays: plan.creditValidityDays,
+        serviceId: plan.serviceId,
       });
 
       if (promo) {
@@ -346,11 +375,24 @@ export class CreditPacksService {
    * {@link listMemberCreditPacks} (a named member, for staff): a member's `ACTIVE`
    * packs that still have credits, ordered by the one expiring soonest first (the
    * FIFO draw order), never-expiring packs last. Maps each to the wire
-   * {@link CreditPackSummary}.
+   * {@link CreditPackSummary}. A lapsed pack is left out even before the daily job
+   * flips its status; staff also see lapsed service packs (`withLapsed`), which
+   * they can extend.
    */
-  private async readUsablePacks(memberId: string): Promise<CreditPackSummary[]> {
+  private async readUsablePacks(
+    memberId: string,
+    withLapsed = false,
+  ): Promise<CreditPackSummary[]> {
+    const live: Prisma.CreditPackWhereInput = {
+      status: CreditPackStatus.ACTIVE,
+      OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+    };
     const packs = await this.prisma.client.creditPack.findMany({
-      where: { memberId, status: CreditPackStatus.ACTIVE, remainingCredits: { gt: 0 } },
+      where: {
+        memberId,
+        remainingCredits: { gt: 0 },
+        ...(withLapsed ? { OR: [live, { serviceId: { not: null } }] } : live),
+      },
       orderBy: [{ expiresAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
       select: {
         id: true,
@@ -358,6 +400,9 @@ export class CreditPacksService {
         remainingCredits: true,
         expiresAt: true,
         name: true,
+        serviceId: true,
+        service: { select: PACK_SERVICE_SELECT },
+        _count: { select: { serviceSessions: { where: { status: ServiceSessionStatus.BOOKED } } } },
       },
     });
 
@@ -367,6 +412,10 @@ export class CreditPacksService {
       remainingCredits: pack.remainingCredits,
       expiresAt: pack.expiresAt ? pack.expiresAt.toISOString() : null,
       planTitle: pack.name,
+      serviceId: pack.serviceId,
+      serviceName: pack.service?.name ?? null,
+      staffName: packStaffName(pack.service),
+      reservedCredits: pack._count.serviceSessions,
     }));
   }
 
@@ -382,6 +431,9 @@ export class CreditPacksService {
    * `WHERE remainingCredits > 0`, so two concurrent bookings can never drive a pack
    * negative — the loser re-resolves against the next candidate pack.
    *
+   * A subscription bought for a later day covers only a class on or after its start:
+   * `at` is the class's start, now when absent.
+   *
    * When the member has no entitling subscription and no credit to draw, the seat
    * is unpaid: with `required` (the default) that is a `422 INSUFFICIENT_CREDITS`
    * that rolls back the whole booking; with `required: false` (a waitlist
@@ -391,13 +443,14 @@ export class CreditPacksService {
   async chargeSeatCredit(
     tx: CreditPackTransactionClient,
     memberId: string,
-    options?: { required?: boolean; gymId?: string },
+    options?: { required?: boolean; gymId?: string; at?: Date },
   ): Promise<string | null> {
     const entitled = await tx.subscription.findFirst({
       where: {
         ...(options?.gymId ? { gymId: options.gymId } : {}),
         memberId,
         status: { in: [...ENTITLED_SUBSCRIPTION_STATUSES] },
+        currentPeriodStart: { lte: options?.at ?? new Date() },
       },
       select: { id: true },
     });
@@ -411,6 +464,8 @@ export class CreditPacksService {
         where: {
           ...(options?.gymId ? { gymId: options.gymId } : {}),
           memberId,
+          // A pack bought for one trainer's sessions never pays for a class.
+          serviceId: null,
           status: CreditPackStatus.ACTIVE,
           remainingCredits: { gt: 0 },
           // Exclude a pack that has lapsed but not yet been flipped by the daily
@@ -525,6 +580,7 @@ interface PreparedPackPurchase {
     currency: string;
     sessionCount: number;
     creditValidityDays: number | null;
+    serviceId: string | null;
   };
   promo: Awaited<ReturnType<PromoRedemptionService['resolve']>>;
   discount: number;

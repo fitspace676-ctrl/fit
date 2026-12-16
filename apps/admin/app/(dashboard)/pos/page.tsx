@@ -14,6 +14,7 @@ import { getServerSession } from '@/lib/session';
 import { memberIntakeConfig } from '@/lib/member-intake';
 import { fetchGymSettings, fetchMemberIntake, fetchPaymentMethods } from '@/lib/api';
 import { Icon } from '@/components/ui';
+import { fetchPosMemberAction } from './actions';
 import { PosBoard } from '@/components/pos/pos-board';
 
 export const metadata: Metadata = {
@@ -144,7 +145,12 @@ const styles = stylex.create({
  * The cart itself is in-memory (a client Zustand store), so the page is a thin
  * server shell: it checks the capability, then hands off to the client board.
  */
-export default async function PosPage() {
+export default async function PosPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ member?: string }>;
+}) {
+  const { member: memberId } = await searchParams;
   const t = await getTranslations('admin.pos');
   const session = await getServerSession();
   const canSell = session !== null && roleHasPermission(session.role, Permission.PosAccess);
@@ -167,12 +173,14 @@ export default async function PosPage() {
   // One settings round trip serves the whole till. Falling back to schema defaults
   // keeps the POS usable if it fails: every payment method accepted, the add-member
   // drawer asking for the built-in fields. A dead settings call must not close the desk.
-  const [settings, methodList, intake] = await Promise.all([
+  const [settings, methodList, intake, initialMember] = await Promise.all([
     fetchGymSettings().catch(() => null),
     fetchPaymentMethods().catch(() => null),
     // Read from its own route: `/gyms/settings` is owner-only, so the front desk
     // would otherwise always get the default form, whatever the owner configured.
     canAddMember ? fetchMemberIntake().catch(() => null) : null,
+    // Opened from a member's page to sell them a pack.
+    memberId ? fetchPosMemberAction(memberId) : null,
   ]);
 
   // The till's add-member drawer hosts the roster's own form, so it needs the same
@@ -217,7 +225,12 @@ export default async function PosPage() {
           ) : null}
         </div>
       </header>
-      <PosBoard intakeConfig={intakeConfig} paymentMethods={paymentMethods} receipt={receipt} />
+      <PosBoard
+        intakeConfig={intakeConfig}
+        paymentMethods={paymentMethods}
+        receipt={receipt}
+        initialMember={initialMember}
+      />
     </div>
   );
 }

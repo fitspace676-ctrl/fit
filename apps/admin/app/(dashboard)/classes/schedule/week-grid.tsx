@@ -528,6 +528,8 @@ function SlotCard<E extends CalendarEvent>({
   const completed =
     instance.status === 'COMPLETED' ||
     (instance.status === 'SCHEDULED' && Date.parse(instance.endsAt) <= Date.now());
+  // Over, but still waiting for someone to say how it went: not a faded card.
+  const awaiting = instance.status === 'SCHEDULED' && Boolean(instance.statusLabel);
   // An event with no seats (a PT session) has no occupancy to state: its
   // footer carries the subtitle (who it is for) or, failing that, its status.
   const seated = instance.capacity !== null && instance.bookedCount !== null;
@@ -537,7 +539,7 @@ function SlotCard<E extends CalendarEvent>({
   const footText = canceled
     ? t('status.CANCELED')
     : completed
-      ? t('status.COMPLETED')
+      ? (instance.statusLabel ?? t('status.COMPLETED'))
       : seated && instance.bookedCount! >= instance.capacity!
         ? t('card.full')
         : layered && seated
@@ -552,7 +554,7 @@ function SlotCard<E extends CalendarEvent>({
       {...stylex.props(
         styles.card,
         layered && styles.cardLayered,
-        (canceled || completed) && styles.cardMutedFate,
+        (canceled || completed) && !awaiting && styles.cardMutedFate,
       )}
       style={{ borderTopColor: instance.color }}
     >
@@ -596,7 +598,11 @@ function SlotCard<E extends CalendarEvent>({
       <span
         {...stylex.props(
           styles.foot,
-          canceled ? styles.footCanceled : completed ? styles.footEnded : styles.footScheduled,
+          canceled
+            ? styles.footCanceled
+            : completed && !awaiting
+              ? styles.footEnded
+              : styles.footScheduled,
         )}
       >
         {layered ? <span {...stylex.props(styles.oneLine)}>{footText}</span> : footText}

@@ -5,12 +5,13 @@ import {
   Permission,
   listAdminServicesQuerySchema,
   roleHasPermission,
+  serviceLabel,
   type ListAdminServicesQuery,
 } from '@fit/types';
 import { getTranslations } from 'next-intl/server';
 import { getServerSession } from '@/lib/session';
 import { getActiveLocationId } from '@/lib/active-location-server';
-import { ApiError, fetchAdminServices, fetchServiceCategories } from '@/lib/api';
+import { ApiError, fetchAdminServices, fetchPackagePlans, fetchServiceCategories } from '@/lib/api';
 import { Icon } from '@/components/ui';
 import { ServicesSummary } from './services-summary';
 import { ServicesStatusTabs } from './services-status-tabs';
@@ -18,6 +19,7 @@ import { ServicesFilters } from './services-filters';
 import { ServicesList } from './services-list';
 import { ServicesPager } from './services-pager';
 import { ServiceDrawer } from './service-drawer';
+import { ServicePacks } from './service-packs';
 
 export const metadata: Metadata = {
   title: 'Services',
@@ -123,6 +125,31 @@ export default async function ServicesPage({
   // meaning, and it is Stage 7's.
   const locationId = await getActiveLocationId(raw);
 
+  // Packs of sessions, with the services one can be made for. Secondary to the
+  // catalogue, so a failure leaves the section out rather than failing the page.
+  const canReadPacks = session !== null && roleHasPermission(session.role, Permission.PackageRead);
+  const canWritePacks =
+    session !== null && roleHasPermission(session.role, Permission.PackageWrite);
+  const packs = canReadPacks
+    ? await Promise.all([
+        fetchPackagePlans({ serviceLinked: 'true', limit: 100, sort: 'status' }),
+        fetchAdminServices({ status: 'ACTIVE', limit: 100 }),
+      ])
+        .then(([plans, services]) => ({
+          rows: plans.data,
+          services: services.data.map((service) => ({
+            id: service.id,
+            label:
+              service.type === 'PERSONAL_TRAINING'
+                ? t('list.ptTitle', { staff: service.staff.name })
+                : serviceLabel(service.name, service.staff.name),
+            priceMinor: service.priceMinor,
+            currency: service.currency,
+          })),
+        }))
+        .catch(() => null)
+    : null;
+
   let summary = null;
   let content;
   // The filter bar's category options; a failed fetch leaves the bar with search only.
@@ -173,6 +200,9 @@ export default async function ServicesPage({
         categories={categories}
       />
       {content}
+      {packs ? (
+        <ServicePacks packs={packs.rows} services={packs.services} canWrite={canWritePacks} />
+      ) : null}
     </div>
   );
 }

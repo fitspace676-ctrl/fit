@@ -89,7 +89,11 @@ import { emailFrom, MailerService } from '../mail/mailer.service';
 import { renderBrandedEmail, escapeHtml, renderEmailParagraphs } from '../mail/branded-email';
 import { resolveEmailLocale } from '../mail/email-locale';
 import { emailStrings } from '../mail/email-strings';
-import { runningSubscriptionWhere } from '../subscriptions/subscription-periods';
+import {
+  currentFirst,
+  isUpcoming,
+  runningSubscriptionWhere,
+} from '../subscriptions/subscription-periods';
 import { buildMemberMergeValues } from './member-merge-values';
 import {
   personalIdPasswordAfterEdit,
@@ -120,8 +124,8 @@ const ACTIVITY_LIMIT = 12;
 
 /**
  * The live subscription the roster/detail joins onto a member for their plan,
- * next-billing and current-plan panels — the member's single live subscription
- * (at most one by the partial-unique invariant), newest period first as a guard.
+ * next-billing and current-plan panels. A member may hold several, also ones
+ * bought for a later day: {@link currentFirst} decides which one speaks for them.
  */
 const LIVE_SUBSCRIPTION_SELECT = {
   id: true,
@@ -199,7 +203,6 @@ const MEMBER_SELECT = (gymId: string) =>
     subscriptions: {
       where: { status: { in: [...LIVE_SUBSCRIPTION_STATUSES] } },
       orderBy: { currentPeriodEnd: 'desc' },
-      take: 1,
       select: LIVE_SUBSCRIPTION_SELECT,
     },
     // Every subscription this person has ever held, live or not. One number is all
@@ -349,6 +352,7 @@ function focusWhere(
         subscriptions: {
           some: {
             status: live,
+            currentPeriodStart: { lte: now },
             currentPeriodEnd: { gte: now, lte: new Date(now.getTime() + 7 * 86_400_000) },
           },
         },
@@ -1190,7 +1194,6 @@ export class MembersService {
         subscriptions: {
           where: { status: { in: [...LIVE_SUBSCRIPTION_STATUSES] } },
           orderBy: { currentPeriodEnd: 'desc' },
-          take: 1,
           select: {
             currentPeriodEnd: true,
             currentPeriodStart: true,
@@ -1616,7 +1619,7 @@ export class MembersService {
 
   /** Project a queried membership row to the denormalised wire {@link MemberRow}. */
   private toRow(row: MemberRecord): MemberRow {
-    const sub = row.subscriptions[0] ?? null;
+    const sub = currentFirst(row.subscriptions, new Date())[0] ?? null;
     const plan = this.toPlan(sub);
     const lastVisitAt = row.checkIns[0]?.checkedInAt.toISOString() ?? null;
     const { nextBillingAt, billingState } = this.toBilling(sub);
@@ -1678,6 +1681,7 @@ export class MembersService {
       priceAmount: sub.priceAmount,
       currency: sub.currency,
       detail: this.planDetail(sub),
+      startsAt: isUpcoming(sub, new Date()) ? sub.currentPeriodStart.toISOString() : null,
       // Stable per-member colour from the plan id, or the brand default.
       color: sub.planId ? this.planColor(sub.planId) : (PLAN_COLORS[0] ?? null),
     };
@@ -1693,6 +1697,9 @@ export class MembersService {
     }
     if (sub.status === SubscriptionStatus.PAST_DUE) {
       return 'overdue';
+    }
+    if (isUpcoming(sub, new Date())) {
+      return 'upcoming';
     }
     // Over and not renewed: the plan this person HAD, not one they hold.
     if (periodEnded(sub, new Date())) {
@@ -1748,7 +1755,8 @@ export class MembersService {
   private async buildDetail(row: MemberRecord): Promise<MemberDetail> {
     const db = this.prisma.client;
     const memberId = row.id;
-    const sub = row.subscriptions[0] ?? null;
+    const now = new Date();
+    const sub = currentFirst(row.subscriptions, now)[0] ?? null;
     const since = new Date(Date.now() - ATTENDANCE_WEEKS * 7 * DAY_MS);
 
     const [
@@ -1895,6 +1903,7 @@ export class MembersService {
       renewsAt: s.currentPeriodEnd.toISOString(),
       // Only a live status can be stale; CANCELED / EXPIRED already say "over".
       periodEnded: isLiveStatus(s.status) && periodEnded(s, new Date()),
+      upcoming: isLiveStatus(s.status) && isUpcoming(s, new Date()),
     }));
     const wireBookings = bookings.map((b) => ({
       id: b.id,
@@ -1953,7 +1962,7 @@ export class MembersService {
       currency,
       totalVisits,
       currentPlan: this.toCurrentPlan(sub),
-      currentPlans: running.flatMap((plan) => this.toCurrentPlan(plan) ?? []),
+      currentPlans: currentFirst(running, now).flatMap((plan) => this.toCurrentPlan(plan) ?? []),
       recentActivity: this.buildActivity(row, recentCheckIns, wireBookings, wirePayments),
       attendance8w: this.bucketAttendance(attendanceCheckIns),
       subscriptions: wireSubscriptions,
@@ -1996,6 +2005,7 @@ export class MembersService {
       currentPeriodEnd: sub.currentPeriodEnd.toISOString(),
       daysRemaining,
       periodEnded: periodEnded(sub, new Date()),
+      upcoming: isUpcoming(sub, new Date()),
       color: sub.planId ? this.planColor(sub.planId) : (PLAN_COLORS[0] ?? null),
       frozenUntil: sub.frozenUntil ? sub.frozenUntil.toISOString() : null,
       freezeDaysPerPeriod: sub.plan?.freezeDaysPerPeriod ?? DEFAULT_FREEZE_DAYS_PER_PERIOD,

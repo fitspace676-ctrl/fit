@@ -483,6 +483,8 @@ function planDetailLabel(detail: string, t: T): string {
 /** The PLAN cell — a colour dot + plan name + a small detail. */
 function PlanCell({ plan }: { plan: MemberPlan | null }) {
   const t = useTranslations('admin.members');
+  const locale = useLocale();
+  const timeZone = useGymTimeZone();
   if (!plan) {
     return <span {...stylex.props(styles.muted)}>{t('list.noPlan')}</span>;
   }
@@ -494,7 +496,11 @@ function PlanCell({ plan }: { plan: MemberPlan | null }) {
         style={{ backgroundColor: plan.color ?? PLAN_FALLBACK }}
       />
       <span {...stylex.props(styles.planCellName)}>{plan.name}</span>
-      <span {...stylex.props(styles.planCellDetail)}>{planDetailLabel(plan.detail, t)}</span>
+      <span {...stylex.props(styles.planCellDetail)}>
+        {plan.startsAt
+          ? t('list.planStarts', { date: formatDate(plan.startsAt, locale, timeZone) })
+          : planDetailLabel(plan.detail, t)}
+      </span>
     </div>
   );
 }

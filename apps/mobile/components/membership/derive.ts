@@ -67,7 +67,28 @@ export const ACTIVE_STATUSES: readonly MeSubscriptionStatus[] = [
   'CANCELED',
 ];
 
-/** Does this subscription entitle the member to train right now? */
+/** Bought for a later day: paid for, and not in force until its period begins. */
+export function isUpcoming(subscription: MeSubscription | null | undefined, now: Date): boolean {
+  return (
+    subscription != null && new Date(subscription.currentPeriodStart).getTime() > now.getTime()
+  );
+}
+
+/** Is the same plan already bought again to follow `subscription`? */
+export function isFollowed(
+  subscription: MeSubscription,
+  all: readonly MeSubscription[] | undefined,
+): boolean {
+  return (all ?? []).some(
+    (other) =>
+      other.id !== subscription.id &&
+      subscription.planId !== null &&
+      other.planId === subscription.planId &&
+      other.currentPeriodEnd > subscription.currentPeriodEnd,
+  );
+}
+
+/** Does the member hold a plan in a status that is not over? */
 export function hasLivePlan(subscription: MeSubscription | null | undefined): boolean {
   if (!subscription) return false;
   return ACTIVE_STATUSES.includes(subscription.status);
@@ -102,7 +123,12 @@ export interface BillingPeriod {
 }
 
 /** No dated period — the value every unusable subscription resolves to. */
-const NO_PERIOD: BillingPeriod = { daysUsed: 0, daysTotal: 0, daysLeft: 0, hasPeriod: false };
+export const NO_PERIOD: BillingPeriod = {
+  daysUsed: 0,
+  daysTotal: 0,
+  daysLeft: 0,
+  hasPeriod: false,
+};
 
 /**
  * The billing period as whole days, from the two ISO instants the API sends.

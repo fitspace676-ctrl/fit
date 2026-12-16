@@ -76,7 +76,10 @@ export function buildMemberMergeValues(input: {
   const last = rest.join(' ');
   const phone = member.user.phone ?? '';
 
-  const sub = member.subscriptions[0];
+  // One bought for a later day speaks for the member only when none has begun.
+  const sub =
+    member.subscriptions.find((s) => !s.currentPeriodStart || s.currentPeriodStart <= today) ??
+    member.subscriptions[0];
   const planName = sub?.plan?.name ?? '';
   const expiry = sub?.currentPeriodEnd ?? null;
   const price = sub?.plan?.priceAmount;

@@ -331,7 +331,8 @@ export class CheckInService {
    * once, so the best standing wins: any `TRIAL`/`ACTIVE`/`PAST_DUE` subscription
    * within its current period makes them `ACTIVE` (that plan is named, the
    * latest-ending if several); failing that, a `FROZEN` one makes them `FROZEN`;
-   * otherwise — canceled, expired, lapsed or absent — they are `EXPIRED`.
+   * then one bought for a later day makes them `UPCOMING`; otherwise (canceled,
+   * expired, lapsed or absent) they are `EXPIRED`.
    */
   private async buildEligibility(member: MemberIdentity): Promise<MemberEligibility> {
     const base = {
@@ -341,32 +342,41 @@ export class CheckInService {
     };
 
     if (member.status !== 'ACTIVE') {
-      return { ...base, status: 'EXPIRED', planName: null };
+      return { ...base, status: 'EXPIRED', planName: null, startsAt: null };
     }
 
     const subscriptions = await this.prisma.client.subscription.findMany({
       where: { gymId: this.tenant.gymId, memberId: member.id },
       orderBy: { currentPeriodEnd: 'desc' },
-      select: { status: true, currentPeriodEnd: true, plan: { select: { name: true } } },
+      select: {
+        status: true,
+        currentPeriodStart: true,
+        currentPeriodEnd: true,
+        plan: { select: { name: true } },
+      },
     });
 
     const standings = subscriptions.map((subscription) => ({
       subscription,
-      status: eligibilityFromSubscription(subscription.status, subscription.currentPeriodEnd),
+      status: eligibilityFromSubscription(subscription),
     }));
     const best =
       standings.find((s) => s.status === 'ACTIVE') ??
       standings.find((s) => s.status === 'FROZEN') ??
+      // Latest-ending first, so the last one is the next to begin.
+      standings.filter((s) => s.status === 'UPCOMING').at(-1) ??
       standings[0];
 
     if (!best) {
-      return { ...base, status: 'EXPIRED', planName: null };
+      return { ...base, status: 'EXPIRED', planName: null, startsAt: null };
     }
 
     return {
       ...base,
       status: best.status,
       planName: best.subscription.plan?.name ?? null,
+      startsAt:
+        best.status === 'UPCOMING' ? best.subscription.currentPeriodStart.toISOString() : null,
     };
   }
 
@@ -439,12 +449,17 @@ function startOfToday(): Date {
  * live `TRIAL`/`ACTIVE`/`PAST_DUE` subscription still within its current period is
  * `ACTIVE` (a free trial grants full access during its introductory window); a
  * `FROZEN` one is `FROZEN`; anything canceled, expired, or lapsed past its period
- * end is `EXPIRED`.
+ * end is `EXPIRED`. One bought for a later day is `UPCOMING` until that day comes.
  */
-function eligibilityFromSubscription(
-  status: SubscriptionStatus,
-  currentPeriodEnd: Date,
-): EligibilityStatus {
+function eligibilityFromSubscription({
+  status,
+  currentPeriodStart,
+  currentPeriodEnd,
+}: {
+  status: SubscriptionStatus;
+  currentPeriodStart: Date;
+  currentPeriodEnd: Date;
+}): EligibilityStatus {
   if (status === SubscriptionStatus.FROZEN) {
     return 'FROZEN';
   }
@@ -452,8 +467,9 @@ function eligibilityFromSubscription(
     status === SubscriptionStatus.TRIAL ||
     status === SubscriptionStatus.ACTIVE ||
     status === SubscriptionStatus.PAST_DUE;
-  if (live && currentPeriodEnd.getTime() >= Date.now()) {
-    return 'ACTIVE';
+  const now = Date.now();
+  if (live && currentPeriodEnd.getTime() >= now) {
+    return currentPeriodStart.getTime() <= now ? 'ACTIVE' : 'UPCOMING';
   }
   return 'EXPIRED';
 }

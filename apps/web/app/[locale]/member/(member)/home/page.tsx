@@ -14,11 +14,12 @@ import type {
 import { getActiveGymId, getActiveGymTimezone } from '@/lib/active-gym';
 import { getServerSession } from '@/lib/session';
 import { fetchMemberBookings } from '@/lib/member-bookings';
-import { fetchMyCreditPacks, totalRemainingCredits } from '@/lib/credit-packs';
+import { classCreditPacks, fetchMyCreditPacks, totalRemainingCredits } from '@/lib/credit-packs';
 import { fetchMembership, type MemberSubscription } from '@/lib/membership';
 import { fetchProducts, formatMoney } from '@/lib/shop';
 import { fetchTrainers } from '@/lib/trainers';
 import { fetchServices } from '@/lib/services';
+import { ServicePacks } from '@/src/components/services/ServicePacks';
 import { fetchMyServiceSessions } from '@/lib/my-service-sessions';
 import { fetchClassInstances } from '@/lib/classes';
 import { Icon } from '@/src/components/ui';
@@ -316,6 +317,7 @@ const styles = stylex.create({
     fontSize: '0.875rem',
     color: 'var(--color-text-secondary)',
   },
+  servicePacks: { marginBottom: '0.75rem' },
   bookableGrid: {
     display: 'grid',
     gap: '0.75rem',
@@ -553,7 +555,7 @@ export default async function MemberHomePage({ params }: { params: Promise<{ loc
   const now = new Date();
   const weekAhead = new Date(now.getTime() + 7 * 86_400_000);
 
-  const [bookings, creditPacks, membership, products, trainers, classes, services, mySessions] =
+  const [bookings, allPacks, membership, products, trainers, classes, services, mySessions] =
     await Promise.all([
       safe(fetchMemberBookings({ scope: 'all' }), [] as MemberBookingHistoryEntry[]),
       safe(fetchMyCreditPacks(), []),
@@ -588,6 +590,8 @@ export default async function MemberHomePage({ params }: { params: Promise<{ loc
   const nextBooking = upcoming[0] ?? null;
   const attended = bookings.filter((b) => b.status === 'ATTENDED').length;
 
+  const creditPacks = classCreditPacks(allPacks);
+  const servicePacks = allPacks.filter((pack) => pack.serviceId);
   const credits = totalRemainingCredits(creditPacks);
 
   // The membership block reads the live subscription. It used to take its plan
@@ -599,7 +603,12 @@ export default async function MemberHomePage({ params }: { params: Promise<{ loc
   // standalone product a non-subscriber can hold).
   const subscription = membership.subscription;
   const planName = subscription?.planName ?? creditPacks[0]?.planTitle ?? null;
-  const hasPlan = Boolean(subscription && ACTIVE_STATUSES.has(subscription.status));
+  // One bought for a later day is not a plan to train on yet.
+  const hasPlan = Boolean(
+    subscription &&
+    ACTIVE_STATUSES.has(subscription.status) &&
+    !(subscription.currentPeriodStart && new Date(subscription.currentPeriodStart) > now),
+  );
   const { daysUsed, daysTotal } = billingPeriodProgress(subscription, now);
 
   const trainer = trainers[0] ?? null;
@@ -624,13 +633,14 @@ export default async function MemberHomePage({ params }: { params: Promise<{ loc
   // credits are the one balance the dashboard does not otherwise state. It
   // carries the `remaining/total` sub-notation the artboards draw, summed across
   // every active pack.
-  const creditsTotal = creditPacks.reduce((sum, pack) => sum + pack.totalCredits, 0);
+  const creditsTotal = allPacks.reduce((sum, pack) => sum + pack.totalCredits, 0);
+  const creditsLeft = allPacks.reduce((sum, pack) => sum + pack.remainingCredits, 0);
   const stats = [
     { label: t('dayStreak'), value: Math.min(attended, 30), sub: null, icon: 'flame' as const },
     { label: t('checkInsMonth'), value: attended, sub: null, icon: 'qr' as const },
     {
       label: t('ptCredits'),
-      value: credits,
+      value: creditsLeft,
       sub: creditsTotal > 0 ? `/${creditsTotal}` : null,
       icon: 'dumbbell' as const,
     },
@@ -806,8 +816,13 @@ export default async function MemberHomePage({ params }: { params: Promise<{ loc
             {t('viewServices')}
           </Link>
         </div>
+        {servicePacks.length > 0 ? (
+          <div {...stylex.props(styles.servicePacks)}>
+            <ServicePacks packs={servicePacks} timeZone={timeZone} linkToService />
+          </div>
+        ) : null}
         {nextSession ? (
-          <Card padding="none" xstyle={styles.classCard}>
+          <Card padding="none" xstyle={[styles.classCard, styles.servicePacks]}>
             <div {...stylex.props(styles.classTop)}>
               <div {...stylex.props(styles.timeBoxSm)}>
                 <span {...stylex.props(styles.timeTextSm)}>
@@ -820,10 +835,14 @@ export default async function MemberHomePage({ params }: { params: Promise<{ loc
               <div {...stylex.props(styles.grow)}>
                 <p {...stylex.props(styles.itemTitleSm)}>{t('nextSession')}</p>
                 <p {...stylex.props(styles.itemSubXs)}>
-                  {nextSession.serviceName} · {nextSession.staffName}
+                  {nextSession.serviceType === 'PERSONAL_TRAINING'
+                    ? tServices('ptTitle', { staff: nextSession.staffName })
+                    : `${nextSession.serviceName} · ${nextSession.staffName}`}
                   {nextSession.invoice
                     ? ` · ${nextSession.invoice.number} · ${tServices(`mine.invoice.${nextSession.invoice.status}`)}`
-                    : ''}
+                    : nextSession.pack
+                      ? ` · ${tServices('mine.pack')}`
+                      : ''}
                 </p>
               </div>
               <Badge tone="positive" label={tServices('mine.status.BOOKED')} />

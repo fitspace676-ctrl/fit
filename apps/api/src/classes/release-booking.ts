@@ -61,7 +61,12 @@ export async function releaseBooking(
       const next = await tx.booking.findFirst({
         where: { ...scope, classInstanceId, status: BookingStatus.WAITLIST },
         orderBy: { waitlistPosition: 'asc' },
-        select: { id: true, waitlistPosition: true, memberId: true },
+        select: {
+          id: true,
+          waitlistPosition: true,
+          memberId: true,
+          classInstance: { select: { startsAt: true } },
+        },
       });
       if (!next) {
         // No one waiting — give the seat back to the pool (never below 0).
@@ -87,6 +92,7 @@ export async function releaseBooking(
         // own later cancellation refund.
         const promotedPackId = await creditPacks.chargeSeatCredit(tx, next.memberId, {
           required: false,
+          at: next.classInstance.startsAt,
           ...(gymId ? { gymId } : {}),
         });
         if (promotedPackId) {

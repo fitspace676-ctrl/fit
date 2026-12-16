@@ -18,7 +18,8 @@ updateMyProfile: profile
 uploadProfilePhoto: profile
 removeProfilePhoto: profile
 createReview: trainers
-bookServiceSession: myServiceSessions, serviceSlots, membership
+bookServiceSession: myServiceSessions, serviceSlots, membership, creditPacks
+cancelServiceSession: myServiceSessions, serviceSlots, creditPacks
 markNotificationsRead: notifications
 registerPushToken: (nothing)
 unregisterPushToken: (nothing)"

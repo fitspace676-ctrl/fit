@@ -12,6 +12,7 @@
 // member gets for trying to *switch* a live plan, because there is no member
 // route that switches; see `plan-sheet.tsx`.
 
+import { START_DATE_INVALID_CODE } from '@fit/types';
 import { ApiError } from '../../lib/http/api-error';
 import type { MessageKey } from '../../lib/i18n/keys';
 
@@ -25,6 +26,8 @@ export function planErrorKey(error: ApiErrorLike): MessageKey {
   switch (error.code) {
     case 'ALREADY_SUBSCRIBED':
       return 'member.membership.plan.errAlreadySubscribed';
+    case START_DATE_INVALID_CODE:
+      return 'member.membership.plan.errStartDate';
     case 'SUBSCRIPTION_PLAN_INACTIVE':
     case 'SUBSCRIPTION_PLAN_NOT_FOUND':
     case 'NOT_FOUND':

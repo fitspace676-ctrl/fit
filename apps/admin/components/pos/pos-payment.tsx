@@ -1,17 +1,22 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import * as stylex from '@stylexjs/stylex';
 import {
+  MAX_START_DAYS_AHEAD,
+  membershipStartChoices,
   type GymPaymentMethod,
+  type MembershipStartChoice,
   type GymReceiptSettings,
   type PaymentMethod,
   type PosReceipt,
+  type SubscriptionRenewalPreview,
 } from '@fit/types';
 import { formatPrice, inputToMinor, minorToInput } from '@/app/(dashboard)/shop/format-price';
 import {
   emailReceiptAction,
+  fetchPosRenewalAction,
   recordPosSaleAction,
   type PosMemberRow,
 } from '@/app/(dashboard)/pos/actions';
@@ -47,6 +52,9 @@ interface CompletedSale {
   /** The validated sale snapshot the receipt email is rendered from. */
   receipt: PosReceipt;
 }
+
+/** A walk-in, or a sale without a membership: nothing to continue. */
+const NOTHING_HELD: SubscriptionRenewalPreview = { renewal: null, heldUntil: null };
 
 /** Round-up suggestions offered as quick-tender chips, in minor units (5 / 10 / 20 / 50). */
 const QUICK_TENDER_STEPS = [500, 1000, 2000, 5000];
@@ -261,6 +269,32 @@ const styles = stylex.create({
     display: 'flex',
     flexDirection: 'column',
     gap: '0.375rem',
+  },
+  startRow: { display: 'flex', flexDirection: 'column', gap: '0.375rem' },
+  heldNote: {
+    margin: 0,
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: '0.5rem',
+    fontSize: '0.8125rem',
+    color: 'var(--color-text-secondary)',
+  },
+  startChoices: { display: 'flex', flexWrap: 'wrap', gap: '0.5rem' },
+  startChoice: {
+    flexGrow: 1,
+    flexBasis: '8rem',
+    minHeight: '2.75rem',
+    borderRadius: 'var(--radius-element)',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    paddingInline: '0.625rem',
+    paddingBlock: '0.5rem',
+    fontFamily: 'inherit',
+    fontSize: '0.8125rem',
+    fontWeight: 600,
+    color: 'var(--color-text-primary)',
+    cursor: 'pointer',
   },
   promoLabel: {
     fontSize: '0.75rem',
@@ -551,6 +585,69 @@ export function PosPayment({
    * is never what the customer is charged against.
    */
   const [promoCode, setPromoCode] = useState('');
+  const locale = useLocale();
+  const timeZone = useGymTimeZone();
+  const planId = items.find((item) => item.planId)?.planId;
+  const memberId = member?.id;
+  /** What the member already holds: `undefined` while it is being looked up. */
+  const [held, setHeld] = useState<SubscriptionRenewalPreview | undefined>(
+    planId && memberId ? undefined : NOTHING_HELD,
+  );
+  const gymDay = (at: Date | string) =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(at));
+  const today = gymDay(new Date());
+  const heldUntilDay = held?.heldUntil ? gymDay(held.heldUntil) : null;
+  const startChoices = membershipStartChoices({
+    samePlan: Boolean(held?.renewal),
+    any: heldUntilDay !== null && heldUntilDay >= today,
+  });
+  /** The start the operator chose; the usual one until they do. */
+  const [pickedChoice, setPickedChoice] = useState<MembershipStartChoice | null>(null);
+  const startChoice = pickedChoice ?? startChoices[0]!;
+  /** The day picked by the operator; empty while the earliest possible one stands. */
+  const [pickedStart, setPickedStart] = useState('');
+  const renewFromDay = held?.renewal ? gymDay(held.renewal.from) : null;
+  // A plan still held cannot start before it ends, so its end is the earliest day.
+  const earliestStart = renewFromDay && renewFromDay > today ? renewFromDay : today;
+  const afterDay = heldUntilDay && heldUntilDay > today ? heldUntilDay : today;
+  const startDate =
+    startChoice === 'NOW'
+      ? today
+      : startChoice === 'AFTER'
+        ? afterDay
+        : pickedStart || earliestStart;
+  // On the earliest day a held plan simply runs on; later it is a separate membership.
+  const renewal = held?.renewal && startDate === earliestStart ? held.renewal : null;
+  const latestStart = new Date(Date.parse(today) + MAX_START_DAYS_AHEAD * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const startDateValid =
+    startChoice !== 'DATE' || (startDate >= earliestStart && startDate <= latestStart);
+  useEffect(() => {
+    if (!planId || !memberId) return;
+    let cancelled = false;
+    void fetchPosRenewalAction(memberId, planId).then((result) => {
+      if (cancelled) return;
+      // Unknown is not "nothing": the API refuses a held plan sold without `renewFrom`.
+      setHeld(result.ok ? result.data : NOTHING_HELD);
+      if (!result.ok) setSaveError(result.error);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [memberId, planId]);
+  const day = (iso: string) =>
+    createDateTimeFormat(locale, { dateStyle: 'medium', timeZone }).format(new Date(iso));
+  /** A calendar day, shown as itself whatever zone the till is in. */
+  const dayLabel = (isoDay: string) =>
+    createDateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(
+      new Date(`${isoDay}T12:00:00Z`),
+    );
   const dialogRef = useRef<HTMLDivElement>(null);
 
   // Move focus into the dialog on open so keyboard operators land inside it.
@@ -576,6 +673,8 @@ export function PosPayment({
   const cashShort = method === 'cash' && cashTendered < total;
   const canComplete =
     total > 0 &&
+    held !== undefined &&
+    (!planId || startDateValid) &&
     methodOffered &&
     !cashShort &&
     !(method === 'member_account' && member === null) &&
@@ -603,7 +702,7 @@ export function PosPayment({
         unitPrice: item.unitPrice,
         amount: lineTotal(item),
         // Preserve the selected stock position through to the order ledger.
-        productId: item.planId || item.serviceId ? null : item.productId,
+        productId: item.planId || item.serviceId || item.packId ? null : item.productId,
         variantIndex: item.variantIndex ?? null,
         serviceId: item.serviceId ?? null,
       })),
@@ -622,9 +721,14 @@ export function PosPayment({
 
     // At most one membership can be in the cart (the store enforces it), so the sale
     // carries at most one plan for the API to enrol the member on.
-    const planId = items.find((item) => item.planId)?.planId;
     if (planId && !member) {
       setSaveError('A membership must be sold to a member. Attach one before completing.');
+      return;
+    }
+
+    const packId = items.find((item) => item.packId)?.packId;
+    if (packId && !member) {
+      setSaveError(t('packNeedsMember'));
       return;
     }
 
@@ -634,6 +738,12 @@ export function PosPayment({
       memberId: member?.id ?? null,
       receipt,
       ...(planId ? { planId } : {}),
+      ...(renewal
+        ? { renewFrom: renewal.from }
+        : planId && startChoice !== 'NOW'
+          ? { startDate }
+          : {}),
+      ...(packId ? { packId } : {}),
       ...(locationId ? { locationId } : {}),
       ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
       // A stored method is named so the API records it (and derives the kind from
@@ -684,6 +794,63 @@ export function PosPayment({
               <h2 {...stylex.props(styles.title)}>{t('title')}</h2>
               <span {...stylex.props(styles.titleTotal)}>{formatPrice(total, currency)}</span>
             </div>
+
+            {planId && member && held ? (
+              <div {...stylex.props(styles.startRow)}>
+                <span id="pos-start-label" {...stylex.props(styles.promoLabel)}>
+                  {t('startWhen')}
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-labelledby="pos-start-label"
+                  {...stylex.props(styles.startChoices)}
+                >
+                  {startChoices.map((choice) => (
+                    <button
+                      key={choice}
+                      type="button"
+                      role="radio"
+                      aria-checked={choice === startChoice}
+                      onClick={() => setPickedChoice(choice)}
+                      {...stylex.props(
+                        styles.startChoice,
+                        choice === startChoice ? styles.methodBtnSelected : styles.methodBtnIdle,
+                      )}
+                    >
+                      {t(`startChoice.${choice}`)}
+                    </button>
+                  ))}
+                </div>
+                {startChoice === 'DATE' ? (
+                  <input
+                    id="pos-start-date"
+                    type="date"
+                    aria-label={t('startDate')}
+                    min={earliestStart}
+                    max={latestStart}
+                    value={startDate}
+                    onChange={(event) => setPickedStart(event.target.value)}
+                    {...stylex.props(styles.promoInput)}
+                  />
+                ) : null}
+                {!held.renewal && heldUntilDay && heldUntilDay > today ? (
+                  <p {...stylex.props(styles.heldNote)}>
+                    {t('heldUntil', { date: day(held.heldUntil!) })}
+                  </p>
+                ) : null}
+                {!startDateValid ? (
+                  <p role="alert" {...stylex.props(styles.heldNote)}>
+                    {t('startDateInvalid')}
+                  </p>
+                ) : renewal || startDate !== today ? (
+                  <p role="status" {...stylex.props(styles.chargedTo)}>
+                    {renewal
+                      ? t('renewal', { from: day(renewal.from), until: day(renewal.until) })
+                      : t('startsOn', { date: dayLabel(startDate) })}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
 
             <div {...stylex.props(styles.methodGrid)}>
               {methods.map((entry) => {

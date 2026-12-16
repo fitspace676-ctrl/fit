@@ -4,11 +4,13 @@ import { serviceLabel, type MemberServiceSession } from '@fit/types';
 import { Badge, Card, type BadgeTone } from '@/src/components/ui/kit';
 import { formatMoney } from '@/lib/shop';
 import { formatZoned, formatZonedTime } from '../classes/date-utils';
+import { CancelSessionButton } from './CancelSessionButton';
 
 const TONE: Record<MemberServiceSession['status'], BadgeTone> = {
   OPEN: 'neutral',
   BOOKED: 'positive',
   COMPLETED: 'neutral',
+  NO_SHOW: 'pending',
   CANCELLED: 'danger',
 };
 
@@ -48,7 +50,11 @@ export async function MySessions({
   sessions: MemberServiceSession[];
   timeZone: string;
 }) {
-  const [t, locale] = await Promise.all([getTranslations('services.mine'), getLocale()]);
+  const [t, tServices, locale] = await Promise.all([
+    getTranslations('services.mine'),
+    getTranslations('services'),
+    getLocale(),
+  ]);
   if (sessions.length === 0) return null;
   return (
     <ul {...stylex.props(styles.list)}>
@@ -64,9 +70,18 @@ export async function MySessions({
                 })}{' '}
                 · {formatZonedTime(s.startsAt, timeZone)}
               </p>
-              <p {...stylex.props(styles.sub)}>{serviceLabel(s.serviceName, s.staffName)}</p>
+              <p {...stylex.props(styles.sub)}>
+                {s.serviceType === 'PERSONAL_TRAINING'
+                  ? tServices('ptTitle', { staff: s.staffName })
+                  : serviceLabel(s.serviceName, s.staffName)}
+              </p>
             </div>
             <div {...stylex.props(styles.meta)}>
+              {s.pack ? (
+                <Badge tone="accent" label={t('pack')} />
+              ) : s.invoice ? (
+                <Badge tone="neutral" label={t('single')} />
+              ) : null}
               <Badge tone={TONE[s.status]} label={t(`status.${s.status}`)} />
               {s.invoice ? (
                 <span {...stylex.props(styles.invoice)}>
@@ -76,6 +91,16 @@ export async function MySessions({
                   · {formatMoney(s.invoice.amount, s.invoice.currency, locale)} ·{' '}
                   {t(`invoice.${s.invoice.status}`)}
                 </span>
+              ) : null}
+              {s.pack && s.status === 'BOOKED' && new Date(s.startsAt).getTime() > Date.now() ? (
+                <CancelSessionButton
+                  sessionId={s.id}
+                  when={`${formatZoned(s.startsAt, timeZone, locale, {
+                    weekday: 'long',
+                    day: 'numeric',
+                    month: 'long',
+                  })}, ${formatZonedTime(s.startsAt, timeZone)}`}
+                />
               ) : null}
             </div>
           </Card>

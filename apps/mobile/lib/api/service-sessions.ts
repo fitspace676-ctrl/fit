@@ -19,6 +19,7 @@
 import type {
   BookServiceSessionResult,
   ListMemberServiceSessionsResponse,
+  ListPackSlotsQuery,
   ListServiceSlotsQuery,
   ListServiceSlotsResponse,
   ListServicesResponse,
@@ -68,6 +69,21 @@ export async function listServiceSlots(
 }
 
 /**
+ * `GET /me/service-sessions/pack-slots` — the slots of one service opened for pack
+ * holders, as far as the caller's own packs reach. The public list never has them.
+ */
+export async function listPackSlots(
+  params: ListPackSlotsQuery,
+  options: FetchOptions = {},
+): Promise<ListServiceSlotsResponse> {
+  return apiJson<ListServiceSlotsResponse>(endpointPath(ENDPOINTS.listPackSlots), {
+    method: ENDPOINTS.listPackSlots.method,
+    query: { serviceId: params.serviceId, from: params.from, to: params.to },
+    signal: options.signal,
+  });
+}
+
+/**
  * `GET /me/service-sessions` — the caller's sessions, each with the invoice it
  * raised.
  *
@@ -98,6 +114,25 @@ export async function bookServiceSession(
     endpointPath(ENDPOINTS.bookServiceSession, { id: input.sessionId }),
     {
       method: ENDPOINTS.bookServiceSession.method,
+      signal: options.signal,
+    },
+  );
+}
+
+/**
+ * `POST /me/service-sessions/:id/cancel` — give up a session booked on a pack.
+ *
+ * The slot reopens and the session stays on the pack. An invoiced session is
+ * refused (`409 SESSION_CANCEL_AT_DESK`), as is one that has started.
+ */
+export async function cancelServiceSession(
+  input: { sessionId: string },
+  options: FetchOptions = {},
+): Promise<BookServiceSessionResult> {
+  return apiJson<BookServiceSessionResult>(
+    endpointPath(ENDPOINTS.cancelServiceSession, { id: input.sessionId }),
+    {
+      method: ENDPOINTS.cancelServiceSession.method,
       signal: options.signal,
     },
   );

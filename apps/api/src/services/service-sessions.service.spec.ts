@@ -42,6 +42,9 @@ const row = (over: Args = {}) => ({
   locationId: 'loc-1',
   location: { name: 'Vake' },
   invoice: null,
+  creditPack: null,
+  confirmedBy: null,
+  confirmedAt: null,
   ...over,
 });
 
@@ -90,6 +93,9 @@ function setup(
   });
   const tx = {
     serviceSession: { updateMany: sessionUpdateMany, update: sessionUpdate },
+    // No pack for the service: every booking here is invoiced. Packs are proven
+    // against a real database in `service-packs.int-spec.ts`.
+    creditPack: { findMany: vi.fn(() => Promise.resolve([])) },
   };
   const locationFindFirst = vi.fn(() =>
     Promise.resolve(over.locationExists === false ? null : { id: 'loc-2' }),
@@ -187,7 +193,12 @@ describe('ServiceSessionsService.create', () => {
       grants: [Permission.PtSessionManageOwn],
       serviceOwner: 'u-1',
     });
-    await svc.create({ serviceId: 's-1', startsAt: '2026-09-01T14:00:00.000Z', notes: '' });
+    await svc.create({
+      serviceId: 's-1',
+      startsAt: '2026-09-01T14:00:00.000Z',
+      notes: '',
+      packOnly: false,
+    });
     expect(sessionCreate).toHaveBeenCalledTimes(1);
   });
 
@@ -197,14 +208,24 @@ describe('ServiceSessionsService.create', () => {
       serviceOwner: 'u-other',
     });
     await expect(
-      svc.create({ serviceId: 's-1', startsAt: '2026-09-01T14:00:00.000Z', notes: '' }),
+      svc.create({
+        serviceId: 's-1',
+        startsAt: '2026-09-01T14:00:00.000Z',
+        notes: '',
+        packOnly: false,
+      }),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(sessionCreate).not.toHaveBeenCalled();
   });
 
   it('opens a slot with endsAt from the service duration and the staff snapshotted', async () => {
     const { svc, sessionCreate } = setup();
-    await svc.create({ serviceId: 's-1', startsAt: '2026-09-01T14:00:00.000Z', notes: '' });
+    await svc.create({
+      serviceId: 's-1',
+      startsAt: '2026-09-01T14:00:00.000Z',
+      notes: '',
+      packOnly: false,
+    });
     expect(sessionCreate.mock.calls[0]?.[0]).toMatchObject({
       data: {
         gymId: 'gym-1',
@@ -217,7 +238,12 @@ describe('ServiceSessionsService.create', () => {
   });
 
   describe('the branch a slot runs at (Stage 6)', () => {
-    const input = { serviceId: 's-1', startsAt: '2026-09-01T14:00:00.000Z', notes: '' };
+    const input = {
+      serviceId: 's-1',
+      startsAt: '2026-09-01T14:00:00.000Z',
+      notes: '',
+      packOnly: false,
+    };
 
     it("takes the branch the caller sent, after checking it is this gym's", async () => {
       const { svc, sessionCreate } = setup({ assignments: ['loc-1', 'loc-9'] });
@@ -286,7 +312,12 @@ describe('ServiceSessionsService.create', () => {
   it("refuses a slot overlapping the staff member's other session", async () => {
     const { svc, sessionCreate } = setup({ clash: true });
     await expect(
-      svc.create({ serviceId: 's-1', startsAt: '2026-09-01T14:30:00.000Z', notes: '' }),
+      svc.create({
+        serviceId: 's-1',
+        startsAt: '2026-09-01T14:30:00.000Z',
+        notes: '',
+        packOnly: false,
+      }),
     ).rejects.toMatchObject({ response: { code: 'STAFF_BUSY' } });
     expect(sessionCreate).not.toHaveBeenCalled();
   });
@@ -313,6 +344,14 @@ describe('ServiceSessionsService.book', () => {
       type: 'PERSONAL_TRAINING',
     });
     expect(sessionUpdate.mock.calls[0]?.[0]).toMatchObject({ data: { invoiceId: 'inv-1' } });
+  });
+
+  it('refuses a pack slot to a member without a pack, raising no invoice', async () => {
+    const { svc, issue } = setup({
+      slot: { packOnly: true, startsAt: new Date(Date.now() + 86_400_000) },
+    });
+    await expect(svc.book('ss-1')).rejects.toMatchObject({ response: { code: 'PACK_REQUIRED' } });
+    expect(issue).not.toHaveBeenCalled();
   });
 
   it('fires pt_session_booked for the claimed slot (T12.5)', async () => {
@@ -397,11 +436,14 @@ describe('ServiceSessionsService.cancel / complete', () => {
   afterEach(() => vi.clearAllMocks());
 
   it('fires pt_session_cancelled with cancelled_by trainer when staff cancel a booked session', async () => {
-    const { svc, sessionUpdate, automation } = setup({
+    const { svc, sessionUpdateMany, automation } = setup({
       slot: { status: 'BOOKED', memberId: 'gm-9' },
     });
     await svc.cancel('ss-1');
-    expect(sessionUpdate.mock.calls[0]?.[0]).toMatchObject({ data: { status: 'CANCELLED' } });
+    expect(sessionUpdateMany.mock.calls[0]?.[0]).toMatchObject({
+      where: { status: 'BOOKED' },
+      data: { status: 'CANCELLED' },
+    });
     expect(automation.dispatchForGym).toHaveBeenCalledWith('gym-1', 'pt_session_cancelled', {
       entityId: 'ss-1',
       entityType: 'service_session',
@@ -421,9 +463,37 @@ describe('ServiceSessionsService.cancel / complete', () => {
     expect(automation.dispatchForGym).not.toHaveBeenCalled();
   });
 
+  it('keeps who marked the visit and when, and clears it when the mark is undone', async () => {
+    const came = setup({ slot: { status: 'BOOKED', memberId: 'gm-9' } });
+    await came.svc.complete('ss-1');
+    expect(came.sessionUpdateMany.mock.calls[0]?.[0]).toMatchObject({
+      data: { status: 'COMPLETED', confirmedById: 'gm-9', confirmedAt: expect.any(Date) as Date },
+    });
+    const undone = setup({ slot: { status: 'COMPLETED', memberId: 'gm-9' } });
+    await undone.svc.reopen('ss-1');
+    expect(undone.sessionUpdateMany.mock.calls[0]?.[0]).toMatchObject({
+      data: { status: 'BOOKED', confirmedById: null, confirmedAt: null },
+    });
+  });
+
+  it('refuses to mark a visit that has not started', async () => {
+    const { svc, sessionUpdateMany } = setup({
+      slot: { status: 'BOOKED', memberId: 'gm-9', startsAt: new Date(Date.now() + 86_400_000) },
+    });
+    await expect(svc.complete('ss-1')).rejects.toMatchObject({
+      response: { code: 'SESSION_NOT_STARTED' },
+    });
+    expect(sessionUpdateMany).not.toHaveBeenCalled();
+  });
+
   it('opening a slot fires nothing (no member yet)', async () => {
     const { svc, automation } = setup();
-    await svc.create({ serviceId: 's-1', startsAt: '2026-09-01T14:00:00.000Z', notes: '' });
+    await svc.create({
+      serviceId: 's-1',
+      startsAt: '2026-09-01T14:00:00.000Z',
+      notes: '',
+      packOnly: false,
+    });
     expect(automation.dispatchForGym).not.toHaveBeenCalled();
   });
 });
@@ -439,7 +509,8 @@ describe('ServiceSessionsService.listOpenSlots', () => {
     await svc.listOpenSlots({ gymId: 'gym-1', locationId: 'loc-1', ...window });
 
     expect(sessionFindMany.mock.calls[0]?.[0]).toMatchObject({
-      where: { gymId: 'gym-1', status: 'OPEN', locationId: 'loc-1' },
+      // A slot for pack holders never reaches the public list.
+      where: { gymId: 'gym-1', status: 'OPEN', packOnly: false, locationId: 'loc-1' },
     });
   });
 

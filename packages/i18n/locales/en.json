@@ -352,7 +352,8 @@
           "done": "{name} checked in · {plan}",
           "warn": {
             "EXPIRED": "{name} checked in, but their membership has expired. Offer a renewal.",
-            "FROZEN": "{name} checked in, but their membership is frozen."
+            "FROZEN": "{name} checked in, but their membership is frozen.",
+            "UPCOMING": "{name} is checked in, but their membership has not started yet. It starts on {date}."
           }
         },
         "agenda": {
@@ -1237,7 +1238,14 @@
         "servicesEmpty": "No active services to sell yet.",
         "servicesNoMatch": "No services match that.",
         "ptTitle": "Personal session: {staff}",
-        "membersOwing": "Owes {amount}"
+        "membersOwing": "Owes {amount}",
+        "packsTitle": "Packs",
+        "singleTitle": "Individual sessions",
+        "packSessions": "{count, plural, one {# session} other {# sessions}}",
+        "packDays": "{count, plural, one {Valid # day} other {Valid # days}}",
+        "personalSession": "Personal session",
+        "minutes": "{count} min",
+        "days": "{count, plural, one {# day} other {# days}}"
       },
       "member": {
         "searchLabel": "Look up a member by name or phone (F2)",
@@ -1311,7 +1319,20 @@
         },
         "promoLabel": "Promo code",
         "promoPlaceholder": "Optional",
-        "alreadySubscribed": "This member already has this plan. It can be sold again once it ends."
+        "alreadySubscribed": "This membership has just changed. Close this window and open it again to see the new dates.",
+        "renewal": "They already hold this plan. The new period is added to its end: {from} to {until}.",
+        "packNeedsMember": "A pack is sold to a member. Choose one first.",
+        "packUnavailable": "This pack is no longer on sale.",
+        "startDate": "Membership start date",
+        "startsOn": "The new membership starts on {date}.",
+        "heldUntil": "The member has a membership until {date}.",
+        "startDateInvalid": "Pick today or a later day, within one year.",
+        "startWhen": "When should it start?",
+        "startChoice": {
+          "NOW": "Today",
+          "AFTER": "When the current one ends",
+          "DATE": "On a specific date"
+        }
       },
       "salesLog": "Sales log",
       "sellingAt": "Selling at"
@@ -1727,7 +1748,11 @@
         "mySessions": "My PT",
         "clear": "Clear",
         "category": "Filter by category",
-        "allCategories": "All categories"
+        "allCategories": "All categories",
+        "kind": "Filter by type",
+        "allKinds": "All types",
+        "single": "Individual",
+        "pack": "Pack"
       },
       "week": {
         "gridAria": "Week of PT sessions"
@@ -1768,7 +1793,14 @@
         "stacked": "{count} sessions at this time"
       },
       "slot": {
-        "open": "Open slot"
+        "open": "Free",
+        "pack": "Pack",
+        "single": "Individual",
+        "attended": "Came",
+        "noShow": "Did not come",
+        "toConfirm": "To confirm",
+        "unbooked": "Nobody booked",
+        "personal": "Personal session"
       },
       "session": {
         "title": "PT session",
@@ -1791,13 +1823,16 @@
         "serviceNotFound": "That service no longer exists or is archived.",
         "sessionNotFound": "That slot no longer exists.",
         "staffBusy": "The staff member already has a session at that time.",
-        "sessionStatusInvalid": "That slot cannot change to this status.",
+        "sessionStatusInvalid": "Someone has already marked or changed this session. Its current status is shown above.",
         "sessionTaken": "That slot has just been booked by someone else.",
         "sessionPast": "That slot has already started.",
         "memberNotFound": "That member no longer exists.",
         "notYourService": "You can only open slots on your own services.",
         "requestFailed": "Request failed ({status}): {message}",
-        "unexpected": "Unexpected error"
+        "unexpected": "Unexpected error",
+        "sessionNotStarted": "The session has not started yet.",
+        "packEmpty": "That pack has no sessions left.",
+        "packRequired": "This member has no live pack with this trainer, or no free session left on it."
       }
     },
     "members": {
@@ -1838,7 +1873,8 @@
           "paused": "paused",
           "overdue": "overdue",
           "ended": "ended"
-        }
+        },
+        "planStarts": "Starts {date}"
       },
       "breadcrumb": {
         "label": "Breadcrumb",
@@ -2011,7 +2047,7 @@
         "renews": "Renews {date}",
         "daysLeft": "{count, plural, one {# day} other {# days}} left",
         "freeze": "Freeze",
-        "addCredit": "Add credit",
+        "addCredit": "Sell a pack",
         "add": "Add",
         "freezeAllowance": "Freeze: {used}/{total} days used this period",
         "frozenUntil": "Frozen until {date}",
@@ -2026,18 +2062,12 @@
         "freezeInvalidDuration": "Enter a whole number of days.",
         "freezeDone": "Membership frozen",
         "resumeDone": "Membership resumed",
-        "credits": "Credits",
-        "noCredits": "No class credits.",
+        "credits": "Packs and credits",
+        "noCredits": "No packs or class credits.",
         "creditPack": "Credit pack",
         "creditExpires": "Expires {date}",
         "creditNoExpiry": "Never expires",
         "creditRemaining": "{remaining}/{total}",
-        "noCreditPacksOnSale": "No credit packs on sale",
-        "addCreditModalTitle": "Add credits",
-        "addCreditModalBody": "Sell a class-credit pack to this member.",
-        "creditPackMeta": "{count, plural, one {# credit} other {# credits}} · {price}",
-        "creditGranted": "{count, plural, one {# credit} other {# credits}} added",
-        "sell": "Sell",
         "currentMembership": "Current membership",
         "price": "Price",
         "startDate": "Start date",
@@ -2093,7 +2123,25 @@
         "endedOn": "Ended",
         "endedOnDate": "This membership ended {date}. No new period has started.",
         "subEnded": "· ended: {date}",
-        "subStatusEnded": "ENDED"
+        "subStatusEnded": "ENDED",
+        "packReserved": "{count, plural, one {# booked} other {# booked}}",
+        "packLapsed": "Lapsed {date}",
+        "packChangeExpiry": "Change expiry",
+        "packExpiryTitle": "Change the pack expiry",
+        "packExpiryBody": "{name}: choose the last day the pack can be used.",
+        "packExpiryDate": "Valid through",
+        "packExpirySave": "Save",
+        "packExtended": "Pack expiry changed",
+        "upcomingMembership": "Upcoming membership",
+        "startsOn": "Starts on",
+        "startsOnDate": "The membership is paid for and starts on {date}.",
+        "subStarts": "Starts: {date}",
+        "subStatusUpcoming": "Not started yet",
+        "changeStart": "Change start date",
+        "changeStartBody": "Pick a new day. The whole period that was bought is kept and runs from that day. Today puts the membership in force at once.",
+        "startChanged": "The start date was changed.",
+        "changeStartSave": "Save",
+        "changeStartShort": "Change date"
       },
       "memberTabs": {
         "overview": "Overview",
@@ -2127,7 +2175,10 @@
         "subscriptionNotFound": "Subscription not found.",
         "packUnavailable": "This pack is no longer available.",
         "emailHeldBy": "{name} already has this email. Take it off them first, then save here.",
-        "emailChanged": "Someone else just changed this email. Refresh the page and try again."
+        "emailChanged": "Someone else just changed this email. Refresh the page and try again.",
+        "alreadyStarted": "This membership has already started, so its date can no longer change.",
+        "startOverlaps": "The member still holds the same membership on that day. Pick a later one.",
+        "startDateInvalid": "Pick today or a later day, within one year."
       },
       "stats": {
         "visitsThisMonth": "Visits this month",
@@ -4739,14 +4790,15 @@
         "cancel": "Cancel",
         "create": "Open slot",
         "saving": "Saving…",
-        "markComplete": "Mark complete",
+        "markComplete": "Came",
         "cancelSlot": "Cancel slot",
         "unexpected": "Something went wrong",
         "statusLabel": {
           "OPEN": "Open",
           "BOOKED": "Booked",
-          "COMPLETED": "Completed",
-          "CANCELLED": "Cancelled"
+          "COMPLETED": "Came",
+          "CANCELLED": "Cancelled",
+          "NO_SHOW": "Did not come"
         },
         "invoiceStatus": {
           "PAID": "Paid",
@@ -4758,13 +4810,32 @@
           "title": "Book a member",
           "searchLabel": "Search members",
           "searchPlaceholder": "Search by name or email",
-          "hint": "Search for a member to book them onto this slot.",
+          "hint": "Search for a member to book them onto this slot. An invoice is raised.",
           "searching": "Searching…",
           "noResults": "No members match “{query}”.",
           "action": "Book",
           "bookMember": "Book {member} onto this slot",
-          "add": "Add member"
-        }
+          "add": "Add member",
+          "hintPack": "Search for a member who has a pack with this trainer. The session is booked on the pack."
+        },
+        "markNoShow": "Did not come",
+        "undoVisit": "Undo",
+        "paidWith": "Paid with",
+        "pack": "Pack",
+        "packLeft": "{remaining}/{total} left",
+        "packExpires": "Last day: {date}",
+        "packNoExpiry": "Never expires",
+        "confirmHintPack": "\"Came\" takes one session off the pack. \"Did not come\" takes nothing.",
+        "confirmLater": "You can mark it once the session has started.",
+        "confirmedBy": "Confirmed by",
+        "confirmHint": "An individual session, paid by invoice.",
+        "trainer": "Trainer",
+        "pickTrainer": "Pick a trainer",
+        "kind": "Session type",
+        "kindSingle": "Individual",
+        "kindSingleHint": "Every member sees it and pays the price of one session.",
+        "kindPack": "Pack",
+        "kindPackHint": "Only members who bought a pack with this trainer see it. No invoice is raised."
       },
       "categories": {
         "hint": "Categories are the gym's own names for its sessions. Pick one on a personal session; it shows on the service and on the member portal.",
@@ -4777,6 +4848,44 @@
         "inUse": "Move its services to another category before deleting it.",
         "delete": "Delete {name}",
         "back": "Back"
+      },
+      "packs": {
+        "title": "Packs",
+        "subtitle": "Several sessions with one trainer at one price. The member buys once and books without an invoice until the sessions run out or the pack lapses.",
+        "new": "New pack",
+        "edit": "Edit pack",
+        "editShort": "Edit",
+        "empty": "No packs yet.",
+        "inactive": "Off sale",
+        "sessions": "{count, plural, one {# session} other {# sessions}}",
+        "days": "{count, plural, one {# day} other {# days}}",
+        "noExpiry": "Never expires",
+        "deactivate": "Take off sale",
+        "reactivate": "Put back on sale",
+        "formHint": "A pack belongs to one service, so to one trainer. Single sessions stay on sale at their own price.",
+        "service": "Service",
+        "choose": "Choose…",
+        "noServices": "Add an active service first.",
+        "name": "Pack name",
+        "namePlaceholder": "e.g. 10 personal sessions with Dato",
+        "count": "Number of sessions",
+        "price": "Pack price",
+        "priceRequired": "Enter a price",
+        "perSession": "Works out at {pack} a session. A single one costs {single}.",
+        "validity": "Valid for (days)",
+        "validityHint": "Counted from the day it is bought. Sessions left when it lapses are lost. Leave empty for a pack that never expires.",
+        "editHint": "Changes apply to new sales only. To move the date on a pack already sold, open the member.",
+        "cancel": "Cancel",
+        "save": "Save changes",
+        "create": "Create pack",
+        "errors": {
+          "notAuthorized": "You are not allowed to change packs.",
+          "invalid": "Check the name, the service, the number of sessions and the validity.",
+          "notFound": "That pack no longer exists. Refresh the page.",
+          "serviceInvalid": "Pick one of this gym's active services.",
+          "serviceHasPacks": "This service has a pack, so it cannot be deleted. Keep it archived.",
+          "failed": "Request failed ({status}): {message}"
+        }
       }
     },
     "agent": {
@@ -5999,7 +6108,7 @@
       "pay": "Pay",
       "notice": "Online payment isn't available yet. Reserve your membership now and complete payment at the gym's front desk. No card is charged online.",
       "error": "We couldn't place your order. Please try again.",
-      "alreadySubscribed": "You already have this plan. You can buy it again once it ends.",
+      "alreadySubscribed": "You already have this plan. You can extend it on the membership page.",
       "terms": "I agree to the terms of service and the membership policy.",
       "termsRequired": "Tick the box above to continue.",
       "summary": {
@@ -6459,7 +6568,7 @@
       "payOnline": "Online, by card",
       "thisPeriod": "This period",
       "classes": "classes",
-      "ptCredits": "PT credits",
+      "ptCredits": "Class credits",
       "buyMore": "Buy more sessions",
       "invoices": "Invoice history",
       "invoice": "Invoice",
@@ -6510,7 +6619,7 @@
         "close": "Done"
       },
       "credits": {
-        "title": "PT credits",
+        "title": "Class credits",
         "buyMore": "Buy more",
         "noneOnSale": "No packs on sale",
         "modalTitle": "Buy credits",
@@ -6522,7 +6631,11 @@
         "errUnavailable": "That pack is no longer available.",
         "errGeneric": "Something went wrong. Please try again.",
         "close": "Close",
-        "boughtBody": "They are on your account now. Book a PT session whenever you are ready."
+        "boughtBody": "The credits are on your account. Book a class whenever you are ready.",
+        "sessionsMeta": "{count, plural, one {# session} other {# sessions}} · {price}",
+        "validDays": "{count, plural, one {# day} other {# days}}",
+        "packBoughtToast": "{count, plural, one {# session} other {# sessions}} bought",
+        "packBoughtBody": "The pack is on your account. Pick a free time and book it on the pack."
       },
       "plan": {
         "subtitle": "Pick the plan you want. You pay for it at the front desk.",
@@ -6543,10 +6656,25 @@
         "error": "We could not buy the plan. Please try again.",
         "perMonth": "/ mo",
         "perYear": "/ yr",
-        "errAlreadySubscribed": "You already have this plan. You can buy it again once it ends.",
-        "errUnavailable": "That plan is no longer on sale."
+        "errAlreadySubscribed": "You already have this plan. You can extend it on the membership page.",
+        "errUnavailable": "That plan is no longer on sale.",
+        "startDate": "Start date",
+        "startHeld": "You have this membership until {date}. The new one starts after it, so you lose no days.",
+        "heldUntil": "You have a membership until {date}.",
+        "startsLater": "You pay today, the membership starts on {date}.",
+        "scheduledTitle": "Membership bought",
+        "errStartDate": "Pick today or a later day, within one year.",
+        "startWhen": "When should it start?",
+        "startChoice": {
+          "NOW": "Today",
+          "AFTER": "When the current one ends",
+          "DATE": "On a specific date"
+        }
       },
-      "termsLink": "Terms and conditions"
+      "termsLink": "Terms and conditions",
+      "sessionPacks": "Personal session packs",
+      "startsOn": "Starts {date}",
+      "nextBought": "The next period is already bought."
     },
     "profile": {
       "photo": {
@@ -6955,7 +7083,9 @@
       "manualMethod": "Online payment each period",
       "renewalAmount": "Next period: {amount}",
       "renewalDue": "Payment due: {date}",
-      "payPeriod": "Pay",
+      "renewalAfter": "The new period starts as soon as the current one ends: {from} to {until}. You keep every day you have paid for.",
+      "renewalFromToday": "New period: {from} to {until}.",
+      "payPeriod": "Extend membership",
       "notDue": "Your next payment is not due yet.",
       "overdue": "Your membership payment is overdue.",
       "frontDesk": "Online payment is unavailable. Please pay at the front desk.",
@@ -7225,9 +7355,15 @@
     "filters": {
       "label": "Filter services",
       "ALL": "All",
+      "PACKS": "Packs",
       "PERSONAL_TRAINING": "Personal session",
       "CUSTOM": "Other services",
       "noMatch": "No services of this type yet."
+    },
+    "sections": {
+      "myPacks": "Packs you own",
+      "packsOnSale": "Packs to buy",
+      "single": "Individual sessions"
     },
     "grid": {
       "label": "Services"
@@ -7248,7 +7384,8 @@
     "detail": {
       "back": "All services",
       "pickSlot": "Pick a free slot",
-      "pickSlotHint": "These are the times the trainer has opened. Tap one to book it; the invoice is issued straight away and you pay at the front desk."
+      "pickSlotHint": "These are the times the trainer has opened. Tap one to book it; the invoice is issued straight away and you pay at the front desk.",
+      "pickSlotPackHint": "The trainer opened these times for pack holders. They are booked on your pack, with no invoice."
     },
     "calendar": {
       "previousWeek": "Previous week",
@@ -7257,7 +7394,8 @@
       "loading": "Loading…",
       "noSlots": "No free slots",
       "error": "We could not load the free slots. Please try again.",
-      "retry": "Try again"
+      "retry": "Try again",
+      "withPack": "pack"
     },
     "booking": {
       "ptTitle": "Personal session: {staff}",
@@ -7276,23 +7414,54 @@
         "taken": "Someone just took that slot. Pick another one.",
         "past": "That slot has already started.",
         "notMember": "Sign in with your member account to book.",
-        "generic": "We could not book that slot. Please try again."
-      }
+        "generic": "We could not book that slot. Please try again.",
+        "pack": "Your pack does not cover that time. Pick another one."
+      },
+      "pack": "Pack",
+      "bookWithPack": "Book with pack",
+      "bookForPrice": "Book, {price}",
+      "packHint": "Booked on your pack, so no invoice is raised. You can book {count, plural, one {# more session} other {# more sessions}} on it.",
+      "packBookedHint": "The session comes off the pack when you attend. If you cannot make it, cancel before it starts from My bookings."
     },
     "mine": {
       "title": "Your sessions",
       "status": {
         "OPEN": "Open",
         "BOOKED": "Booked",
-        "COMPLETED": "Completed",
-        "CANCELLED": "Cancelled"
+        "COMPLETED": "Attended",
+        "CANCELLED": "Cancelled",
+        "NO_SHOW": "Missed"
       },
       "invoice": {
         "PAID": "paid",
         "PENDING": "unpaid",
         "FAILED": "failed",
         "REFUNDED": "refunded"
+      },
+      "pack": "Pack",
+      "single": "Individual",
+      "cancel": {
+        "action": "Cancel",
+        "title": "Cancel this session?",
+        "body": "{when}. The time opens up again and the session stays on your pack.",
+        "keep": "Keep it",
+        "confirm": "Cancel session",
+        "error": "We could not cancel it. Please try again."
       }
+    },
+    "packs": {
+      "yours": "Your pack",
+      "onSale": "Buy as a pack",
+      "left": "{remaining}/{total} left",
+      "reserved": "{count, plural, one {# already booked} other {# already booked}}",
+      "validThrough": "Last day: {date}",
+      "noExpiry": "Never expires",
+      "book": "Pick a time",
+      "sessions": "{count, plural, one {# session} other {# sessions}}",
+      "days": "{count, plural, one {# day} other {# days}}",
+      "perSession": "{price} a session",
+      "buy": "Buy pack",
+      "buyAtDesk": "Sold at the front desk."
     }
   },
   "trainers": {
@@ -7364,7 +7533,7 @@
         "title": "No packages yet",
         "subtitle": "This gym hasn’t set up any personal-session packages yet. Check back soon."
       },
-      "errAlreadySubscribed": "You already have this plan. You can buy it again once it ends.",
+      "errAlreadySubscribed": "You already have this plan. You can extend it on the membership page.",
       "errGeneric": "The purchase did not go through. Please try again.",
       "errNoMembership": "Only members of this gym can buy a plan.",
       "errUnavailable": "This plan is no longer on sale.",

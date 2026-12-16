@@ -275,13 +275,29 @@ export class AdminServicesService {
     const delivered = await this.prisma.client.serviceSession.count({
       where: {
         serviceId: id,
-        status: { in: [ServiceSessionStatus.BOOKED, ServiceSessionStatus.COMPLETED] },
+        status: {
+          in: [
+            ServiceSessionStatus.BOOKED,
+            ServiceSessionStatus.COMPLETED,
+            ServiceSessionStatus.NO_SHOW,
+          ],
+        },
       },
     });
     if (delivered > 0) {
       throw new ConflictException({
         message: 'This service has booked or completed sessions and cannot be deleted',
         code: 'SERVICE_HAS_SESSIONS',
+      });
+    }
+    const [plans, packs] = await Promise.all([
+      this.prisma.client.packagePlan.count({ where: { serviceId: id } }),
+      this.prisma.client.creditPack.count({ where: { serviceId: id } }),
+    ]);
+    if (plans + packs > 0) {
+      throw new ConflictException({
+        message: 'This service has packs and cannot be deleted',
+        code: 'SERVICE_HAS_PACKS',
       });
     }
     await this.prisma.client.$transaction([

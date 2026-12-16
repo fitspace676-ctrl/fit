@@ -131,7 +131,6 @@ function marketingMemberInclude(gymId: string) {
         },
       },
       orderBy: { currentPeriodEnd: 'desc' },
-      take: 1,
       include: { plan: true },
     },
     _count: { select: { checkIns: true } },

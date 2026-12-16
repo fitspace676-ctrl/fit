@@ -495,6 +495,7 @@ export class AdminScheduleService {
           select: {
             id: true,
             status: true,
+            startsAt: true,
             bookedCount: true,
             capacityOverride: true,
             template: { select: { capacity: true } },
@@ -554,7 +555,9 @@ export class AdminScheduleService {
         // refusal rolls back the seat claim too. A waitlist entry holds no seat,
         // so it draws nothing. The pack charged (or `null`) is recorded for a
         // later in-policy cancellation refund.
-        const creditPackId = booked ? await this.creditPacks.chargeSeatCredit(tx, memberId) : null;
+        const creditPackId = booked
+          ? await this.creditPacks.chargeSeatCredit(tx, memberId, { at: instance.startsAt })
+          : null;
 
         const created = await tx.booking.create({
           data: {

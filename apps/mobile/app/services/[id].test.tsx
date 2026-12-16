@@ -6,7 +6,7 @@
 // `ToastProvider` the root layout mounts.
 import { onlineManager } from '@tanstack/react-query';
 import { fireEvent, waitFor } from '@testing-library/react-native';
-import type { MemberServiceSession, ServiceCard, ServiceSlot } from '@fit/types';
+import type { CreditPackSummary, MemberServiceSession, ServiceCard, ServiceSlot } from '@fit/types';
 
 import ServiceDetailScreen from './[id]';
 import { ApiError } from '../../lib/http/api-error';
@@ -16,7 +16,7 @@ const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
 let mockCanGoBack = true;
-let mockParams: { id?: string } = { id: 'svc_pt' };
+let mockParams: { id?: string; pack?: string } = { id: 'svc_pt' };
 jest.mock('expo-router', () => ({
   useRouter: () => ({
     push: mockPush,
@@ -42,11 +42,23 @@ jest.mock('../../hooks/useDiscoveryGym', () => ({
 }));
 
 let mockSignedIn = true;
-jest.mock('../../hooks/useSession', () => ({ useIsSignedIn: () => mockSignedIn }));
+jest.mock('../../hooks/useSession', () => ({
+  useIsSignedIn: () => mockSignedIn,
+  useSession: () => ({ status: mockSignedIn ? 'signed-in' : 'signed-out' }),
+}));
+
+let mockPacks: CreditPackSummary[] = [];
+jest.mock('../../hooks/queries/useMembership', () => ({
+  creditPacksQueryOptions: (gymId: string | null) => ({
+    queryKey: ['creditPacks', gymId],
+    queryFn: () => Promise.resolve({ packs: mockPacks }),
+  }),
+}));
 jest.mock('../../hooks/useActiveGym', () => ({ useGymId: () => (mockSignedIn ? 'gym_1' : null) }));
 
 const mockListServices = jest.fn();
 const mockListSlots = jest.fn();
+const mockListPackSlots = jest.fn();
 const mockListMine = jest.fn();
 jest.mock('../../hooks/queries/useServices', () => ({
   SERVICES_KEY_GAP: (gymId: string) => ['services', gymId],
@@ -71,6 +83,14 @@ jest.mock('../../hooks/queries/useServices', () => ({
     queryFn: () => mockListSlots() as unknown,
     enabled: gymId !== null,
   }),
+  packSlotsQueryOptions: (
+    gymId: string | null,
+    range: { serviceId: string; from: string; to: string },
+  ) => ({
+    queryKey: ['serviceSlots', gymId ?? '', range.serviceId, { pack: true, from: range.from }],
+    queryFn: () => mockListPackSlots() as unknown,
+    enabled: gymId !== null,
+  }),
   myServiceSessionsQueryOptions: (gymId: string | null) => ({
     queryKey: ['myServiceSessions', gymId ?? '', null],
     queryFn: () => mockListMine() as unknown,
@@ -81,6 +101,7 @@ jest.mock('../../hooks/queries/useServices', () => ({
 const mockMutate = jest.fn();
 let mockBookPending = false;
 jest.mock('../../hooks/mutations/useServiceSessionMutations', () => ({
+  useCancelServiceSession: () => ({ mutate: jest.fn(), isPending: false }),
   useBookServiceSession: () => ({ mutate: mockMutate, isPending: mockBookPending }),
 }));
 
@@ -127,6 +148,7 @@ const BOOKED: MemberServiceSession = {
   endsAt: todayAt(10),
   status: 'BOOKED',
   invoice: { id: 'inv_1', number: 'INV-0007', amount: 12000, currency: 'GEL', status: 'PENDING' },
+  pack: null,
 };
 
 beforeEach(() => {
@@ -137,6 +159,9 @@ beforeEach(() => {
   mockCanGoBack = true;
   mockBookPending = false;
   mockSignedIn = true;
+  mockPacks = [];
+  mockListPackSlots.mockReset();
+  mockListPackSlots.mockResolvedValue({ slots: [{ ...SLOT, id: 'ss_pack' }] });
   mockParams = { id: 'svc_pt' };
   mockGymRetry.mockClear();
   mockGym = { gymId: 'gym_1', isPending: false, isError: false, retry: mockGymRetry };
@@ -223,7 +248,7 @@ describe('the service', () => {
     await view.findByTestId('service-hero');
     expect(headerTexts(view.getAllByRole('header'))).toEqual([
       'Personal session: Nino Beridze',
-      'Pick a free slot',
+      'Individual sessions',
     ]);
   });
 });
@@ -315,7 +340,7 @@ describe('booking — the auth-soft boundary', () => {
         'Booking issues an invoice for the session price. Pay at the front desk before the session.',
       ),
     ).toBeTruthy();
-    expect(view.getByText('Book this slot')).toBeTruthy();
+    expect(view.getByText('Book, GEL 120.00')).toBeTruthy();
   });
 
   it('books, closes the sheet and says so', async () => {
@@ -325,7 +350,7 @@ describe('booking — the auth-soft boundary', () => {
     const view = renderApp(<ServiceDetailScreen />);
     await view.findByTestId('slot-calendar-slots');
     fireEvent.press(view.getByTestId('slot-ss_1'));
-    fireEvent.press(await view.findByText('Book this slot'));
+    fireEvent.press(await view.findByText('Book, GEL 120.00'));
 
     expect(mockMutate).toHaveBeenCalledWith({ sessionId: 'ss_1' }, expect.anything());
     await waitFor(() => {
@@ -348,7 +373,7 @@ describe('booking — the auth-soft boundary', () => {
     const before = mockListSlots.mock.calls.length;
 
     fireEvent.press(view.getByTestId('slot-ss_1'));
-    fireEvent.press(await view.findByText('Book this slot'));
+    fireEvent.press(await view.findByText('Book, GEL 120.00'));
 
     await waitFor(() => {
       expect(view.getByText('Someone just took that slot. Pick another one.')).toBeTruthy();
@@ -368,12 +393,12 @@ describe('booking — the auth-soft boundary', () => {
     const view = renderApp(<ServiceDetailScreen />);
     await view.findByTestId('slot-calendar-slots');
     fireEvent.press(view.getByTestId('slot-ss_1'));
-    fireEvent.press(await view.findByText('Book this slot'));
+    fireEvent.press(await view.findByText('Book, GEL 120.00'));
 
     await view.findByTestId('booking-error');
     expect(view.getByText('That slot has already started.')).toBeTruthy();
     // The sheet is still open and still offers the action.
-    expect(view.getByText('Book this slot')).toBeTruthy();
+    expect(view.getByText('Book, GEL 120.00')).toBeTruthy();
   });
 
   it('maps an unknown code to the generic sentence', async () => {
@@ -385,10 +410,85 @@ describe('booking — the auth-soft boundary', () => {
     const view = renderApp(<ServiceDetailScreen />);
     await view.findByTestId('slot-calendar-slots');
     fireEvent.press(view.getByTestId('slot-ss_1'));
-    fireEvent.press(await view.findByText('Book this slot'));
+    fireEvent.press(await view.findByText('Book, GEL 120.00'));
 
     await view.findByTestId('booking-error');
     expect(view.getByText('We could not book that slot. Please try again.')).toBeTruthy();
+  });
+});
+
+describe('a pack of sessions', () => {
+  const PACK: CreditPackSummary = {
+    id: 'cp_1',
+    totalCredits: 10,
+    remainingCredits: 10,
+    reservedCredits: 1,
+    expiresAt: new Date(Date.now() + 60 * 86_400_000).toISOString(),
+    planTitle: '10 sessions with Nino',
+    serviceId: 'svc_pt',
+    serviceName: 'PT',
+    staffName: 'Nino',
+  };
+
+  it('states what is left and books on the pack, with no invoice and no price', async () => {
+    mockPacks = [PACK];
+    mockParams = { id: 'svc_pt', pack: '1' };
+    const view = renderApp(<ServiceDetailScreen />);
+    expect(await view.findByText(/10\/10 left · 1 already booked/)).toBeTruthy();
+
+    await view.findByTestId('slot-calendar-slots');
+    expect(view.queryByTestId('slot-ss_1')).toBeNull();
+    fireEvent.press(view.getByTestId('slot-ss_pack'));
+    expect(await view.findByText('Book with pack')).toBeTruthy();
+    expect(view.getByText(/You can book 9 more sessions on it/)).toBeTruthy();
+    expect(view.queryByText(/issues an invoice/)).toBeNull();
+  });
+
+  it('keeps individual sessions apart: their price, and the way to the pack times', async () => {
+    mockPacks = [PACK];
+    const view = renderApp(<ServiceDetailScreen />);
+    await view.findByTestId('pack-cp_1');
+    await view.findByTestId('slot-calendar-slots');
+    fireEvent.press(view.getByTestId('slot-ss_1'));
+    expect(await view.findByText('Book, GEL 120.00')).toBeTruthy();
+    expect(view.queryByTestId('slot-ss_pack')).toBeNull();
+    fireEvent.press(view.getByTestId('pack-cp_1'));
+    expect(mockPush).toHaveBeenCalledWith('/services/svc_pt?pack=1');
+  });
+
+  it('lets the member give up a pack session, but not an invoiced one', async () => {
+    const later = {
+      startsAt: new Date(Date.now() + 86_400_000).toISOString(),
+      endsAt: new Date(Date.now() + 90_000_000).toISOString(),
+    };
+    mockListMine.mockResolvedValue({
+      sessions: [
+        { ...BOOKED, ...later, id: 'single' },
+        {
+          ...BOOKED,
+          ...later,
+          id: 'on_pack',
+          invoice: null,
+          pack: {
+            id: 'cp_1',
+            name: 'Pack',
+            totalCredits: 10,
+            remainingCredits: 10,
+            expiresAt: null,
+          },
+        },
+      ],
+    });
+    const single = renderApp(<ServiceDetailScreen />);
+    expect(await single.findByTestId('my-session-single')).toBeTruthy();
+    expect(single.queryByTestId('my-session-cancel-single')).toBeNull();
+    expect(single.queryByTestId('my-session-on_pack')).toBeNull();
+
+    mockPacks = [PACK];
+    mockParams = { id: 'svc_pt', pack: '1' };
+    const onPack = renderApp(<ServiceDetailScreen />);
+    expect(await onPack.findByTestId('my-session-cancel-on_pack')).toBeTruthy();
+    expect(onPack.queryByTestId('my-session-single')).toBeNull();
   });
 });
 
@@ -470,8 +570,8 @@ describe('copy', () => {
     await ka.findByTestId('service-hero');
     const tree = JSON.stringify(ka.toJSON());
 
-    expect(ka.getByText('აირჩიე თავისუფალი დრო')).toBeTruthy();
-    expect(ka.queryByText('Pick a free slot')).toBeNull();
+    expect(ka.getByText('ინდივიდუალური ვარჯიში')).toBeTruthy();
+    expect(ka.queryByText('Individual sessions')).toBeNull();
     expect(ka.getByText('120,00 ₾')).toBeTruthy();
     expect(tree).not.toMatch(/services\.(card|type|detail|calendar|booking|mine)\./);
   });

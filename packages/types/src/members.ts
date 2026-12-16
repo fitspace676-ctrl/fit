@@ -201,6 +201,8 @@ export interface MemberPlan {
   detail: string;
   /** A hex swatch for the row's plan dot. */
   color: string | null;
+  /** ISO instant the membership begins when it was bought for a later day, else `null`. */
+  startsAt: string | null;
 }
 
 /**
@@ -361,6 +363,8 @@ export interface MemberSubscription {
    * status, and `renewsAt` is the day it ended. See {@link MemberCurrentPlan.periodEnded}.
    */
   periodEnded: boolean;
+  /** Bought for a later day: `startedAt` is still to come. */
+  upcoming: boolean;
 }
 
 /** One class booking on a member's detail page — the member's `Booking` rows. */
@@ -457,6 +461,8 @@ export interface MemberCurrentPlan {
    * Always `false` for a frozen plan, which is paused rather than over.
    */
   periodEnded: boolean;
+  /** Bought for a later day: paid for, and not in force before `currentPeriodStart`. */
+  upcoming: boolean;
   color: string | null;
   /** ISO instant the freeze auto-resumes, or `null` when the plan is not frozen. */
   frozenUntil: string | null;

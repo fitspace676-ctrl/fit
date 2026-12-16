@@ -20,12 +20,14 @@
 import { useQuery, type UseQueryOptions } from '@tanstack/react-query';
 import type {
   ListMemberServiceSessionsResponse,
+  ListPackSlotsQuery,
   ListServiceSlotsQuery,
   ListServiceSlotsResponse,
   ListServicesResponse,
 } from '@fit/types';
 import {
   listMyServiceSessions,
+  listPackSlots,
   listServiceSlots,
   listServices,
 } from '../../lib/api/service-sessions';
@@ -80,6 +82,23 @@ export function serviceSlotsQueryOptions(
         { gymId: scope.gymId, serviceId: window.serviceId, from: window.from, to: window.to },
         { signal },
       ),
+    enabled: scope.enabled,
+  };
+}
+
+/** Options for `GET /me/service-sessions/pack-slots`, under the same invalidated root. */
+export function packSlotsQueryOptions(
+  gymId: string | null,
+  window: ListPackSlotsQuery,
+): UseQueryOptions<ListServiceSlotsResponse> {
+  const scope = gymScope(gymId);
+  return {
+    queryKey: queryKeys.serviceSlots(scope.gymId, window.serviceId, {
+      pack: true,
+      from: window.from,
+      to: window.to,
+    }),
+    queryFn: ({ signal }) => listPackSlots(window, { signal }),
     enabled: scope.enabled,
   };
 }

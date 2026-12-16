@@ -148,6 +148,8 @@ function setup(over?: {
   orderLocationId?: string | null;
   /** The catalogue service rows a service line on the receipt resolves against. */
   services?: Array<{ id: string; status: string }>;
+  /** The pack of sessions on sale the till rang up; `null` when it is off sale. */
+  pack?: Record<string, unknown> | null;
   /** The SALE ledger rows the low-stock check reads back after commit. */
   saleMoves?: Array<{
     productId: string;
@@ -201,7 +203,9 @@ function setup(over?: {
     Promise.resolve({ id: 'loc-default' }),
   );
   const branchStock = branchStockStore(over?.productFindMany ?? []);
+  const packCreate = vi.fn((_args: unknown) => Promise.resolve({ id: 'cp-1' }));
   const tx = {
+    creditPack: { create: packCreate },
     order: { create: orderCreate, findFirst: saleOrderFindFirst },
     location: { findFirst: defaultLocationFindFirst },
     payment: { create: paymentCreate },
@@ -238,6 +242,7 @@ function setup(over?: {
       gymPaymentMethod,
       gymMember: { findFirst: gymMemberFindFirst },
       service: { findMany: serviceFindMany },
+      packagePlan: { findFirst: vi.fn(() => Promise.resolve(over?.pack ?? null)) },
       payment: { groupBy },
       stockMovement: { findMany: vi.fn(() => Promise.resolve(over?.saleMoves ?? [])) },
       productStock: { findMany: vi.fn(() => Promise.resolve(over?.branchThresholds ?? [])) },
@@ -251,6 +256,7 @@ function setup(over?: {
   return {
     branchStock,
     defaultLocationFindFirst,
+    packCreate,
     dispatchForGym,
     service: new OrdersService(
       email,
@@ -599,12 +605,43 @@ describe('OrdersService.recordSale', () => {
     expect(enrollMember).not.toHaveBeenCalled();
   });
 
+  it('gives the member the pack the sale carries, tied to the same order', async () => {
+    const { service, packCreate, orderCreate } = setup({
+      pack: {
+        id: 'pack-1',
+        name: '10 with Sandro',
+        sessionCount: 10,
+        creditValidityDays: 60,
+        serviceId: 'svc-1',
+      },
+    });
+
+    await service.recordSale({ ...saleInput, packId: 'pack-1' });
+
+    expect(orderCreate.mock.calls[0]![0]).toMatchObject({ data: { packageId: 'pack-1' } });
+    expect(packCreate).toHaveBeenCalledTimes(1);
+    expect(packCreate.mock.calls[0]![0]).toMatchObject({
+      data: { orderId: 'order-1', serviceId: 'svc-1', totalCredits: 10, remainingCredits: 10 },
+    });
+  });
+
+  it('takes no money for a pack that went off sale', async () => {
+    const { service, orderCreate } = setup({ pack: null });
+    await expect(service.recordSale({ ...saleInput, packId: 'pack-1' })).rejects.toThrow(
+      'no longer on sale',
+    );
+    expect(orderCreate).not.toHaveBeenCalled();
+  });
+
   it('enrols the member on the plan when the sale carries one', async () => {
     const { service, enrollMember, orderCreate } = setup();
 
     await service.recordSale({ ...saleInput, planId: 'plan-1' });
 
-    expect(enrollMember).toHaveBeenCalledWith('mem-1', 'plan-1');
+    expect(enrollMember).toHaveBeenCalledWith('mem-1', 'plan-1', {
+      renewFrom: undefined,
+      startDate: undefined,
+    });
     expect(orderCreate).toHaveBeenCalled();
   });
 

@@ -2,6 +2,7 @@
 
 import {
   Permission,
+  START_DATE_INVALID_CODE,
   approximatePlanPeriodDays,
   recordPosSaleSchema,
   roleHasPermission,
@@ -15,17 +16,21 @@ import {
   type SendReceiptInput,
   type SendReceiptResponse,
   type ServiceType,
+  type SubscriptionRenewalPreview,
 } from '@fit/types';
 import { getTranslations } from 'next-intl/server';
 import { getServerSession } from '@/lib/session';
 import {
   ApiError,
   fetchAdminServices,
+  fetchCreditPackCatalogue,
   fetchLocations,
+  fetchMember,
   fetchMembers,
   fetchProductCategories,
   fetchPosProducts,
   fetchSubscriptionPlans,
+  fetchSubscriptionRenewal,
   recordPosSale,
   sendPosReceipt,
 } from '@/lib/api';
@@ -200,6 +205,14 @@ export async function lookupPosMembersAction(query: string): Promise<ActionResul
   }
 }
 
+/** One member by id, for a till opened from their page; `null` when there is none to attach. */
+export async function fetchPosMemberAction(id: string): Promise<PosMemberRow | null> {
+  if (!(await sessionHas(Permission.MemberRead))) return null;
+  return fetchMember(id)
+    .then(toPosMember)
+    .catch(() => null);
+}
+
 /**
  * The gym's members as the till's **Members** table browses them, by name.
  *
@@ -256,6 +269,24 @@ export async function emailReceiptAction(
 }
 
 /**
+ * Whether selling this plan to this member extends the membership they hold, and to
+ * when - shown before the money is taken. Same permission as the sale of a plan.
+ */
+export async function fetchPosRenewalAction(
+  memberId: string,
+  planId: string,
+): Promise<ActionResult<SubscriptionRenewalPreview>> {
+  if (!(await sessionHas(Permission.MembershipSell))) {
+    return { ok: false, error: 'Not authorized' };
+  }
+  try {
+    return { ok: true, data: await fetchSubscriptionRenewal(memberId, planId) };
+  } catch (error) {
+    return { ok: false, error: toMessage(error) };
+  }
+}
+
+/**
  * Persist a completed POS sale (T7.5) as a paid order + captured payment so the
  * day's takings exist for the end-of-day reconciliation. Re-validates the snapshot
  * against the shared `recordPosSaleSchema` before forwarding it to the
@@ -276,10 +307,18 @@ export async function recordPosSaleAction(
   try {
     return { ok: true, data: await recordPosSale(parsed.data) };
   } catch (error) {
-    // The member still holds the plan being sold; nothing was charged.
+    // The membership changed after the till looked it up; nothing was charged.
     if (error instanceof ApiError && error.message === 'ALREADY_SUBSCRIBED') {
       const t = await getTranslations('admin.pos.payment');
       return { ok: false, error: t('alreadySubscribed') };
+    }
+    if (error instanceof ApiError && error.message === START_DATE_INVALID_CODE) {
+      const t = await getTranslations('admin.pos.payment');
+      return { ok: false, error: t('startDateInvalid') };
+    }
+    if (error instanceof ApiError && error.message === 'PACK_UNAVAILABLE') {
+      const t = await getTranslations('admin.pos.payment');
+      return { ok: false, error: t('packUnavailable') };
     }
     return { ok: false, error: toMessage(error) };
   }
@@ -287,15 +326,15 @@ export async function recordPosSaleAction(
 
 /**
  * One membership as the POS catalogue renders it — the plan's sellable face.
- * `priceAmount` is in the currency's minor units; `durationLabel` is the renewal
- * cadence spelled out for the card's badge ("30 days" / "365 days").
+ * `priceAmount` is in the currency's minor units; `durationDays` is the renewal
+ * cadence for the card's badge.
  */
 export interface PosMembershipRow {
   id: string;
   name: string;
   priceAmount: number;
   currency: string;
-  durationLabel: string;
+  durationDays: number;
 }
 
 /** Enough plans to fill the POS catalogue without paging — a gym has a handful. */
@@ -331,7 +370,7 @@ export async function fetchPosMembershipsAction(): Promise<ActionResult<PosMembe
           name: plan.name,
           priceAmount: plan.priceAmount,
           currency: plan.currency,
-          durationLabel: `${approximatePlanPeriodDays(plan.interval, plan.intervalCount)} days`,
+          durationDays: approximatePlanPeriodDays(plan.interval, plan.intervalCount),
         })),
     };
   } catch (error) {
@@ -375,6 +414,42 @@ export async function fetchPosServicesAction(): Promise<ActionResult<PosServiceR
         priceAmount: service.priceMinor,
         currency: service.currency,
         durationMinutes: service.durationMinutes,
+      })),
+    };
+  } catch (error) {
+    return { ok: false, error: toMessage(error) };
+  }
+}
+
+/** A pack of sessions as the POS Services tab renders it. */
+export interface PosPackRow {
+  id: string;
+  name: string;
+  /** Who leads the sessions; `null` for a pack of group-class credits. */
+  staffName: string | null;
+  priceAmount: number;
+  currency: string;
+  sessionCount: number;
+  validityDays: number | null;
+}
+
+/** The packs on sale, for the Services tab. */
+export async function fetchPosPacksAction(): Promise<ActionResult<PosPackRow[]>> {
+  if (!(await sessionHas(Permission.PtPackageSell))) {
+    return { ok: true, data: [] };
+  }
+  try {
+    const { packs } = await fetchCreditPackCatalogue();
+    return {
+      ok: true,
+      data: packs.map((pack) => ({
+        id: pack.id,
+        name: pack.name,
+        staffName: pack.staffName,
+        priceAmount: pack.priceAmount,
+        currency: pack.currency,
+        sessionCount: pack.sessionCount,
+        validityDays: pack.validityDays,
       })),
     };
   } catch (error) {

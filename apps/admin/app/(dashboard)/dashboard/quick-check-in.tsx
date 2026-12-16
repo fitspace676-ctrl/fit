@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import * as stylex from '@stylexjs/stylex';
 import { Banner, Button, Card } from '@fit/ui-kit';
+import { createDateTimeFormat } from '@fit/i18n';
+import { useGymTimeZone } from '@/components/gym-timezone';
 import { Icon } from '@/components/ui';
 import {
   checkInMemberAction,
@@ -103,6 +105,8 @@ const styles = stylex.create({
  */
 export function QuickCheckIn({ locationId }: { locationId: string | null }) {
   const t = useTranslations('admin.dashboard.reception');
+  const locale = useLocale();
+  const timeZone = useGymTimeZone();
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<CheckInCandidate[] | null>(null);
@@ -176,7 +180,14 @@ export function QuickCheckIn({ locationId }: { locationId: string | null }) {
                 name: outcome.name,
                 plan: outcome.planName ?? t('checkIn.noPlan'),
               })
-            : t(`checkIn.warn.${outcome.status}`, { name: outcome.name })}
+            : t(`checkIn.warn.${outcome.status}`, {
+                name: outcome.name,
+                date: outcome.startsAt
+                  ? createDateTimeFormat(locale, { dateStyle: 'medium', timeZone }).format(
+                      new Date(outcome.startsAt),
+                    )
+                  : '',
+              })}
         </Banner>
       ) : null}
       {error ? <Banner tone="error">{error}</Banner> : null}

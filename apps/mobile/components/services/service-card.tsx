@@ -14,7 +14,7 @@
 
 import { View } from 'react-native';
 import type { ServiceCard as ServiceCardModel } from '@fit/types';
-import { Avatar, Button, Heading, Money, Pill, Surface, Text, spacing } from '@fit/ui-mobile';
+import { Avatar, Button, Heading, Money, Surface, Text, spacing } from '@fit/ui-mobile';
 
 import { formatMoney } from './money';
 import { trainerInitials } from '../trainers/trainer-filters';
@@ -75,9 +75,6 @@ export function ServiceCardBlock({ service, onOpen }: ServiceCardBlockProps) {
               {meta}
             </Text>
           </View>
-          <Pill tone={service.type === 'PERSONAL_TRAINING' ? 'accent' : 'outline'} size="sm">
-            {t(`services.type.${service.type}`)}
-          </Pill>
         </View>
 
         {service.description !== '' ? (

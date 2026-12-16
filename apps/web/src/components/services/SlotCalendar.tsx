@@ -3,20 +3,27 @@
 import { useEffect, useMemo, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { useLocale, useTranslations } from 'next-intl';
-import type { ServiceCard, ServiceSlot } from '@fit/types';
+import {
+  packForSession,
+  type CreditPackSummary,
+  type ServiceCard,
+  type ServiceSlot,
+} from '@fit/types';
 import { Button } from '@/src/components/ui/kit';
 import { Icon } from '@/src/components/ui';
+import { fetchPackSlotsAction } from '@/app/actions/service-sessions';
 import { fetchServiceSlots } from '@/lib/service-sessions';
+import { formatMoney } from '@/lib/shop';
 import {
   addDays,
   addWeeks,
+  formatLocalDay,
   formatWeekRange,
   formatZonedTime,
   startOfWeek,
   weekDays,
   zonedDayKey,
 } from '../classes/date-utils';
-import { createDateTimeFormat } from '@fit/i18n';
 import { SlotBookingModal } from './SlotBookingModal';
 
 const styles = stylex.create({
@@ -104,6 +111,14 @@ const styles = stylex.create({
     fontWeight: 700,
     cursor: 'pointer',
   },
+  // Covered by the member's pack: filled, where one to be paid for is an outline.
+  slotPack: {
+    borderStyle: 'solid',
+    backgroundColor: 'var(--color-accent)',
+    color: 'var(--color-on-accent)',
+    opacity: { default: 1, ':hover': 0.85 },
+  },
+  slotPay: { marginInlineStart: '0.375rem', fontSize: '0.6875rem', fontWeight: 600 },
   none: { margin: 0, fontSize: '0.75rem', color: 'var(--color-text-disabled)' },
   status: {
     margin: 0,
@@ -126,6 +141,11 @@ export interface SlotCalendarProps {
   service: ServiceCard;
   /** The gym's IANA zone — every slot is a wall-clock time at the gym. */
   timeZone: string;
+  /**
+   * The member's own packs: given, the calendar shows the times opened for pack
+   * holders; without them, the individual ones.
+   */
+  packs?: CreditPackSummary[];
 }
 
 interface LoadState {
@@ -138,9 +158,10 @@ interface LoadState {
  * opened on the console's PT calendar), stepped week by week. Tapping a slot
  * opens {@link SlotBookingModal}; a booked slot leaves the calendar on refresh.
  */
-export function SlotCalendar({ gymId, service, timeZone }: SlotCalendarProps) {
+export function SlotCalendar({ gymId, service, timeZone, packs = [] }: SlotCalendarProps) {
   const t = useTranslations('services.calendar');
   const locale = useLocale();
+  const onPack = packs.length > 0;
   const [week, setWeek] = useState(() => startOfWeek(new Date()));
   const [load, setLoad] = useState<LoadState>({ slots: [], status: 'loading' });
   const [reloadKey, setReloadKey] = useState(0);
@@ -149,20 +170,28 @@ export function SlotCalendar({ gymId, service, timeZone }: SlotCalendarProps) {
   useEffect(() => {
     const controller = new AbortController();
     setLoad((prev) => ({ slots: prev.slots, status: 'loading' }));
-    fetchServiceSlots({
-      gymId,
+    const range = {
       serviceId: service.id,
       from: week.toISOString(),
       to: addWeeks(week, 1).toISOString(),
-      signal: controller.signal,
-    })
-      .then((slots) => setLoad({ slots, status: 'ready' }))
-      .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === 'AbortError') return;
+    };
+    const request = onPack
+      ? fetchPackSlotsAction(range).then((result) => {
+          if (!result.ok) throw new Error(result.error);
+          return result.data;
+        })
+      : fetchServiceSlots({ gymId, ...range, signal: controller.signal });
+    request
+      .then((slots) => {
+        // A server action cannot be aborted, so a week already left is dropped here.
+        if (!controller.signal.aborted) setLoad({ slots, status: 'ready' });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
         setLoad({ slots: [], status: 'error' });
       });
     return () => controller.abort();
-  }, [gymId, service.id, week, reloadKey]);
+  }, [gymId, service.id, onPack, week, reloadKey]);
 
   const days = useMemo(() => weekDays(week), [week]);
   const byDay = useMemo(() => {
@@ -176,8 +205,6 @@ export function SlotCalendar({ gymId, service, timeZone }: SlotCalendarProps) {
     return map;
   }, [load.slots, timeZone]);
   const todayKey = zonedDayKey(new Date().toISOString(), timeZone);
-  const dayName = createDateTimeFormat(locale, { weekday: 'long' });
-  const dayDate = createDateTimeFormat(locale, { day: 'numeric', month: 'short' });
   const keyOf = (day: Date) =>
     `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
 
@@ -235,8 +262,12 @@ export function SlotCalendar({ gymId, service, timeZone }: SlotCalendarProps) {
             return (
               <section key={key} {...stylex.props(styles.day, isToday && styles.dayToday)}>
                 <div {...stylex.props(styles.dayHead)}>
-                  <h3 {...stylex.props(styles.dayName)}>{dayName.format(day)}</h3>
-                  <p {...stylex.props(styles.dayDate)}>{dayDate.format(day)}</p>
+                  <h3 {...stylex.props(styles.dayName)}>
+                    {formatLocalDay(day, locale, { weekday: 'long' })}
+                  </h3>
+                  <p {...stylex.props(styles.dayDate)}>
+                    {formatLocalDay(day, locale, { day: 'numeric', month: 'short' })}
+                  </p>
                 </div>
                 {slots.length === 0 ? (
                   <p {...stylex.props(styles.none)}>
@@ -249,9 +280,17 @@ export function SlotCalendar({ gymId, service, timeZone }: SlotCalendarProps) {
                         <button
                           type="button"
                           onClick={() => setSelected(slot)}
-                          {...stylex.props(styles.slot)}
+                          {...stylex.props(
+                            styles.slot,
+                            packForSession(packs, service.id, slot.startsAt) && styles.slotPack,
+                          )}
                         >
                           {formatZonedTime(slot.startsAt, timeZone)}
+                          <span {...stylex.props(styles.slotPay)}>
+                            {packForSession(packs, service.id, slot.startsAt)
+                              ? t('withPack')
+                              : formatMoney(slot.priceMinor, slot.currency, locale)}
+                          </span>
                         </button>
                       </li>
                     ))}
@@ -268,6 +307,7 @@ export function SlotCalendar({ gymId, service, timeZone }: SlotCalendarProps) {
           slot={selected}
           service={service}
           timeZone={timeZone}
+          pack={packForSession(packs, service.id, selected.startsAt)}
           onClose={() => setSelected(null)}
           onBooked={() => setReloadKey((k) => k + 1)}
         />

@@ -22,6 +22,9 @@ const detail = (over?: Partial<GetAdminPackagePlanResponse>): GetAdminPackagePla
   // NULL is the Stage 7 default: sold at every branch.
   locationId: null,
   locationName: null,
+  serviceId: null,
+  serviceName: null,
+  creditValidityDays: null,
   createdAt: '2026-03-01T00:00:00.000Z',
   description: '',
   features: [],

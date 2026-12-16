@@ -101,7 +101,57 @@ export const creditPackSummarySchema = z.object({
   remainingCredits: z.number().int().nonnegative(),
   expiresAt: z.string().nullable(),
   planTitle: z.string().nullable(),
+  /** The service this pack pays for, or `null` for a pack of class credits. */
+  serviceId: z.string().nullable().default(null),
+  serviceName: z.string().nullable().default(null),
+  /** Who leads the service's sessions. */
+  staffName: z.string().nullable().default(null),
+  /**
+   * Sessions booked on this pack and not yet held. They are still inside
+   * `remainingCredits` (a credit is spent when the visit is confirmed), so what a
+   * member can still book is `remainingCredits - reservedCredits`.
+   */
+  reservedCredits: z.number().int().nonnegative().default(0),
 });
+
+/**
+ * Body for `PATCH /admin/members/:id/credit-packs/:packId` - move the day one
+ * member's pack lapses (`null` = never), e.g. after an illness.
+ */
+export const updateMemberCreditPackSchema = z.object({
+  expiresAt: z.string().datetime().nullable(),
+});
+export type UpdateMemberCreditPackData = z.infer<typeof updateMemberCreditPackSchema>;
+
+/** How many more sessions can be booked on a pack - {@link creditPackSummarySchema}. */
+export function bookableCredits(
+  pack: Pick<CreditPackSummary, 'remainingCredits' | 'reservedCredits'>,
+): number {
+  return Math.max(0, pack.remainingCredits - (pack.reservedCredits ?? 0));
+}
+
+/**
+ * The pack that will pay for a session of `serviceId` starting at `startsAt`, or
+ * `undefined` when it will be invoiced. The same choice the API makes when it
+ * books: the pack must be for that service, still have a free session, and not
+ * lapse before the session starts; the one lapsing soonest goes first.
+ */
+export function packForSession<
+  T extends Pick<
+    CreditPackSummary,
+    'serviceId' | 'remainingCredits' | 'reservedCredits' | 'expiresAt'
+  >,
+>(packs: readonly T[], serviceId: string, startsAt: string): T | undefined {
+  const time = (iso: string | null) => (iso === null ? Infinity : new Date(iso).getTime());
+  return packs
+    .filter(
+      (pack) =>
+        pack.serviceId === serviceId &&
+        bookableCredits(pack) > 0 &&
+        time(pack.expiresAt) > new Date(startsAt).getTime(),
+    )
+    .sort((a, b) => time(a.expiresAt) - time(b.expiresAt))[0];
+}
 
 /** A single credit-pack summary — {@link creditPackSummarySchema}. */
 export type CreditPackSummary = z.infer<typeof creditPackSummarySchema>;
@@ -133,6 +183,11 @@ export const creditPackCatalogueEntrySchema = z.object({
   currency: z.string().length(3),
   sessionCount: z.number().int().positive(),
   validityDays: z.number().int().positive().nullable(),
+  /** The service the pack pays for, or `null` for a pack of class credits. */
+  serviceId: z.string().nullable().default(null),
+  serviceName: z.string().nullable().default(null),
+  /** Who leads the service's sessions. */
+  staffName: z.string().nullable().default(null),
 });
 
 /** A single catalogue entry the purchase pickers render — {@link creditPackCatalogueEntrySchema}. */

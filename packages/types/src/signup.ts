@@ -14,6 +14,7 @@
 // the context of one gym and always ends with the buyer logged in.
 
 import { z } from 'zod';
+import { membershipStartDateSchema } from './subscriptions';
 import type { creditPackCatalogueEntrySchema } from './credit-packs';
 import { requiredIntakeFields } from './gym-settings';
 import type {
@@ -285,6 +286,8 @@ export const createCheckoutSchema = z.object({
    * full price.
    */
   promoCode: z.string().trim().min(1).max(64).optional(),
+  /** The day a `subscription` starts, when not today; ignored for other products. */
+  startDate: membershipStartDateSchema.optional(),
   /**
    * Where the payment provider sends the buyer back to — the gym's portal
    * (`web`, the default) or the member app (`app`). Ignored by the stub path and

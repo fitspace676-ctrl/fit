@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { PackagePlanStatus, Prisma } from '@fit/db';
 import {
   type AdminPackagePlanDetail,
@@ -38,6 +38,9 @@ const PACKAGE_PLAN_SELECT = {
   // almost every row — means it is sold at every branch, and there is nothing to
   // print.
   location: { select: { name: true } },
+  serviceId: true,
+  service: { select: { name: true } },
+  creditValidityDays: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.PackagePlanSelect;
@@ -123,6 +126,7 @@ export class AdminPackagePlansService {
    * the create input's static type. Returns the new plan's detail (`201`).
    */
   async createPackagePlan(input: CreatePackagePlanData): Promise<CreatePackagePlanResponse> {
+    await this.requireServicePack(input.serviceId, input.sessionCount);
     const row = await this.prisma.client.packagePlan.create({
       data: {
         gymId: this.tenant.gymId,
@@ -142,6 +146,8 @@ export class AdminPackagePlansService {
         // so would restrict every new package to whichever branch the operator
         // happened to have selected.
         locationId: input.locationId,
+        serviceId: input.serviceId,
+        creditValidityDays: input.creditValidityDays,
       },
       select: PACKAGE_PLAN_SELECT,
     });
@@ -158,7 +164,11 @@ export class AdminPackagePlansService {
     id: string,
     input: UpdatePackagePlanData,
   ): Promise<UpdatePackagePlanResponse> {
-    await this.requirePackagePlan(id);
+    const plan = await this.requirePackagePlan(id);
+    await this.requireServicePack(
+      input.serviceId === undefined ? plan.serviceId : input.serviceId,
+      input.sessionCount,
+    );
     await this.prisma.client.packagePlan.update({
       where: { id },
       data: {
@@ -175,6 +185,8 @@ export class AdminPackagePlansService {
         // package back to every branch — the same way an omitted `features` list
         // clears it.
         locationId: input.locationId,
+        serviceId: input.serviceId,
+        creditValidityDays: input.creditValidityDays,
       },
     });
     return this.getPackagePlan(id);
@@ -212,10 +224,10 @@ export class AdminPackagePlansService {
    * PACKAGE_PLAN_NOT_FOUND`. The scoped `where` constrains `gymId`, so a
    * cross-tenant id never matches — the guard for every write.
    */
-  private async requirePackagePlan(id: string): Promise<{ id: string }> {
+  private async requirePackagePlan(id: string): Promise<{ id: string; serviceId: string | null }> {
     const plan = await this.prisma.client.packagePlan.findFirst({
       where: { id },
-      select: { id: true },
+      select: { id: true, serviceId: true },
     });
     if (!plan) {
       throw new NotFoundException({
@@ -224,6 +236,33 @@ export class AdminPackagePlansService {
       });
     }
     return plan;
+  }
+
+  /**
+   * A pack that pays for a service must name one of this gym's services and say
+   * how many sessions it holds; without a count there is nothing to spend.
+   */
+  private async requireServicePack(
+    serviceId: string | null | undefined,
+    sessionCount: number | null,
+  ): Promise<void> {
+    if (!serviceId) return;
+    if (sessionCount === null) {
+      throw new UnprocessableEntityException({
+        message: 'Say how many sessions the pack holds',
+        code: 'PACK_SESSIONS_REQUIRED',
+      });
+    }
+    const service = await this.prisma.client.service.findFirst({
+      where: { id: serviceId },
+      select: { id: true },
+    });
+    if (!service) {
+      throw new UnprocessableEntityException({
+        message: "Pick one of the gym's services",
+        code: 'SERVICE_INVALID',
+      });
+    }
   }
 
   /**
@@ -241,6 +280,10 @@ export class AdminPackagePlansService {
 
     if (query.status) {
       where.status = query.status;
+    }
+
+    if (query.serviceLinked) {
+      where.serviceId = { not: null };
     }
 
     const search = query.search?.trim();
@@ -284,6 +327,9 @@ export class AdminPackagePlansService {
       popular: row.popular,
       status: row.status,
       locationName: row.location?.name ?? null,
+      serviceId: row.serviceId,
+      serviceName: row.service?.name ?? null,
+      creditValidityDays: row.creditValidityDays,
       createdAt: row.createdAt.toISOString(),
     };
   }

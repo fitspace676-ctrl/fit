@@ -55,9 +55,14 @@ export async function fetchMyCreditPacks({ signal }: { signal?: AbortSignal } = 
   return creditPackSummarySchema.array().parse(body.packs ?? []);
 }
 
-/** Total credits remaining across every active pack. */
+/** Packs of group-class credits: a pack tied to a service is sessions with a trainer. */
+export function classCreditPacks(packs: CreditPackSummary[]): CreditPackSummary[] {
+  return packs.filter((pack) => !pack.serviceId);
+}
+
+/** Class credits remaining across every active pack. */
 export function totalRemainingCredits(packs: CreditPackSummary[]): number {
-  return packs.reduce((sum, pack) => sum + pack.remainingCredits, 0);
+  return classCreditPacks(packs).reduce((sum, pack) => sum + pack.remainingCredits, 0);
 }
 
 /**

@@ -5,12 +5,14 @@ import { getLocale, getTranslations, setRequestLocale } from 'next-intl/server';
 import { getActiveGymId, getActiveGymTimezone } from '@/lib/active-gym';
 import { getServerSession } from '@/lib/session';
 import { fetchServices } from '@/lib/services';
+import { fetchCreditPackCatalogue, fetchMyCreditPacks } from '@/lib/credit-packs';
 import { fetchMyServiceSessions } from '@/lib/my-service-sessions';
 import { formatMoney } from '@/lib/shop';
 import { Link } from '@/src/i18n/navigation';
 import { Icon } from '@/src/components/ui';
 import { Avatar, Badge } from '@/src/components/ui/kit';
 import { SlotCalendar } from '@/src/components/services/SlotCalendar';
+import { ServicePacks } from '@/src/components/services/ServicePacks';
 import { MySessions } from '@/src/components/services/MySessions';
 
 const styles = stylex.create({
@@ -70,16 +72,19 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic';
 
 /**
- * One service's booking page: what it is and costs, the week calendar of open
- * slots (the same slots staff opened on the console's PT calendar), and, for a
- * signed-in member, their own sessions of this service with each invoice.
+ * One service's booking page: what it is, the week calendar of open slots staff
+ * opened on the console's PT calendar, and the member's own sessions of it. It has
+ * two faces that never mix: individual sessions at the service price, and (with
+ * `?pack=1`, for a member who holds a pack) the times opened for pack holders.
  */
 export default async function ServiceBookingPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string; id: string }>;
+  searchParams: Promise<{ pack?: string | string[] }>;
 }) {
-  const { locale, id } = await params;
+  const [{ locale, id }, { pack }] = await Promise.all([params, searchParams]);
   setRequestLocale(locale);
 
   const [t, activeLocale, gymId, timeZone, session] = await Promise.all([
@@ -95,9 +100,17 @@ export default async function ServiceBookingPage({
   const service = services.find((s) => s.id === id);
   if (!service) notFound();
 
-  const mine = session
-    ? (await fetchMyServiceSessions().catch(() => [])).filter((s) => s.serviceId === id)
-    : [];
+  const [sessions, packs, onSale] = session
+    ? await Promise.all([
+        fetchMyServiceSessions().catch(() => []),
+        fetchMyCreditPacks().catch(() => []),
+        fetchCreditPackCatalogue().catch(() => []),
+      ])
+    : [[], [], []];
+  const myPacks = packs.filter((p) => p.serviceId === id);
+  const onPack = pack !== undefined && myPacks.length > 0;
+  const mine = sessions.filter((s) => s.serviceId === id && (s.pack !== null) === onPack);
+  const packsOnSale = onSale.filter((p) => p.serviceId === id);
 
   const title =
     service.type === 'PERSONAL_TRAINING'
@@ -123,14 +136,31 @@ export default async function ServiceBookingPage({
           </div>
           <p {...stylex.props(styles.sub)}>
             {t('card.with', { staff: service.staff.name })} ·{' '}
-            {t('card.minutes', { count: service.durationMinutes })} ·{' '}
-            {formatMoney(service.priceMinor, service.currency, activeLocale)} {t('card.perSession')}
+            {t('card.minutes', { count: service.durationMinutes })}
+            {onPack
+              ? null
+              : ` · ${formatMoney(service.priceMinor, service.currency, activeLocale)} ${t('card.perSession')}`}
           </p>
           {service.description ? (
             <p {...stylex.props(styles.description)}>{service.description}</p>
           ) : null}
         </div>
       </header>
+
+      {myPacks.length > 0 || packsOnSale.length > 0 ? (
+        <section>
+          <h2 {...stylex.props(styles.sectionTitle)}>
+            {myPacks.length > 0 ? t('packs.yours') : t('packs.onSale')}
+          </h2>
+          {/* On the individual page a pack in hand only offers the way to its own times. */}
+          <ServicePacks
+            packs={myPacks}
+            catalogue={myPacks.length > 0 ? [] : packsOnSale}
+            timeZone={timeZone}
+            linkToService={!onPack}
+          />
+        </section>
+      ) : null}
 
       {mine.length > 0 ? (
         <section>
@@ -140,9 +170,19 @@ export default async function ServiceBookingPage({
       ) : null}
 
       <section>
-        <h2 {...stylex.props(styles.sectionTitle)}>{t('detail.pickSlot')}</h2>
-        <p {...stylex.props(styles.sectionHint)}>{t('detail.pickSlotHint')}</p>
-        <SlotCalendar gymId={gymId} service={service} timeZone={timeZone} />
+        <h2 {...stylex.props(styles.sectionTitle)}>
+          {onPack ? t('detail.pickSlot') : `${t('sections.single')}: ${t('detail.pickSlot')}`}
+        </h2>
+        <p {...stylex.props(styles.sectionHint)}>
+          {onPack ? t('detail.pickSlotPackHint') : t('detail.pickSlotHint')}
+        </p>
+        <SlotCalendar
+          key={String(onPack)}
+          gymId={gymId}
+          service={service}
+          timeZone={timeZone}
+          packs={onPack ? myPacks : []}
+        />
       </section>
     </div>
   );

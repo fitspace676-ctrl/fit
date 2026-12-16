@@ -55,6 +55,21 @@ it('shows Pay only when canPayNow, and hides absent/auto payment', () => {
   rerender(<RenewalPayment timeZone="Asia/Tbilisi" overdue={false} />);
   expect(screen.queryByRole('button')).toBeNull();
 });
+it('says the new period starts when the current one ends, or today once it is over', () => {
+  const next = { nextPeriodStart: payment.dueAt!, nextPeriodEnd: '2026-12-20T00:00:00Z' };
+  const { rerender } = render(
+    <RenewalPayment timeZone="UTC" payment={{ ...payment, ...next }} overdue={false} />,
+  );
+  expect(screen.getByText('renewalAfter')).toBeInTheDocument();
+  rerender(
+    <RenewalPayment
+      timeZone="UTC"
+      payment={{ ...payment, ...next, nextPeriodStart: '2026-11-25T00:00:00Z' }}
+      overdue
+    />,
+  );
+  expect(screen.getByText('renewalFromToday')).toBeInTheDocument();
+});
 it('pays through the existing hosted payment mechanism', async () => {
   const action = {
     status: 'requires_action',

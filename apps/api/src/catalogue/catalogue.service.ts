@@ -13,6 +13,7 @@ import type {
   SignupCatalogueResponse,
   SubscriptionPlanSummary,
 } from '@fit/types';
+import { PACK_SERVICE_SELECT, packStaffName } from '../billing/credit-packs.service';
 import { LocationsService } from '../locations/locations.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -32,6 +33,8 @@ const PACKAGE_SELECT = {
   billingInterval: true,
   sessionCount: true,
   creditValidityDays: true,
+  serviceId: true,
+  service: { select: PACK_SERVICE_SELECT },
   features: true,
   popular: true,
 } satisfies Prisma.PackagePlanSelect;
@@ -134,6 +137,9 @@ export class CatalogueService {
           currency: plan.currency,
           sessionCount: plan.sessionCount,
           validityDays: plan.creditValidityDays,
+          serviceId: plan.serviceId,
+          serviceName: plan.service?.name ?? null,
+          staffName: packStaffName(plan.service),
         });
       } else {
         packages.push(toPackageSummary(plan));

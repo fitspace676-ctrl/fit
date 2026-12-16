@@ -61,12 +61,13 @@ export const navCapsule = stylex.create({
     width: '1.125rem',
     flexShrink: 0,
   },
-  // Below `sm` the labels cannot fit; the icons carry it, and the label stays in
+  // Eight Georgian labels need about 1190px with the bell beside them; on anything
+  // narrower they ran into each other. Until then the icons carry it, and the label stays in
   // the accessible name rather than disappearing entirely.
   label: {
     display: {
       default: 'none',
-      '@media (min-width: 640px)': 'inline',
+      '@media (min-width: 1200px)': 'inline',
     },
   },
 });

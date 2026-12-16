@@ -66,6 +66,7 @@ function session(overrides: Partial<MemberServiceSession> = {}): MemberServiceSe
     endsAt: new Date(NOW.getTime() + 2 * HOUR).toISOString(),
     status: 'BOOKED',
     invoice: null,
+    pack: null,
     ...overrides,
   };
 }

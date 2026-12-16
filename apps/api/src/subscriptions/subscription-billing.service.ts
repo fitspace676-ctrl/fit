@@ -22,6 +22,8 @@ import {
   MANUAL_PAY_PROVIDER,
   MANUAL_RENEWAL_REMINDER_DAYS,
   applyRenewal,
+  RENEWAL_TERMS_SELECT,
+  renewalTerms,
 } from './subscription-periods';
 
 /** The subscription columns the billing sweep reads to charge and advance a period. */
@@ -44,7 +46,8 @@ const BILLABLE_SUBSCRIPTION_SELECT = {
   // The plan name (snapshot-free, read live) only feeds the renewal invoice's
   // human-readable description; a plan-less / deleted-plan subscription renews fine
   // with the generic fallback.
-  plan: { select: { name: true } },
+  // Its price and length today are what the next period is charged at.
+  plan: { select: { name: true, ...RENEWAL_TERMS_SELECT } },
   // The member's user id — the billing notifications (T8.7) are addressed to the
   // person, not the gym-scoped membership, so the send has an explicit recipient.
   member: { select: { userId: true } },
@@ -193,7 +196,7 @@ export class SubscriptionBillingService {
     const now = options?.now ?? new Date();
     const retryOffsetDays = env.SUBSCRIPTION_BILLING_RETRY_OFFSET_DAYS;
 
-    const due = await this.prisma.client.subscription.findMany({
+    const rows = await this.prisma.client.subscription.findMany({
       where: {
         status: {
           in: [SubscriptionStatus.TRIAL, SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE],
@@ -203,6 +206,7 @@ export class SubscriptionBillingService {
       select: BILLABLE_SUBSCRIPTION_SELECT,
       orderBy: { currentPeriodEnd: 'asc' },
     });
+    const due = rows.map((row) => ({ ...row, ...renewalTerms(row) }));
 
     const summary: BillingCycleSummary = {
       now: now.toISOString(),
@@ -428,7 +432,15 @@ export class SubscriptionBillingService {
         },
         nextPeriodStart,
         nextPeriodEnd,
+        terms: {
+          priceAmount: sub.priceAmount,
+          currency: sub.currency,
+          interval: sub.interval,
+          intervalCount: sub.intervalCount,
+        },
         provider: this.provider.key,
+        // The job only charges a period that is already over, never an early one.
+        now: nextPeriodStart,
         // Only overwrite the external ref when the provider returned one, so the
         // stub (which returns none) never clobbers a real ref set by a prior provider.
         providerRef,

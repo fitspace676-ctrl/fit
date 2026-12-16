@@ -25,9 +25,11 @@ import type {
   ListAdminServiceSessionsQuery,
   ListAdminOwnServicesResponse,
   ListMemberServiceSessionsResponse,
+  ListPackSlotsQuery,
   ListServiceSlotsQuery,
   ListServiceSlotsResponse,
   MemberServiceSession,
+  ServiceSessionPack,
   ServiceSlot,
 } from '@fit/types';
 import { AutomationExecutorService } from '../automation/automation-executor.service';
@@ -42,6 +44,13 @@ import {
 import { TenantContext } from '../common/tenant/tenant.context';
 import { PrismaService } from '../prisma/prisma.service';
 import { atLocation } from '../common/location-filter.util';
+import {
+  bookablePacks,
+  findPayingPack,
+  holdPackSession,
+  returnPackSession,
+  spendPackSession,
+} from './pt-packs';
 
 /** A staff / member row as the session names it. */
 const PERSON_SELECT = {
@@ -60,6 +69,8 @@ const SESSION_SELECT = {
   startsAt: true,
   endsAt: true,
   status: true,
+  packOnly: true,
+  confirmedAt: true,
   notes: true,
   service: {
     select: {
@@ -73,8 +84,12 @@ const SESSION_SELECT = {
   },
   staff: { select: PERSON_SELECT },
   member: { select: PERSON_SELECT },
+  confirmedBy: { select: PERSON_SELECT },
   location: { select: { name: true } },
   invoice: { select: { id: true, number: true, amount: true, currency: true, status: true } },
+  creditPack: {
+    select: { id: true, name: true, totalCredits: true, remainingCredits: true, expiresAt: true },
+  },
 } satisfies Prisma.ServiceSessionSelect;
 
 type SessionRecord = Prisma.ServiceSessionGetPayload<{ select: typeof SESSION_SELECT }>;
@@ -87,8 +102,9 @@ const BUSY: ServiceSessionStatus[] = [ServiceSessionStatus.OPEN, ServiceSessionS
  * Service sessions — the bookable slots of a service. Three surfaces share it:
  * staff open, cancel and complete slots on the PT calendar (tenant-scoped
  * client); the portal lists OPEN slots without a session (base client, explicit
- * `gymId`); a member books a slot, which raises a PENDING invoice for the
- * service price inside the same transaction that claims the slot.
+ * `gymId`); a member books a slot. A slot is opened as one of two kinds: an individual session,
+ * which raises a PENDING invoice for the service price, or one for pack holders only
+ * (`packOnly`), which their pack pays for (see `pt-packs.ts`) and nobody else sees.
  */
 @Injectable()
 export class ServiceSessionsService {
@@ -219,6 +235,7 @@ export class ServiceSessionsService {
         locationId: await this.resolveLocation(data.locationId, service.staffId),
         startsAt,
         endsAt,
+        packOnly: data.packOnly,
         notes: data.notes,
       },
       select: { id: true },
@@ -231,9 +248,48 @@ export class ServiceSessionsService {
     return this.transition(id, BUSY, ServiceSessionStatus.CANCELLED);
   }
 
+  /** The member came: the visit is confirmed, and a pack it was booked on spends one session. */
   async complete(id: string): Promise<AdminServiceSession> {
     await this.assertCanManageSlot(id);
+    await this.assertStarted(id);
     return this.transition(id, [ServiceSessionStatus.BOOKED], ServiceSessionStatus.COMPLETED);
+  }
+
+  /**
+   * The member did not come. Costs a pack nothing - the session stops being held
+   * and can be booked again until the pack lapses.
+   */
+  async noShow(id: string): Promise<AdminServiceSession> {
+    await this.assertCanManageSlot(id);
+    await this.assertStarted(id);
+    return this.transition(id, [ServiceSessionStatus.BOOKED], ServiceSessionStatus.NO_SHOW);
+  }
+
+  /**
+   * A visit is marked only once it has started (`409 SESSION_NOT_STARTED`), so a
+   * slip on tomorrow's session cannot spend one. Before that it is a cancellation.
+   */
+  private async assertStarted(id: string): Promise<void> {
+    const slot = await this.prisma.client.serviceSession.findFirst({
+      where: { id },
+      select: { startsAt: true },
+    });
+    if (slot && slot.startsAt.getTime() > Date.now()) {
+      throw new ConflictException({
+        message: 'The session has not started yet',
+        code: 'SESSION_NOT_STARTED',
+      });
+    }
+  }
+
+  /** Undo a mistaken {@link complete} or {@link noShow}: the session is booked again. */
+  async reopen(id: string): Promise<AdminServiceSession> {
+    await this.assertCanManageSlot(id);
+    return this.transition(
+      id,
+      [ServiceSessionStatus.COMPLETED, ServiceSessionStatus.NO_SHOW],
+      ServiceSessionStatus.BOOKED,
+    );
   }
 
   /**
@@ -270,19 +326,39 @@ export class ServiceSessionsService {
   ): Promise<AdminServiceSession> {
     const existing = await this.prisma.client.serviceSession.findFirst({
       where: { id },
-      select: { status: true, memberId: true },
+      select: { status: true, memberId: true, creditPackId: true },
     });
     if (!existing) throw this.notFound();
-    if (!from.includes(existing.status)) {
-      throw new ConflictException({
+    const invalid = () =>
+      new ConflictException({
         message: `A ${existing.status.toLowerCase()} session cannot be marked ${to.toLowerCase()}`,
         code: 'SESSION_STATUS_INVALID',
       });
-    }
-    await this.prisma.client.serviceSession.update({
-      where: { id },
-      data: { status: to },
-      select: { id: true },
+    if (!from.includes(existing.status)) throw invalid();
+    // An undone visit with no member on it was never booked; there is nothing to
+    // put back.
+    if (to === ServiceSessionStatus.BOOKED && !existing.memberId) throw invalid();
+
+    const marked = to === ServiceSessionStatus.COMPLETED || to === ServiceSessionStatus.NO_SHOW;
+    const confirmedById = marked ? await this.callerMembershipId() : null;
+
+    const packId = existing.creditPackId;
+    await this.prisma.client.$transaction(async (tx) => {
+      // Before the status moves, so the session is not counted against itself.
+      if (packId && existing.status === ServiceSessionStatus.NO_SHOW) {
+        await holdPackSession(tx, packId);
+      }
+      // Conditional on the status just read: a trainer and the desk confirming the
+      // same visit together must spend one session, not two.
+      const moved = await tx.serviceSession.updateMany({
+        where: { id, status: existing.status },
+        data: { status: to, confirmedById, confirmedAt: marked ? new Date() : null },
+      });
+      if (moved.count === 0) throw invalid();
+      if (packId && to === ServiceSessionStatus.COMPLETED) await spendPackSession(tx, packId);
+      if (packId && existing.status === ServiceSessionStatus.COMPLETED) {
+        await returnPackSession(tx, packId);
+      }
     });
     // Cancelling a slot a member had booked tells automation (T12.5); an empty
     // OPEN slot has no one to notify. This path is staff-only, so the
@@ -321,7 +397,7 @@ export class ServiceSessionsService {
   // ── Public (portal) ──────────────────────────────────────────────────────
 
   /**
-   * The OPEN, still-future slots of a gym (optionally one service, optionally one
+   * The OPEN, still-future individual slots of a gym (optionally one service, optionally one
    * branch) in `[from, to)`. `locationId` is the branch the controller already
    * resolved and checked against `gymId`; a slot with no branch shows only when
    * none is asked for.
@@ -332,6 +408,7 @@ export class ServiceSessionsService {
       where: {
         gymId: query.gymId,
         status: ServiceSessionStatus.OPEN,
+        packOnly: false,
         ...(query.serviceId ? { serviceId: query.serviceId } : {}),
         ...atLocation(query.locationId),
         service: { status: ServiceStatus.ACTIVE },
@@ -356,8 +433,36 @@ export class ServiceSessionsService {
   }
 
   /**
-   * Book an OPEN slot for the calling member and raise the invoice for it, in
-   * one transaction. The claim is a conditional `updateMany` (`status = OPEN`),
+   * The slots of one service opened for pack holders, as far as the caller's own
+   * packs reach: none without a free session on one, none after the last one lapses.
+   */
+  async listPackSlots(query: ListPackSlotsQuery): Promise<ListServiceSlotsResponse> {
+    const memberId = await this.requireCallerMembership();
+    const packs = await bookablePacks(this.prisma.client, memberId, query.serviceId);
+    if (packs.length === 0) return { slots: [] };
+    const rows = await this.prisma.client.serviceSession.findMany({
+      where: {
+        serviceId: query.serviceId,
+        status: ServiceSessionStatus.OPEN,
+        packOnly: true,
+        service: { status: ServiceStatus.ACTIVE },
+        startsAt: {
+          gte: new Date(Math.max(new Date(query.from).getTime(), Date.now())),
+          lt: new Date(query.to),
+        },
+      },
+      select: SESSION_SELECT,
+      orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+    });
+    const covered = rows.filter((row) =>
+      packs.some((pack) => pack.expiresAt === null || pack.expiresAt > row.startsAt),
+    );
+    return { slots: covered.map(toSlot) };
+  }
+
+  /**
+   * Book an OPEN slot for the calling member, on their pack (a pack slot) or with an
+   * invoice raised for it (an individual one), in one transaction. The claim is a conditional `updateMany` (`status = OPEN`),
    * so two members racing for the same slot cannot both win: the loser's update
    * touches 0 rows and is a `409 SESSION_TAKEN`. The invoice is PENDING — the
    * member pays at the front desk (or online later); its `dueDate` is the
@@ -366,6 +471,73 @@ export class ServiceSessionsService {
   async book(id: string): Promise<BookServiceSessionResult> {
     const memberId = await this.requireCallerMembership();
     await this.claim(id, memberId);
+    const row = await this.prisma.client.serviceSession.findFirst({
+      where: { id },
+      select: SESSION_SELECT,
+    });
+    if (!row) throw this.notFound();
+    return { session: toMember(row) };
+  }
+
+  /**
+   * A member gives back a session they booked on a pack, any time before it
+   * starts. The row stays CANCELLED as history and the same time opens again for
+   * someone else. An invoiced session is refused (`409 SESSION_CANCEL_AT_DESK`):
+   * its invoice has to be settled by staff.
+   */
+  async cancelMine(id: string): Promise<BookServiceSessionResult> {
+    const memberId = await this.requireCallerMembership();
+    const session = await this.prisma.client.serviceSession.findFirst({
+      where: { id, memberId },
+      select: {
+        status: true,
+        creditPackId: true,
+        serviceId: true,
+        staffId: true,
+        locationId: true,
+        startsAt: true,
+        endsAt: true,
+      },
+    });
+    if (!session) throw this.notFound();
+    const invalid = () =>
+      new ConflictException({
+        message: 'This session can no longer be cancelled',
+        code: 'SESSION_STATUS_INVALID',
+      });
+    if (session.status !== ServiceSessionStatus.BOOKED) throw invalid();
+    if (session.startsAt.getTime() <= Date.now()) {
+      throw new ConflictException({
+        message: 'That session has already started',
+        code: 'SESSION_PAST',
+      });
+    }
+    if (!session.creditPackId) {
+      throw new ConflictException({
+        message: 'Ask the front desk to cancel this session',
+        code: 'SESSION_CANCEL_AT_DESK',
+      });
+    }
+    await this.prisma.client.$transaction(async (tx) => {
+      const released = await tx.serviceSession.updateMany({
+        where: { id, status: ServiceSessionStatus.BOOKED },
+        data: { status: ServiceSessionStatus.CANCELLED },
+      });
+      if (released.count === 0) throw invalid();
+      await tx.serviceSession.create({
+        data: {
+          gymId: this.tenant.gymId,
+          serviceId: session.serviceId,
+          staffId: session.staffId,
+          locationId: session.locationId,
+          startsAt: session.startsAt,
+          endsAt: session.endsAt,
+          packOnly: true,
+        },
+        select: { id: true },
+      });
+    });
+    this.dispatch(AutomationTriggerType.pt_session_cancelled, id, { cancelled_by: 'member' });
     const row = await this.prisma.client.serviceSession.findFirst({
       where: { id },
       select: SESSION_SELECT,
@@ -394,8 +566,9 @@ export class ServiceSessionsService {
   }
 
   /**
-   * Claim an OPEN, future slot for `memberId` and raise its PENDING invoice in
-   * one transaction, then fire `pt_session_booked`. Shared by the member's own
+   * Claim an OPEN, future slot for `memberId` and tie it to their pack (a pack slot;
+   * `409 PACK_REQUIRED` when none covers it) or raise its PENDING invoice (an
+   * individual one) in one transaction, then fire `pt_session_booked`. Shared by the member's own
    * booking and the staff booking on a member's behalf.
    */
   private async claim(id: string, memberId: string): Promise<void> {
@@ -406,6 +579,8 @@ export class ServiceSessionsService {
       select: {
         startsAt: true,
         status: true,
+        packOnly: true,
+        serviceId: true,
         service: { select: { name: true, type: true, priceMinor: true, currency: true } },
       },
     });
@@ -434,6 +609,26 @@ export class ServiceSessionsService {
           code: 'SESSION_TAKEN',
         });
       }
+      // Paid for already: the pack's own purchase was the sale, so no invoice.
+      if (slot.packOnly) {
+        const creditPackId = await findPayingPack(tx, {
+          memberId,
+          serviceId: slot.serviceId,
+          startsAt: slot.startsAt,
+        });
+        if (!creditPackId) {
+          throw new ConflictException({
+            message: 'No pack covers this session',
+            code: 'PACK_REQUIRED',
+          });
+        }
+        await tx.serviceSession.update({
+          where: { id },
+          data: { creditPackId },
+          select: { id: true },
+        });
+        return;
+      }
       const issued = await this.invoices.issue(tx, {
         gymId,
         memberId,
@@ -460,6 +655,17 @@ export class ServiceSessionsService {
   }
 
   /** The calling user's membership in this gym — mirrors `MemberBookingsService`. */
+  /** The caller's membership here, or null for someone who has none (a platform operator). */
+  private async callerMembershipId(): Promise<string | null> {
+    const userId = this.tenant.userId;
+    if (!userId) return null;
+    const member = await this.prisma.client.gymMember.findFirst({
+      where: { userId },
+      select: { id: true },
+    });
+    return member?.id ?? null;
+  }
+
   private async requireCallerMembership(): Promise<string> {
     const userId = this.tenant.userId;
     if (!userId) {
@@ -532,6 +738,11 @@ function personName(person: PersonRecord | null): string | null {
   return scoped || person.user.name || 'Member';
 }
 
+function toPack(row: SessionRecord): ServiceSessionPack | null {
+  if (!row.creditPack) return null;
+  return { ...row.creditPack, expiresAt: row.creditPack.expiresAt?.toISOString() ?? null };
+}
+
 function toAdmin(row: SessionRecord): AdminServiceSession {
   return {
     id: row.id,
@@ -550,6 +761,10 @@ function toAdmin(row: SessionRecord): AdminServiceSession {
     durationMinutes: Math.round((row.endsAt.getTime() - row.startsAt.getTime()) / 60000),
     status: row.status,
     invoice: row.invoice,
+    packOnly: row.packOnly,
+    pack: toPack(row),
+    confirmedByName: personName(row.confirmedBy),
+    confirmedAt: row.confirmedAt?.toISOString() ?? null,
     notes: row.notes,
   };
 }
@@ -580,5 +795,6 @@ function toMember(row: SessionRecord): MemberServiceSession {
     endsAt: row.endsAt.toISOString(),
     status: row.status,
     invoice: row.invoice,
+    pack: toPack(row),
   };
 }

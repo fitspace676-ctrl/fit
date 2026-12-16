@@ -73,8 +73,10 @@ import {
   freezeAllowance,
   hasLivePlan,
   isFrozen,
+  isUpcoming,
 } from '../../../components/membership/derive';
 import { RenewalPayment } from '../../../components/membership/renewal-payment';
+import { PackCard } from '../../../components/services/pack-card';
 import { CreditsSheet } from '../../../components/membership/credits-sheet';
 import { FreezeSheet } from '../../../components/membership/freeze-sheet';
 import { ProfileMembershipCard } from '../../../components/membership/membership-card';
@@ -108,9 +110,16 @@ export default function MembershipScreen() {
 
   const subscription = membership.data?.subscription ?? null;
   const live = hasLivePlan(subscription);
+  const upcoming = (membership.data?.subscriptions ?? []).filter(
+    (other) => other.id !== subscription?.id && isUpcoming(other, now),
+  );
   const frozen = isFrozen(subscription);
   const allowance = freezeAllowance(subscription);
-  const credits = useMemo(() => creditBalance(packs.data?.packs), [packs.data]);
+  // A pack tied to a service is sessions with a trainer, counted on its own card.
+  const credits = useMemo(
+    () => creditBalance(packs.data?.packs.filter((pack) => !pack.serviceId)),
+    [packs.data],
+  );
 
   const invalidate = useCallback(
     (key: readonly unknown[]) => {
@@ -177,11 +186,12 @@ export default function MembershipScreen() {
               data={membership.data}
               now={now}
               busy={unfreeze.isPending}
-              // No live plan ⇒ the only write available is enrolment. A live
-              // plan ⇒ no primary button at all, because switching has no
-              // member route (see the header).
-              hideManageAction={live || !features.billing}
-              manageLabel={t('member.membership.choosePlan')}
+              // A member with a live plan may still buy: the same one to follow
+              // it, or another to start on a day they pick.
+              hideManageAction={!features.billing}
+              manageLabel={t(
+                live ? 'member.membership.changePlan' : 'member.membership.choosePlan',
+              )}
               // D10: this screen is `member.membership`, Profile is
               // `member.profile.mobile`. Both sets exist; the component takes
               // the strings so neither screen borrows the other's.
@@ -201,6 +211,23 @@ export default function MembershipScreen() {
             />
           )}
         </HomeSection>
+
+        {/* ── Bought for later ───────────────────────────────────────────── */}
+        {upcoming.length === 0 ? null : (
+          <Surface tone="card" padVertical={1} testID="membership-upcoming">
+            {upcoming.map((next) => (
+              <ListRow
+                key={next.id}
+                icon="calendar"
+                title={next.planName ?? t('member.membership.title')}
+                hint={t('member.membership.startsOn', {
+                  date: formatMediumDate(locale, next.currentPeriodStart),
+                })}
+                testID={`membership-upcoming-${next.id}`}
+              />
+            ))}
+          </Surface>
+        )}
 
         <RenewalPayment
           payment={subscription?.payment}
@@ -255,7 +282,7 @@ export default function MembershipScreen() {
         )}
 
         {/* ── Freeze ─────────────────────────────────────────────────────── */}
-        {subscription === null ? null : (
+        {subscription === null || isUpcoming(subscription, now) ? null : (
           <View style={{ gap: spacing[3] }} testID="membership-freeze">
             <SectionHeader
               title={t('member.membership.freeze.title')}
@@ -324,6 +351,19 @@ export default function MembershipScreen() {
           </Surface>
         </HomeSection>
 
+        {/* ── Packs of sessions with a trainer ───────────────────────────── */}
+        {(packs.data?.packs ?? [])
+          .filter((pack) => pack.serviceId)
+          .map((pack) => (
+            <PackCard
+              key={pack.id}
+              pack={pack}
+              onPress={() => {
+                router.push(`/services/${String(pack.serviceId)}?pack=1`);
+              }}
+            />
+          ))}
+
         {/* ── Invoices live on Billing ───────────────────────────────────── */}
         <AppFeature name="billing">
           <Surface tone="card" padVertical={1}>
@@ -358,7 +398,7 @@ export default function MembershipScreen() {
             // is what makes reopening it a fresh read.
             invalidate(queryKeys.catalogue(scoped));
           }}
-          currentPlanName={subscription?.planName ?? null}
+          held={membership.data?.subscriptions ?? (subscription === null ? [] : [subscription])}
         />
       </AppFeature>
       <AppFeature name="billing">

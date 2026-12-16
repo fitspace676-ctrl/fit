@@ -757,6 +757,7 @@ describe('MembersService', () => {
           subscriptions: {
             some: {
               status: { in: ['TRIAL', 'ACTIVE', 'PAST_DUE', 'FROZEN'] },
+              currentPeriodStart: { lte: now },
               currentPeriodEnd: { gte: now, lte: new Date('2026-12-21T06:00:00.000Z') },
             },
           },

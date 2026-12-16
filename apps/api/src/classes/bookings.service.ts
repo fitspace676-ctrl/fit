@@ -175,7 +175,9 @@ export class BookingsService {
         // subscription-covered seat) is recorded on the booking so an in-policy
         // cancellation can refund the exact credit. A waitlist entry holds no seat,
         // so it draws nothing.
-        const creditPackId = booked ? await this.creditPacks.chargeSeatCredit(tx, memberId) : null;
+        const creditPackId = booked
+          ? await this.creditPacks.chargeSeatCredit(tx, memberId, { at: instance.startsAt })
+          : null;
 
         const booking = await tx.booking.create({
           data: {

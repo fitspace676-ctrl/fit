@@ -59,6 +59,8 @@ export interface CalendarEvent {
    * open. Classes have none.
    */
   subtitle?: string | null;
+  /** The state in the event's own word, where the three shared ones do not fit. */
+  statusLabel?: string | null;
 }
 
 /** The occupancy figures a card draws, or null when the event has no seats. */
@@ -1578,7 +1580,8 @@ function AgendaRow<E extends CalendarEvent>({
   const start = formatTime(instance.startsAt, locale, timeZone);
   const end = formatTime(instance.endsAt, locale, timeZone);
   const occupancy = occupancyOf(instance);
-  const statusTone = STATUS_TONES[instance.status];
+  const statusTone =
+    STATUS_TONES[instance.status] ?? (instance.statusLabel ? 'pending' : undefined);
   const where = [instance.locationName, instance.room].filter(Boolean).join(' · ');
 
   return (
@@ -1625,7 +1628,12 @@ function AgendaRow<E extends CalendarEvent>({
                 {t('grid.now')}
               </span>
             ) : null}
-            {statusTone ? <Badge tone={statusTone} label={t(`status.${instance.status}`)} /> : null}
+            {statusTone ? (
+              <Badge
+                tone={statusTone}
+                label={instance.statusLabel ?? t(`status.${instance.status}`)}
+              />
+            ) : null}
           </div>
           <div {...stylex.props(styles.agendaMeta)}>
             <span {...stylex.props(styles.metaRow)}>
@@ -1844,7 +1852,8 @@ function EventCard<E extends CalendarEvent>({
   onOpen: (instance: E) => void;
 }) {
   const occupancy = occupancyOf(instance);
-  const statusTone = STATUS_TONES[instance.status];
+  const statusTone =
+    STATUS_TONES[instance.status] ?? (instance.statusLabel ? 'pending' : undefined);
   const canceled = instance.status === 'CANCELED';
   const start = formatTime(instance.startsAt, locale, timeZone);
   const end = formatTime(instance.endsAt, locale, timeZone);
@@ -1920,7 +1929,7 @@ function EventCard<E extends CalendarEvent>({
 
       {statusTone ? (
         <span {...stylex.props(styles.badgeWrap)}>
-          <Badge tone={statusTone} label={t(`status.${instance.status}`)} />
+          <Badge tone={statusTone} label={instance.statusLabel ?? t(`status.${instance.status}`)} />
         </span>
       ) : null}
     </button>
