@@ -30,6 +30,8 @@ export function RenewalPayment({
   const [error, setError] = useState<string | null>(null);
   if (payment?.mode !== 'manual') return null;
   const current = payment;
+  const day = (iso: string) =>
+    createDateTimeFormat(locale, { timeZone, dateStyle: 'medium' }).format(new Date(iso));
   function pay() {
     if (pending || online.redirecting) return;
     if (current.pendingOrderId) {
@@ -61,14 +63,15 @@ export function RenewalPayment({
   return (
     <Card>
       <p>{t('renewalAmount', { amount: formatMoney(payment.amount, payment.currency, locale) })}</p>
-      {payment.dueAt ? (
+      {payment.nextPeriodStart && payment.nextPeriodEnd ? (
         <p>
-          {t('renewalDue', {
-            date: createDateTimeFormat(locale, { timeZone, dateStyle: 'medium' }).format(
-              new Date(payment.dueAt),
-            ),
+          {t(payment.nextPeriodStart === payment.dueAt ? 'renewalAfter' : 'renewalFromToday', {
+            from: day(payment.nextPeriodStart),
+            until: day(payment.nextPeriodEnd),
           })}
         </p>
+      ) : payment.dueAt ? (
+        <p>{t('renewalDue', { date: day(payment.dueAt) })}</p>
       ) : null}
       {overdue ? <Banner tone="error">{t('overdue')}</Banner> : null}
       {payment.canPayNow ? (

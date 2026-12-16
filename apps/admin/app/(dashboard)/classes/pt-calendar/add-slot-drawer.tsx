@@ -7,7 +7,6 @@ import * as stylex from '@stylexjs/stylex';
 import { Dialog } from '@astryxdesign/core/Dialog';
 import { DialogHeader } from '@/components/ui/dialog-header';
 import { Layout, LayoutContent } from '@astryxdesign/core/Layout';
-import { serviceLabel } from '@fit/types';
 import { Button } from '@fit/ui-kit';
 import { Icon } from '@/components/ui';
 import { useActiveLocation } from '@/components/active-location';
@@ -33,6 +32,17 @@ export interface ServiceOption {
   durationMinutes: number;
 }
 
+/** The trainer first: a personal-training service is named after them already. */
+function trainerLabel({ name, staffName, category }: ServiceOption): string {
+  return [
+    staffName,
+    name.toLocaleLowerCase().includes(staffName.toLocaleLowerCase()) ? null : name,
+    category,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 const styles = stylex.create({
   drawer: {
     height: 'calc(100dvh - 1.5rem)',
@@ -48,6 +58,29 @@ const styles = stylex.create({
   content: { padding: '1.5rem' },
   form: { display: 'flex', flexDirection: 'column', gap: '1.25rem' },
   field: { display: 'flex', flexDirection: 'column', gap: '0.375rem' },
+  kinds: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '0.5rem',
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+  },
+  legend: { padding: 0, marginBottom: '0.375rem' },
+  kind: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: '0.75rem',
+    padding: '0.875rem',
+    borderRadius: 'var(--radius-element)',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-surface)',
+    cursor: 'pointer',
+  },
+  kindOn: { borderColor: 'var(--color-accent)' },
+  kindText: { display: 'flex', flexDirection: 'column', gap: '0.125rem' },
   row: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' },
   label: { fontSize: '0.8125rem', fontWeight: 600, color: 'var(--color-text-primary)' },
   hint: { fontSize: '0.75rem', color: 'var(--color-text-secondary)' },
@@ -68,9 +101,9 @@ const styles = stylex.create({
 });
 
 /**
- * "Open a slot": pick a service, a date and a start time; the slot's length is
- * the service's duration and its staff member comes with the service. Members
- * then book the slot from the portal. The start is read on the gym's clock.
+ * "Open a slot": pick a trainer (that is, their service), whether it is for an
+ * individual session or for pack holders only, a date and a start time; the
+ * slot's length is the service's duration. Members then book it from the portal. The start is read on the gym's clock.
  */
 export function AddSlotDrawer({
   services,
@@ -184,7 +217,8 @@ function SlotForm({
   // appointment at a door it was never opened for.
   const { locationId: activeLocationId } = useActiveLocation();
   const [pending, startTransition] = useTransition();
-  const [serviceId, setServiceId] = useState(services[0]?.id ?? '');
+  const [serviceId, setServiceId] = useState(services.length === 1 ? (services[0]?.id ?? '') : '');
+  const [packOnly, setPackOnly] = useState(false);
   const [date, setDate] = useState(defaultDate);
   const [time, setTime] = useState(defaultTime);
   const [notes, setNotes] = useState('');
@@ -205,6 +239,7 @@ function SlotForm({
         serviceId,
         startsAt,
         notes,
+        packOnly,
         ...(activeLocationId ? { locationId: activeLocationId } : {}),
       });
       if (result.ok) {
@@ -224,7 +259,7 @@ function SlotForm({
     <form onSubmit={onSubmit} {...stylex.props(styles.form)}>
       <div {...stylex.props(styles.field)}>
         <label htmlFor="slot-service" {...stylex.props(styles.label)}>
-          {t('service')}
+          {t('trainer')}
         </label>
         <select
           id="slot-service"
@@ -233,10 +268,12 @@ function SlotForm({
           required
           {...stylex.props(styles.input)}
         >
+          <option value="" disabled>
+            {t('pickTrainer')}
+          </option>
           {services.map((s) => (
             <option key={s.id} value={s.id}>
-              {serviceLabel(s.name, s.staffName)}
-              {s.category ? ` · ${s.category}` : ''}
+              {trainerLabel(s)}
             </option>
           ))}
         </select>
@@ -246,6 +283,28 @@ function SlotForm({
           </p>
         ) : null}
       </div>
+      <fieldset {...stylex.props(styles.kinds)}>
+        <legend {...stylex.props(styles.label, styles.legend)}>{t('kind')}</legend>
+        {([false, true] as const).map((pack) => (
+          <label
+            key={String(pack)}
+            {...stylex.props(styles.kind, packOnly === pack && styles.kindOn)}
+          >
+            <input
+              type="radio"
+              name="slot-kind"
+              checked={packOnly === pack}
+              onChange={() => setPackOnly(pack)}
+            />
+            <span {...stylex.props(styles.kindText)}>
+              <span {...stylex.props(styles.label)}>{t(pack ? 'kindPack' : 'kindSingle')}</span>
+              <span {...stylex.props(styles.hint)}>
+                {t(pack ? 'kindPackHint' : 'kindSingleHint')}
+              </span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
       <div {...stylex.props(styles.row)}>
         <div {...stylex.props(styles.field)}>
           <label htmlFor="slot-date" {...stylex.props(styles.label)}>

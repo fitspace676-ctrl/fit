@@ -669,7 +669,9 @@ describe('AdminScheduleService.bookMemberOntoClass', () => {
       data: { bookedCount: { increment: 1 } },
     });
     // A held seat draws a required credit (default, so no `required: false`).
-    expect(ctx.chargeSeatCredit).toHaveBeenCalledWith(expect.anything(), 'gm-1');
+    expect(ctx.chargeSeatCredit).toHaveBeenCalledWith(expect.anything(), 'gm-1', {
+      at: undefined,
+    });
     // The booking is created BOOKED, stamped with the tenant gym + the drawn pack.
     expect(ctx.booking.create).toHaveBeenCalledTimes(1);
     const created = ctx.booking.create.mock.calls[0]![0] as { data: Record<string, unknown> };

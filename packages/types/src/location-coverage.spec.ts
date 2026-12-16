@@ -32,6 +32,8 @@ const LOCATION_EXEMPT: Record<string, string> = {
     'already pinned to one rule by the path (`/automation/rules/:id/runs`)',
   listNotificationsQuerySchema: "the caller's own inbox",
   listMyOrdersQuerySchema: "the member's own order history, wherever they bought",
+  listPackSlotsQuerySchema:
+    "the caller's own pack on one service: every time it can pay for, at whichever branch",
   listMemberBookingsQuerySchema: "the member's own bookings, wherever they train",
   listTrainerReviewsQuerySchema:
     'a Review has no branch; a rating is a property of the trainer (register: staff rating)',

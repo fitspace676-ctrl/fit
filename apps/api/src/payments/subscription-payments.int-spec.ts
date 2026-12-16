@@ -307,6 +307,35 @@ describe('Subscriptions paid through Flitt (integration)', () => {
       });
     });
 
+    it('pays now for a membership that begins on the chosen day', async () => {
+      const held = await prisma.subscription.create({
+        data: {
+          gymId,
+          memberId,
+          planId,
+          status: SubscriptionStatus.ACTIVE,
+          currentPeriodStart: new Date(Date.now() - 86_400_000),
+          currentPeriodEnd: new Date(Date.now() + 10 * 86_400_000),
+        },
+      });
+      const startDate = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10);
+      const result = await asTenant(caller(), () =>
+        enrollment.purchaseSelf(planId, 'web', startDate),
+      );
+      // Extended past the chosen day while the buyer paid: the paid period follows it.
+      const heldUntil = new Date(Date.now() + 40 * 86_400_000);
+      await prisma.subscription.update({
+        where: { id: held.id },
+        data: { currentPeriodEnd: heldUntil },
+      });
+      await expect(approve(result.orderId!)).resolves.toEqual({ kind: 'captured' });
+      const bought = await prisma.subscription.findFirstOrThrow({
+        where: { memberId, id: { not: held.id } },
+      });
+      expect(bought.currentPeriodStart).toEqual(heldUntil);
+      expect(bought.scheduledFor).toEqual(heldUntil);
+    });
+
     it('starts a trial at once, stamped for manual payment, with no order', async () => {
       await prisma.subscriptionPlan.update({ where: { id: planId }, data: { trialDays: 7 } });
       const result = await asTenant(caller(), () => enrollment.purchaseSelf(planId, 'web'));
@@ -377,7 +406,8 @@ describe('Subscriptions paid through Flitt (integration)', () => {
       const after = await prisma.subscription.findUniqueOrThrow({ where: { id: sub.id } });
       expect(after.status).toBe(SubscriptionStatus.ACTIVE);
       expect(after.provider).toBe('flitt');
-      expect(after.currentPeriodStart.getTime()).toBe(periodEnd.getTime());
+      // The days already paid for stay in force: the start does not jump ahead.
+      expect(after.currentPeriodStart.getTime()).toBe(sub.currentPeriodStart.getTime());
       expect(after.currentPeriodEnd.getTime()).toBe(
         addInterval(periodEnd, SubscriptionInterval.MONTH).getTime(),
       );
@@ -386,28 +416,63 @@ describe('Subscriptions paid through Flitt (integration)', () => {
       expect(renewalInvoices[0]!.orderId).toBe(payment.orderId);
     });
 
-    it('refuses before the pay window opens with 409 SUBSCRIPTION_NOT_DUE', async () => {
-      await makeSubscription({ periodEnd: new Date(Date.now() + 20 * DAY_MS) });
-      expect(await codeOf(asTenant(caller(), () => me.payNextPeriod('web')))).toBe(
-        'SUBSCRIPTION_NOT_DUE',
-      );
-      expect(await prisma.order.count({ where: { memberId } })).toBe(0);
+    it.each([
+      ['long before it ends', {}],
+      ['bought at the desk', { provider: 'stub' }],
+      ['paused', { status: SubscriptionStatus.FROZEN }],
+    ])('extends a membership from its own end: %s', async (_name, over) => {
+      const periodEnd = new Date(Date.now() + 20 * DAY_MS);
+      const sub = await makeSubscription({ periodEnd, ...over });
+      const until = addInterval(periodEnd, SubscriptionInterval.MONTH);
 
       const view = await asTenant(caller(), () => me.getMySubscription());
       expect(view.subscription?.payment).toMatchObject({
         mode: 'manual',
-        canPayNow: false,
+        canPayNow: true,
         amount: PRICE,
         currency: 'GEL',
         pendingOrderId: null,
+        nextPeriodStart: periodEnd.toISOString(),
+        nextPeriodEnd: until.toISOString(),
       });
+
+      const { payment } = await asTenant(caller(), () => me.payNextPeriod('web'));
+      await expect(approve(payment.orderId)).resolves.toEqual({ kind: 'captured' });
+      const after = await prisma.subscription.findUniqueOrThrow({ where: { id: sub.id } });
+      expect(after.status).toBe(sub.status);
+      expect(after.currentPeriodStart.getTime()).toBe(sub.currentPeriodStart.getTime());
+      expect(after.currentPeriodEnd.getTime()).toBe(until.getTime());
     });
 
-    it('refuses a subscription that is not paid by hand with 409 SUBSCRIPTION_NOT_PAYABLE', async () => {
-      await makeSubscription({ periodEnd: new Date(Date.now() + 2 * DAY_MS), provider: 'stub' });
-      expect(await codeOf(asTenant(caller(), () => me.payNextPeriod('web')))).toBe(
-        'SUBSCRIPTION_NOT_PAYABLE',
-      );
+    it('sells the next period at the plan’s price today, not the one first paid', async () => {
+      const sub = await makeSubscription({ periodEnd: new Date(Date.now() + 20 * DAY_MS) });
+      const old = await asTenant(caller(), () => me.payNextPeriod('web'));
+      await prisma.subscriptionPlan.update({
+        where: { id: sub.planId! },
+        data: { priceAmount: PRICE * 2 },
+      });
+
+      const view = await asTenant(caller(), () => me.getMySubscription());
+      expect(view.subscription).toMatchObject({
+        priceAmount: PRICE,
+        payment: { amount: PRICE * 2, pendingOrderId: null },
+      });
+      // The unpaid order at the old price is not handed back.
+      const { payment } = await asTenant(caller(), () => me.payNextPeriod('web'));
+      expect(payment.orderId).not.toBe(old.payment.orderId);
+      const order = await prisma.order.findUniqueOrThrow({ where: { id: payment.orderId } });
+      expect(order.total).toBe(PRICE * 2);
+
+      // What was sold is what is recorded, even if the price moves while they pay.
+      await prisma.subscriptionPlan.update({
+        where: { id: sub.planId! },
+        data: { priceAmount: PRICE * 3 },
+      });
+      await expect(approve(payment.orderId, PRICE * 2)).resolves.toEqual({ kind: 'captured' });
+      const invoice = await prisma.invoice.findFirstOrThrow({ where: { subscriptionId: sub.id } });
+      expect(invoice.amount).toBe(PRICE * 2);
+      const after = await prisma.subscription.findUniqueOrThrow({ where: { id: sub.id } });
+      expect(after.priceAmount).toBe(PRICE * 2);
     });
 
     it('lets a past-due member pay and reactivates the membership', async () => {
@@ -427,8 +492,10 @@ describe('Subscriptions paid through Flitt (integration)', () => {
       await expect(approve(payment.orderId)).resolves.toEqual({ kind: 'captured' });
       const after = await prisma.subscription.findUniqueOrThrow({ where: { id: sub.id } });
       expect(after).toMatchObject({ status: SubscriptionStatus.ACTIVE, paymentRetries: 0 });
-      expect(after.currentPeriodEnd.getTime()).toBe(
-        addInterval(periodEnd, SubscriptionInterval.MONTH).getTime(),
+      // From the day they paid: the member had no access since the period ended.
+      expect(after.currentPeriodStart.getTime()).toBeGreaterThan(periodEnd.getTime());
+      expect(after.currentPeriodEnd).toEqual(
+        addInterval(after.currentPeriodStart, SubscriptionInterval.MONTH),
       );
     });
   });

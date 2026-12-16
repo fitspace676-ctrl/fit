@@ -1,6 +1,6 @@
 // `/services` — the catalogue and its type filter.
 import { onlineManager } from '@tanstack/react-query';
-import { fireEvent } from '@testing-library/react-native';
+import { fireEvent, within } from '@testing-library/react-native';
 import type { ServiceCard } from '@fit/types';
 
 import ServicesScreen from './index';
@@ -43,6 +43,47 @@ jest.mock('../../hooks/queries/useServices', () => ({
   }),
 }));
 
+let mockSignedIn = false;
+jest.mock('../../hooks/useSession', () => ({ useIsSignedIn: () => mockSignedIn }));
+jest.mock('../../hooks/useActiveGym', () => ({ useGymId: () => 'gym_1' }));
+jest.mock('../../hooks/queries/useMembership', () => ({
+  creditPacksQueryOptions: () => ({
+    queryKey: ['credit-packs'],
+    queryFn: () =>
+      Promise.resolve({
+        packs: [
+          {
+            id: 'pack_1',
+            serviceId: 'svc_pt',
+            planTitle: 'Ten with Nino',
+            remainingCredits: 9,
+            reservedCredits: 0,
+            totalCredits: 10,
+            expiresAt: null,
+          },
+          { id: 'class_credits', serviceId: null, remainingCredits: 5, totalCredits: 5 },
+        ],
+      }),
+  }),
+  packCatalogueQueryOptions: () => ({
+    queryKey: ['pack-catalogue'],
+    queryFn: () =>
+      Promise.resolve({
+        packs: [
+          {
+            id: 'plan_1',
+            serviceId: 'svc_pt',
+            name: 'Twenty with Nino',
+            sessionCount: 20,
+            priceAmount: 50000,
+            currency: 'GEL',
+            validityDays: 60,
+          },
+        ],
+      }),
+  }),
+}));
+
 const PT: ServiceCard = {
   id: 'svc_pt',
   type: 'PERSONAL_TRAINING',
@@ -70,6 +111,7 @@ const CUSTOM: ServiceCard = {
 };
 
 beforeEach(() => {
+  mockSignedIn = false;
   mockPush.mockClear();
   mockReplace.mockClear();
   mockBack.mockClear();
@@ -192,6 +234,32 @@ describe('the type filter', () => {
 });
 
 describe('the card', () => {
+  it('keeps held packs, packs on sale and single sessions in sections of their own', async () => {
+    mockSignedIn = true;
+    const view = renderScreen(<ServicesScreen />);
+    const held = within(await view.findByTestId('services-my-packs'));
+    const onSale = within(await view.findByTestId('services-packs-on-sale'));
+    expect(held.getByLabelText('Ten with Nino, 9/10 left · Never expires')).toBeTruthy();
+    expect(held.queryByTestId('pack-on-sale-plan_1')).toBeNull();
+    expect(onSale.getByText('GEL 500.00 · 20 sessions · 60 days')).toBeTruthy();
+    expect(view.queryByTestId('pack-class_credits')).toBeNull();
+
+    fireEvent.press(view.getByTestId('services-filter-PACKS'));
+    expect(view.queryByTestId('services-list')).toBeNull();
+    expect(view.getByTestId('services-my-packs')).toBeTruthy();
+
+    fireEvent.press(view.getByTestId('services-filter-PERSONAL_TRAINING'));
+    expect(view.queryByTestId('services-my-packs')).toBeNull();
+    expect(view.getByTestId('services-list')).toBeTruthy();
+  });
+
+  it('shows no packs, and no filter for them, when signed out', async () => {
+    const view = renderScreen(<ServicesScreen />);
+    await view.findByTestId('services-list');
+    expect(view.queryByTestId('services-my-packs')).toBeNull();
+    expect(view.queryByTestId('services-filter-PACKS')).toBeNull();
+  });
+
   it('has no schedule disclosure — a service has no schedule, its slots are picked on booking', async () => {
     const view = renderScreen(<ServicesScreen />);
     await view.findByTestId('services-list');
@@ -201,12 +269,14 @@ describe('the card', () => {
 });
 
 describe('the a11y contract', () => {
-  it('has the screen title first, then one header per visible card', async () => {
+  it('has the screen title first, then each section and its cards', async () => {
     const view = renderScreen(<ServicesScreen />);
     await view.findByTestId('services-list');
     expect(headerTexts(view.getAllByRole('header'))).toEqual([
       'Services',
+      'Individual sessions',
       'Personal session: Nino Beridze',
+      'Other services',
       'Sports massage',
     ]);
   });

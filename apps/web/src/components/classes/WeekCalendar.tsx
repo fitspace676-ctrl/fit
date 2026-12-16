@@ -10,6 +10,7 @@ import { EmptyClasses } from './EmptyClasses';
 import {
   addWeeks,
   dayKey,
+  formatLocalDay,
   formatWeekRange,
   formatZonedTime,
   isSameDay,
@@ -18,7 +19,6 @@ import {
   zonedDayIndexInWeek,
   zonedParts,
 } from './date-utils';
-import { createDateTimeFormat } from '@fit/i18n';
 
 // The week is a slot grid, not a time-proportional one: one row per hour, one
 // column per day, and every class an equal-height card in its start-hour cell.
@@ -371,7 +371,7 @@ export function WeekCalendar({
                     {...stylex.props(styles.headCell, isToday && styles.headCellToday)}
                   >
                     <p {...stylex.props(styles.headDow)}>
-                      {createDateTimeFormat(locale, { weekday: 'short' }).format(day)}
+                      {formatLocalDay(day, locale, { weekday: 'short' })}
                     </p>
                     <p {...stylex.props(styles.headDate, isToday && styles.headDateToday)}>
                       {day.getDate()}

@@ -92,6 +92,25 @@ describe('desiredState', () => {
       validUntil: null,
     });
   });
+  it('keeps the gate on the running period, not the one bought for later', () => {
+    const next = {
+      status: SubscriptionStatus.ACTIVE,
+      currentPeriodStart: later,
+      currentPeriodEnd: new Date('2027-01-20T08:00:00.000Z'),
+    };
+    const running = facts(SubscriptionStatus.ACTIVE);
+    expect(
+      desiredState(
+        { ...running, subscriptions: [next, ...running.subscriptions] },
+        zkbio.options,
+        'zkbio',
+        now,
+      ),
+    ).toEqual({ action: 'activate', validFrom: earlier, validUntil: later });
+    expect(
+      desiredState({ ...running, subscriptions: [next] }, zkbio.options, 'zkbio', now).action,
+    ).toBe(zkbio.options.onExpiry);
+  });
   it('always deletes on a standalone device', () => {
     expect(
       desiredState(facts(SubscriptionStatus.FROZEN), device.options, 'device', now).action,

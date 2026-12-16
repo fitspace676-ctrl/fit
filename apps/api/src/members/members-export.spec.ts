@@ -24,6 +24,7 @@ const base: MemberRow = {
     currency: 'GEL',
     detail: '',
     color: null,
+    startsAt: null,
   },
   locationName: 'MARIDJANI',
   lastVisitAt: '2026-12-09T20:30:00.000Z',

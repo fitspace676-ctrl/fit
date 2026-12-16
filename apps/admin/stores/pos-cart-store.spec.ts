@@ -120,3 +120,21 @@ describe('product variants', () => {
     usePosCart.getState().clear();
   });
 });
+
+describe('pack lines', () => {
+  it('sells one pack per sale and leaves the other lines alone', () => {
+    usePosCart.getState().clear();
+    const add = usePosCart.getState().addItem;
+    add({ productId: 'svc-1', serviceId: 'svc-1', name: 'PT', unitPrice: 5000, currency: 'GEL' });
+    const pack = { productId: 'a', packId: 'a', name: 'A', unitPrice: 30000, currency: 'GEL' };
+    add(pack);
+    add(pack);
+    add({ ...pack, productId: 'b', packId: 'b', name: 'B' });
+    usePosCart.getState().setQty('b', 2);
+    expect(usePosCart.getState().items).toMatchObject([
+      { serviceId: 'svc-1', qty: 1 },
+      { packId: 'b', qty: 1 },
+    ]);
+    usePosCart.getState().clear();
+  });
+});

@@ -11,7 +11,8 @@ function setup() {
   );
   const services = { listServices } as unknown as ServicesService;
   const resolve = vi.fn<PortalBranchService['resolve']>(() => Promise.resolve(undefined));
-  const portalBranch = { resolve } as unknown as PortalBranchService;
+  const sessionUserId = vi.fn(() => Promise.resolve('user-1'));
+  const portalBranch = { resolve, sessionUserId } as unknown as PortalBranchService;
   return { controller: new ServicesController(services, portalBranch), listServices, resolve };
 }
 
@@ -39,13 +40,19 @@ describe('ServicesController', () => {
       await ctx.controller.list({ gymId: 'gym-1' }, 'Bearer tok');
 
       expect(ctx.resolve).toHaveBeenCalledWith({ gymId: 'gym-1', authorization: 'Bearer tok' });
-      expect(ctx.listServices).toHaveBeenCalledWith({ gymId: 'gym-1', locationId: 'loc-home' });
+      expect(ctx.listServices).toHaveBeenCalledWith(
+        { gymId: 'gym-1', locationId: 'loc-home' },
+        'user-1',
+      );
     });
 
     it('lists every branch for an anonymous visitor', async () => {
       const result = await ctx.controller.list({ gymId: 'gym-1' });
 
-      expect(ctx.listServices.mock.calls[0]).toEqual([{ gymId: 'gym-1', locationId: undefined }]);
+      expect(ctx.listServices.mock.calls[0]).toEqual([
+        { gymId: 'gym-1', locationId: undefined },
+        null,
+      ]);
       expect(result).toEqual({ services: [] });
     });
 
@@ -57,7 +64,7 @@ describe('ServicesController', () => {
       expect(ctx.resolve).toHaveBeenCalledWith(
         expect.objectContaining({ gymId: 'gym-1', locationId: 'loc-2' }),
       );
-      expect(ctx.listServices).toHaveBeenCalledWith({ gymId: 'gym-1', locationId: 'loc-2' });
+      expect(ctx.listServices).toHaveBeenCalledWith({ gymId: 'gym-1', locationId: 'loc-2' }, null);
     });
 
     it("404s another gym's branch without listing anything", async () => {

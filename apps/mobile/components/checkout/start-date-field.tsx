@@ -63,6 +63,8 @@ export interface StartDateFieldProps {
    * than a permissive one.
    */
   policy: GymStartDatePolicy | null;
+  /** The window itself, when it is not the sign-up policy's: both `YYYY-MM-DD`. */
+  window?: { min: string; max: string };
   /** Today on the device, `YYYY-MM-DD`. See `start-date.ts` for whose clock. */
   today: string;
   /** The field's label. Copy is the caller's, as everywhere else. */
@@ -80,6 +82,7 @@ export function StartDateField({
   value,
   onChange,
   policy,
+  window,
   today,
   label,
   hint,
@@ -89,7 +92,7 @@ export function StartDateField({
 }: StartDateFieldProps) {
   const { t, locale } = useI18n();
 
-  const bounds = policy === null ? null : startDateWindow(policy, today);
+  const bounds = window ?? (policy === null ? null : startDateWindow(policy, today));
   const selected = dayFromIso(value);
   const todayDay = dayFromIso(today);
 

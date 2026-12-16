@@ -8,7 +8,6 @@ import {
   MEMBER_TRASH_RETENTION_DAYS,
   Permission,
   roleHasPermission,
-  type CreditPackCatalogueEntry,
   type CreditPackSummary,
   type MemberDetail,
   type AdminBookingBlock,
@@ -21,7 +20,6 @@ import { getActiveGymBrand } from '@/lib/active-gym';
 import {
   ApiError,
   listBookingBlocks,
-  fetchCreditPackCatalogue,
   fetchMember,
   fetchMemberCreditPacks,
   fetchMemberIntake,
@@ -521,26 +519,22 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
   // sit behind it), distinct from the `MemberWrite` roster edit above.
   const canManageMembership =
     session !== null && roleHasPermission(session.role, Permission.MembershipManage);
-  // Selling a PT / credit pack is `PtPackageSell` — the front desk holds it too.
+  // A pack is sold at the till, so selling one takes both capabilities.
   const canSellCredits =
-    session !== null && roleHasPermission(session.role, Permission.PtPackageSell);
-  // Staff who may read a member's payments also see the credit balance and (when
-  // they can sell) the "Add credit" purchase modal. These are secondary to the
-  // member detail, so a failure degrades to an empty balance / no catalogue rather
-  // than failing the whole page.
+    session !== null &&
+    roleHasPermission(session.role, Permission.PtPackageSell) &&
+    roleHasPermission(session.role, Permission.PosAccess);
+  const canExtendPacks =
+    session !== null && roleHasPermission(session.role, Permission.PackageWrite);
+  // Staff who may read a member's payments also see the credit balance. It is secondary to
+  // the member detail, so a failure degrades to an empty balance.
   const canReadBilling =
     session !== null && roleHasPermission(session.role, Permission.MemberPaymentRead);
   let creditPacks: CreditPackSummary[] = [];
-  let creditCatalogue: CreditPackCatalogueEntry[] = [];
   if (canReadBilling) {
-    [creditPacks, creditCatalogue] = await Promise.all([
-      fetchMemberCreditPacks(member.id)
-        .then((r) => r.packs)
-        .catch(() => [] as CreditPackSummary[]),
-      fetchCreditPackCatalogue()
-        .then((r) => r.packs)
-        .catch(() => [] as CreditPackCatalogueEntry[]),
-    ]);
+    creditPacks = await fetchMemberCreditPacks(member.id)
+      .then((r) => r.packs)
+      .catch(() => [] as CreditPackSummary[]);
   }
 
   return (
@@ -683,8 +677,8 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
         member={member}
         canManageMembership={canManageMembership}
         canSellCredits={canSellCredits}
+        canExtendPacks={canExtendPacks}
         creditPacks={creditPacks}
-        creditCatalogue={creditCatalogue}
       />
     </div>
   );

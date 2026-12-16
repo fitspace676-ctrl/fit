@@ -408,6 +408,8 @@ enum ServiceSessionStatus {
   BOOKED
   COMPLETED
   CANCELLED
+  /// The member did not come. Costs a pack nothing: only a COMPLETED visit does.
+  NO_SHOW
 }
 
 /// A physical gym / tenant. The top-level entity most other records hang off.
@@ -422,15 +424,15 @@ model Gym {
   paymentReversals       PaymentReversal[]
   paymentMethods         GymPaymentMethod[]
   onboarding             GymOnboarding?
-  id                     String            @id @default(cuid())
+  id                     String             @id @default(cuid())
   name                   String
-  slug                   String            @unique
+  slug                   String             @unique
   ownerId                String?
   /// The user who provisioned the gym (T2.11). Equals `ownerId` for owner
   /// self-signup, but distinct when a SUPER_ADMIN creates a gym on an owner's
   /// behalf. Nullable for rows that predate the column (seed/legacy).
   createdByUserId        String?
-  status                 GymStatus         @default(ACTIVE)
+  status                 GymStatus          @default(ACTIVE)
   /// Gym settings (T4.8): brand (logo + colours), locale (language, currency,
   /// timezone), default business hours, and notification sender. Stored as a
   /// single JSON blob validated by `gymSettingsStoredSchema` in `@fit/types`;
@@ -438,17 +440,17 @@ model Gym {
   /// surfaced as `brand.name`. Null until the owner first saves settings.
   settings               Json?
   /// Whether a white-label mobile app has been provisioned for this gym.
-  mobileAppEnabled       Boolean           @default(false)
+  mobileAppEnabled       Boolean            @default(false)
   /// Optional mobile feature visibility, defaulted by resolveMobileAppFeatures.
-  mobileAppFeatures      Json              @default("{}")
+  mobileAppFeatures      Json               @default("{}")
   /// The mobile app's own sign-in photograph (R2 public URL under `{gymId}/logos/`).
   /// Null inherits `settings.memberPortal.loginImageUrl`; see resolveMobileAppLoginImage.
   mobileAppLoginImageUrl String?
   /// The mobile app's own accent colour (`#rrggbb`). Null inherits the member
   /// portal's, then the brand's; see resolveMobileAppPrimaryColor.
   mobileAppPrimaryColor  String?
-  createdAt              DateTime          @default(now())
-  updatedAt              DateTime          @updatedAt
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
 
   members                 GymMember[]
   trainers                Trainer[]
@@ -735,14 +737,14 @@ model NotificationPreference {
 /// per user per gym while still allowing N gyms per user.
 model GymMember {
   /// Member-managed photo, isolated to this gym (never shared through User).
-  photoUrl String?
-  id       String          @id @default(cuid())
-  userId   String
-  gymId    String
-  role     Role            @default(MEMBER)
-  status   GymMemberStatus @default(ACTIVE)
+  photoUrl   String?
+  id         String          @id @default(cuid())
+  userId     String
+  gymId      String
+  role       Role            @default(MEMBER)
+  status     GymMemberStatus @default(ACTIVE)
   archivedAt DateTime?
-  joinedAt DateTime        @default(now())
+  joinedAt   DateTime        @default(now())
 
   /// Staff override for the derived {@link MemberKind}. `null` — the default, and
   /// what almost every row keeps — means "trust the subscription". Set only when a
@@ -927,6 +929,7 @@ model GymMember {
   services                Service[]            @relation("ServiceStaff")
   serviceSessionsAsStaff  ServiceSession[]     @relation("ServiceSessionStaff")
   serviceSessionsAsMember ServiceSession[]     @relation("ServiceSessionMember")
+  serviceSessionsMarked   ServiceSession[]     @relation("ServiceSessionConfirmedBy")
   /// Refunds this staff member processed.
   refundsProcessed        Refund[]
   subscriptions           Subscription[]
@@ -952,7 +955,7 @@ model GymMember {
   /// held) the `TRAINER` role. One-to-one — see {@link Trainer.staffId}.
   trainerProfile          Trainer?
 
-  bookingBlocks BookingBlock[]
+  bookingBlocks  BookingBlock[]
   /// This member's identity on the gym's ZKTeco turnstiles, once pushed.
   zktecoIdentity ZktecoMember?
 
@@ -1225,18 +1228,18 @@ model Trainer {
 /// lowercase weekday (`mon`…`sun`) to `{ closed, open, close }`, the editable
 /// source the public denormalised `hours` display string is projected from.
 model Location {
-  latitude Float?
-  longitude Float?
-  appDoorRadiusMeters Int @default(100)
-  id        String         @id @default(cuid())
-  gymId     String
-  name      String
-  address   String         @default("")
-  phone     String?
-  photoUrl  String?
-  amenities String[]       @default([])
-  hours     Json           @default("{}")
-  status    LocationStatus @default(ACTIVE)
+  latitude            Float?
+  longitude           Float?
+  appDoorRadiusMeters Int            @default(100)
+  id                  String         @id @default(cuid())
+  gymId               String
+  name                String
+  address             String         @default("")
+  phone               String?
+  photoUrl            String?
+  amenities           String[]       @default([])
+  hours               Json           @default("{}")
+  status              LocationStatus @default(ACTIVE)
   /// The gym's *default branch*: the one every previously unattributed row was
   /// backfilled to, and the one a create form pre-selects while the console's
   /// location switcher sits on "All locations". Elected per gym by the migration
@@ -1250,9 +1253,9 @@ model Location {
   /// express a partial index. Its absence here is deliberate, not an oversight:
   /// a plain `@@unique([gymId, isDefault])` would be the wrong constraint (it
   /// would also forbid a gym having two *non*-default branches).
-  isDefault Boolean        @default(false)
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
+  isDefault           Boolean        @default(false)
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
 
   gym             Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
   classTemplates  ClassTemplate[]
@@ -1685,13 +1688,15 @@ model Service {
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
-  gym        Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  gym         Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
   /// `Restrict`: a staff member with services cannot be hard-deleted — reassign first.
-  staff      GymMember        @relation("ServiceStaff", fields: [staffId], references: [id], onDelete: Restrict)
+  staff       GymMember        @relation("ServiceStaff", fields: [staffId], references: [id], onDelete: Restrict)
   /// `SetNull`: removing a category leaves its services in place, uncategorised.
-  category   ServiceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  orderItems OrderItem[]
-  sessions   ServiceSession[]
+  category    ServiceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  orderItems  OrderItem[]
+  sessions    ServiceSession[]
+  packPlans   PackagePlan[]
+  creditPacks CreditPack[]
 
   /// **Stage 6 of multi-branch gave this model NO `locationId` either, and here
   /// the reason is not duplication but SHAPE.**
@@ -1760,17 +1765,26 @@ model ServiceCategory {
 /// the service at creation so reassigning the service never moves a scheduled
 /// session. `endsAt = startsAt + service.durationMinutes` at creation.
 model ServiceSession {
-  id         String               @id @default(cuid())
-  gymId      String
-  serviceId  String
-  staffId    String
+  id            String               @id @default(cuid())
+  gymId         String
+  serviceId     String
+  staffId       String
   /// null = an open slot any member may book.
-  memberId   String?
-  startsAt   DateTime
-  endsAt     DateTime
-  status     ServiceSessionStatus @default(OPEN)
+  memberId      String?
+  startsAt      DateTime
+  endsAt        DateTime
+  status        ServiceSessionStatus @default(OPEN)
   /// The invoice raised when the session was booked, or null while it is open.
-  invoiceId  String?
+  invoiceId     String?
+  /// The pack that pays for this session instead of an invoice, or null.
+  creditPackId  String?
+  /// Opened for holders of a pack for this service: only they see it and only a pack
+  /// pays for it. Any other slot is an individual session at the service price.
+  packOnly      Boolean              @default(false)
+  /// Who marked the visit (came / did not come) and when; both null until then, and
+  /// again once the mark is undone. No person when a platform operator marked it.
+  confirmedById String?
+  confirmedAt   DateTime?
   /// **The branch this slot RUNS AT.** A single FK, because a booking happens at
   /// exactly one place — the shape argument at the top of {@link LocationStaff}.
   /// {@link Service} carries no branch and must not: a service is offered wherever
@@ -1795,24 +1809,27 @@ model ServiceSession {
   ///
   /// Nullable on the same expand/contract terms as Stages 0–5: tightening waits on
   /// the write paths. `SetNull` on delete — a session that happened still happened.
-  locationId String?
-  notes      String               @default("")
-  createdAt  DateTime             @default(now())
-  updatedAt  DateTime             @updatedAt
+  locationId    String?
+  notes         String               @default("")
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
 
-  gym      Gym        @relation(fields: [gymId], references: [id], onDelete: Cascade)
-  service  Service    @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  staff    GymMember  @relation("ServiceSessionStaff", fields: [staffId], references: [id], onDelete: Restrict)
-  member   GymMember? @relation("ServiceSessionMember", fields: [memberId], references: [id], onDelete: SetNull)
-  invoice  Invoice?   @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  gym         Gym         @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  service     Service     @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  staff       GymMember   @relation("ServiceSessionStaff", fields: [staffId], references: [id], onDelete: Restrict)
+  member      GymMember?  @relation("ServiceSessionMember", fields: [memberId], references: [id], onDelete: SetNull)
+  confirmedBy GymMember?  @relation("ServiceSessionConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull)
+  invoice     Invoice?    @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  creditPack  CreditPack? @relation(fields: [creditPackId], references: [id], onDelete: SetNull)
   /// The branch this slot runs at — see {@link ServiceSession.locationId}.
-  location Location?  @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  location    Location?   @relation(fields: [locationId], references: [id], onDelete: SetNull)
 
   @@index([gymId, startsAt])
   @@index([gymId, staffId, startsAt])
   @@index([gymId, memberId, startsAt])
   @@index([serviceId])
   @@index([invoiceId])
+  @@index([creditPackId, status])
   /// One branch's calendar, in time order. ADDS to `(gymId, startsAt)` rather than
   /// replacing it, for the reason Stage 3 kept `check_ins_gymId_checkedInAt_idx`:
   /// `locationId` sits between the two columns the all-branches calendar uses, so
@@ -1950,17 +1967,22 @@ model PackagePlan {
   /// against the coaching capacity of one site, and a gym that opens a small
   /// satellite routinely sells its "unlimited PT" pack only at the flagship.
   locationId         String?
+  /// The service this pack pays for ("10 sessions with Dato"), or null for a pack
+  /// of class credits. Set, its credits are spent on that service's sessions only.
+  serviceId          String?
   createdAt          DateTime               @default(now())
   updatedAt          DateTime               @updatedAt
 
   gym         Gym          @relation(fields: [gymId], references: [id], onDelete: Cascade)
   location    Location?    @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  service     Service?     @relation(fields: [serviceId], references: [id], onDelete: NoAction)
   orders      Order[]
   creditPacks CreditPack[]
 
   /// Replaces the bare `@@index([gymId])` — see the note on
   /// {@link SubscriptionPlan}'s index.
   @@index([gymId, locationId])
+  @@index([serviceId])
   @@map("package_plans")
 }
 
@@ -1988,6 +2010,10 @@ model CreditPack {
   memberId         String
   planId           String?
   orderId          String?          @unique
+  /// Snapshotted from the plan at purchase; see {@link PackagePlan.serviceId}. A
+  /// pack with a service never pays for a class, and a class pack never pays for
+  /// a service session.
+  serviceId        String?
   name             String
   totalCredits     Int
   /// @counter
@@ -1997,14 +2023,19 @@ model CreditPack {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
-  gym      Gym          @relation(fields: [gymId], references: [id], onDelete: Cascade)
-  member   GymMember    @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  plan     PackagePlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
-  order    Order?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
-  bookings Booking[]
+  gym             Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member          GymMember        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  plan            PackagePlan?     @relation(fields: [planId], references: [id], onDelete: SetNull)
+  order           Order?           @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  service         Service?         @relation(fields: [serviceId], references: [id], onDelete: NoAction)
+  bookings        Booking[]
+  /// The service sessions booked on this pack. BOOKED ones hold a session each;
+  /// `remainingCredits` drops only when the visit is confirmed (COMPLETED).
+  serviceSessions ServiceSession[]
 
   @@index([gymId])
   @@index([memberId])
+  @@index([serviceId])
   @@index([gymId, memberId, status])
   @@index([gymId, expiresAt])
   @@map("credit_packs")
@@ -2408,17 +2439,17 @@ model RefreshToken {
 /// the address regardless of the casing it was typed in. Distinct from a
 /// {@link GymMember}, which is the membership the redemption actually creates.
 model StaffInvite {
-  firstName String?
-  lastName String?
-  locationIds String[] @default([])
-  id        String    @id @default(cuid())
-  gymId     String
-  email     String
-  role      Role
-  token     String    @unique
-  expiresAt DateTime
-  usedAt    DateTime?
-  createdAt DateTime  @default(now())
+  firstName   String?
+  lastName    String?
+  locationIds String[]  @default([])
+  id          String    @id @default(cuid())
+  gymId       String
+  email       String
+  role        Role
+  token       String    @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
 
   gym Gym @relation(fields: [gymId], references: [id], onDelete: Cascade)
 
@@ -2659,9 +2690,9 @@ model Refund {
 /// `status` tracks the charge lifecycle (see {@link PaymentStatus}). `gymId` is
 /// duplicated from the order for direct tenant-scoped revenue queries.
 model Payment {
-  id             String        @id @default(cuid())
-  gymId          String
-  orderId        String        @unique
+  id                 String        @id @default(cuid())
+  gymId              String
+  orderId            String        @unique
   /// The branch this taking belongs to — the drawer the money went into.
   ///
   /// A DENORMALISED copy of `order.locationId`, stamped from the order at write
@@ -2691,15 +2722,15 @@ model Payment {
   /// Such a payment falls out of every per-branch figure while staying in the
   /// gym-wide roll-up, which is the same residual class the reports'
   /// `NO_LOCATION_LABEL` bucket exists to catch.
-  locationId     String?
-  amount         Int
-  currency       String        @default("USD")
-  status         PaymentStatus @default(PENDING)
+  locationId         String?
+  amount             Int
+  currency           String        @default("USD")
+  status             PaymentStatus @default(PENDING)
   /// How the sale was settled — the staff-facing channel the end-of-day cash
   /// reconciliation (T7.5) groups by. Defaults to `CARD` so the online purchase
   /// wizard's stub charge (T3.10) lands as a card sale without passing it; the POS
   /// (T7.3) sets it explicitly to the operator's choice.
-  method         PaymentMethod @default(CARD)
+  method             PaymentMethod @default(CARD)
   /// The gym's own named payment method the operator picked ("Cash", "TBC
   /// terminal", "Gift card"...), when the till sent one. `method` is still
   /// written on every row — from this method's `kind` — so every report, export
@@ -2711,10 +2742,10 @@ model Payment {
   gymPaymentMethodId String?
   /// Payment provider key — `"stub"` for the MVP, a concrete provider once T8.8
   /// lands the real integration.
-  provider       String        @default("stub")
+  provider           String        @default("stub")
   /// External charge / transaction id from the provider, for reconciliation and
   /// refunds; null for the stub (no upstream record).
-  providerRef    String?
+  providerRef        String?
   /// Running total already refunded against this capture (T7.9), in the currency's
   /// MINOR units. Starts at `0`; each admin refund claims its amount with a bounded
   /// `increment` and flips `status` to `REFUNDED` once the column reaches `amount`
@@ -2722,19 +2753,19 @@ model Payment {
   /// preceding read, so two concurrent refunds cannot both spend the same remaining
   /// net — see `docs/adr/atomic-counters.md`.
   /// @counter
-  refundedAmount Int           @default(0)
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  refundedAmount     Int           @default(0)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
 
-  gym       Gym               @relation(fields: [gymId], references: [id], onDelete: Cascade)
-  order     Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  gym              Gym               @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  order            Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
   /// `SetNull`, never `Cascade`: closing a branch must not delete the money it
   /// took. Same stance as every other `location` relation in this schema.
-  location  Location?         @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  location         Location?         @relation(fields: [locationId], references: [id], onDelete: SetNull)
   gymPaymentMethod GymPaymentMethod? @relation(fields: [gymPaymentMethodId], references: [id], onDelete: SetNull)
-  refunds   Refund[]
-  attempts  PaymentAttempt[]
-  reversals PaymentReversal[]
+  refunds          Refund[]
+  attempts         PaymentAttempt[]
+  reversals        PaymentReversal[]
 
   @@index([gymId])
   /// Backs the end-of-day reconciliation (T7.5): a tenant's captured payments
@@ -3022,6 +3053,10 @@ model Subscription {
   intervalCount      Int                  @default(1)
   currentPeriodStart DateTime             @default(now())
   currentPeriodEnd   DateTime
+  /// The later start the buyer chose; null when it began at the purchase. Until
+  /// `currentPeriodStart` comes the membership is paid for but not in force. Part
+  /// of the live-per-plan unique index (raw SQL, see the migration).
+  scheduledFor       DateTime?
   cancelAtPeriodEnd  Boolean              @default(false)
   canceledAt         DateTime?
   /// Freeze/pause flow (T8.4). When the subscription is `FROZEN`, `frozenAt` is

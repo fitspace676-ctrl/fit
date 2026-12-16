@@ -3,7 +3,13 @@
 import { useState, useTransition } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { useLocale, useTranslations } from 'next-intl';
-import type { BookServiceSessionResult, ServiceCard, ServiceSlot } from '@fit/types';
+import {
+  bookableCredits,
+  type BookServiceSessionResult,
+  type CreditPackSummary,
+  type ServiceCard,
+  type ServiceSlot,
+} from '@fit/types';
 import { Banner, Button, ButtonLink, Dialog } from '@/src/components/ui/kit';
 import { usePathname, useRouter } from '@/src/i18n/navigation';
 import { useSession } from '@/hooks/use-session';
@@ -73,6 +79,8 @@ export interface SlotBookingModalProps {
   slot: ServiceSlot;
   service: ServiceCard;
   timeZone: string;
+  /** The member's pack this slot will be booked on, or none when it is invoiced. */
+  pack?: CreditPackSummary;
   onClose: () => void;
   /** Called after a successful booking so the calendar drops the slot. */
   onBooked: () => void;
@@ -88,6 +96,7 @@ export function SlotBookingModal({
   slot,
   service,
   timeZone,
+  pack,
   onClose,
   onBooked,
 }: SlotBookingModalProps) {
@@ -120,6 +129,10 @@ export function SlotBookingModal({
       ? t('ptTitle', { staff: slot.staffName })
       : slot.serviceName;
 
+  // Once booked, the API's answer says what paid; before that, the caller's pack.
+  const payingPack =
+    phase.step === 'done' ? phase.result.session.pack : pack ? { name: pack.planTitle } : null;
+
   const facts = (
     <ul {...stylex.props(styles.facts)}>
       <li {...stylex.props(styles.fact)}>
@@ -142,7 +155,9 @@ export function SlotBookingModal({
       <li {...stylex.props(styles.fact)}>
         <Icon name="tag" sw={2} {...stylex.props(styles.factIcon)} />
         <span {...stylex.props(styles.price)}>
-          {formatMoney(slot.priceMinor, slot.currency, locale)}
+          {payingPack
+            ? (payingPack.name ?? t('pack'))
+            : formatMoney(slot.priceMinor, slot.currency, locale)}
         </span>
       </li>
     </ul>
@@ -159,6 +174,7 @@ export function SlotBookingModal({
       >
         <div {...stylex.props(styles.done)}>
           {facts}
+          {payingPack ? <p {...stylex.props(styles.hint)}>{t('packBookedHint')}</p> : null}
           {invoice ? (
             <div {...stylex.props(styles.invoice)}>
               <p {...stylex.props(styles.invoiceLabel)}>{t('invoice')}</p>
@@ -186,7 +202,8 @@ export function SlotBookingModal({
       title={title}
       dismissible={!pending}
       actions={
-        user ? (
+        // Until the session is read, a member is not told to sign in.
+        user || isLoading ? (
           <>
             <Button
               variant="secondary"
@@ -198,7 +215,15 @@ export function SlotBookingModal({
             <Button
               variant="primary"
               size="card"
-              label={pending ? t('booking') : t('book')}
+              label={
+                pending
+                  ? t('booking')
+                  : pack
+                    ? t('bookWithPack')
+                    : t('bookForPrice', {
+                        price: formatMoney(slot.priceMinor, slot.currency, locale),
+                      })
+              }
               onClick={book}
               disabled={pending || isLoading}
             />
@@ -216,7 +241,9 @@ export function SlotBookingModal({
         {service.description ? (
           <p {...stylex.props(styles.description)}>{service.description}</p>
         ) : null}
-        <p {...stylex.props(styles.hint)}>{t('invoiceHint')}</p>
+        <p {...stylex.props(styles.hint)}>
+          {pack ? t('packHint', { count: bookableCredits(pack) }) : t('invoiceHint')}
+        </p>
         {phase.error ? <Banner tone="error">{phase.error}</Banner> : null}
       </div>
     </Dialog>
@@ -225,10 +252,12 @@ export function SlotBookingModal({
 
 function errorKey(
   code: string | undefined,
-): 'errors.taken' | 'errors.past' | 'errors.notMember' | 'errors.generic' {
+): 'errors.taken' | 'errors.pack' | 'errors.past' | 'errors.notMember' | 'errors.generic' {
   switch (code) {
     case 'SESSION_TAKEN':
       return 'errors.taken';
+    case 'PACK_REQUIRED':
+      return 'errors.pack';
     case 'SESSION_PAST':
       return 'errors.past';
     case 'NOT_A_MEMBER':

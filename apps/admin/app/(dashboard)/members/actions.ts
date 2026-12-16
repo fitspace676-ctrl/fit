@@ -6,10 +6,11 @@ import {
   Permission,
   createMemberNoteSchema,
   createMemberSchema,
+  changeSubscriptionStartSchema,
   freezeSubscriptionSchema,
-  purchaseCreditPackSchema,
   roleHasPermission,
   sendMemberEmailSchema,
+  updateMemberCreditPackSchema,
   updateMemberSchema,
   type BulkExportMembersInput,
   type CreateMemberInput,
@@ -34,8 +35,8 @@ import {
   fetchAutomationTemplates,
   fetchMessageTemplates,
   fetchSubscriptionPlans,
+  changeSubscriptionStart,
   freezeMemberSubscription,
-  grantMemberCreditPack,
   reactivateMember,
   resetMemberPasswordToPersonalId,
   restoreMember,
@@ -43,6 +44,7 @@ import {
   trashMember,
   unfreezeMemberSubscription,
   updateMember,
+  updateMemberCreditPack,
 } from '@/lib/api';
 
 /**
@@ -90,7 +92,6 @@ async function sessionHas(permission: Permission): Promise<boolean> {
 const requireMemberRead = () => sessionHas(Permission.MemberRead);
 const requireMemberWrite = () => sessionHas(Permission.MemberWrite);
 const requireMembershipManage = () => sessionHas(Permission.MembershipManage);
-const requirePtPackageSell = () => sessionHas(Permission.PtPackageSell);
 
 /** Whose the refused email is, when the API said so. */
 function emailHolder(error: unknown): MemberEmailHolder | null {
@@ -129,6 +130,15 @@ function toMessage(error: unknown, t: Translator): string {
     }
     if (error.message === 'SUBSCRIPTION_NOT_FREEZABLE') {
       return t('errors.notFreezable');
+    }
+    if (error.message === 'SUBSCRIPTION_ALREADY_STARTED') {
+      return t('errors.alreadyStarted');
+    }
+    if (error.message === 'ALREADY_SUBSCRIBED') {
+      return t('errors.startOverlaps');
+    }
+    if (error.message === 'START_DATE_INVALID') {
+      return t('errors.startDateInvalid');
     }
     if (error.message === 'SUBSCRIPTION_NOT_FOUND') {
       return t('errors.subscriptionNotFound');
@@ -356,29 +366,51 @@ export async function freezeMemberSubscriptionAction(
   }
 }
 
-/**
- * Sell / grant a credit pack to a member from the console (T5.8). `memberId` is the
- * detail page to refresh; `packId` names the catalogue pack. Gated by `PtPackageSell`
- * (the API re-checks) and re-validated with the same Zod schema the API uses. On
- * success the member's detail page is refreshed so the credit balance updates.
- */
-export async function grantMemberCreditPackAction(
+/** Move the day a membership bought for later begins. `MembershipManage`, as the API asks. */
+export async function changeMemberSubscriptionStartAction(
   memberId: string,
-  packId: string,
-): Promise<ActionResult<{ creditPackId: string }>> {
+  subscriptionId: string,
+  startDate: string,
+): Promise<ActionResult> {
   const t = await getTranslations('admin.members');
-  if (!(await requirePtPackageSell())) {
+  if (!(await requireMembershipManage())) {
     return { ok: false, error: t('errors.notAuthorized') };
   }
-  const parsed = purchaseCreditPackSchema.safeParse({ packId });
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? t('errors.invalidDetails') };
+  if (!changeSubscriptionStartSchema.safeParse({ startDate }).success) {
+    return { ok: false, error: t('errors.startDateInvalid') };
   }
   try {
-    const { creditPackId } = await grantMemberCreditPack(memberId, parsed.data);
+    await changeSubscriptionStart(subscriptionId, startDate);
     revalidatePath('/members');
     revalidatePath(`/members/${memberId}`);
-    return { ok: true, data: { creditPackId } };
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return { ok: false, error: toMessage(error, t) };
+  }
+}
+
+/**
+ * Move the day one member's pack lapses. `PackageWrite`, as the API asks: it hands
+ * out time the pack was not sold with.
+ */
+export async function extendMemberCreditPackAction(
+  memberId: string,
+  packId: string,
+  expiresAt: string,
+): Promise<ActionResult> {
+  const t = await getTranslations('admin.members');
+  const session = await getServerSession();
+  if (session === null || !roleHasPermission(session.role, Permission.PackageWrite)) {
+    return { ok: false, error: t('errors.notAuthorized') };
+  }
+  const parsed = updateMemberCreditPackSchema.safeParse({ expiresAt });
+  if (!parsed.success) {
+    return { ok: false, error: t('errors.invalidDetails') };
+  }
+  try {
+    await updateMemberCreditPack(memberId, packId, parsed.data);
+    revalidatePath(`/members/${memberId}`);
+    return { ok: true, data: undefined };
   } catch (error) {
     return { ok: false, error: toMessage(error, t) };
   }

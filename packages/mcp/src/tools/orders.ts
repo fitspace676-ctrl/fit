@@ -29,7 +29,7 @@ export const ordersTools = defineTools('sales', [
     title: 'Record pos sale',
     titleKa: 'POS გაყიდვის დაფიქსირება',
     description:
-      'Sell items or a plan and take payment in one POS step from a receipt, optionally at locationId; a planId also enrolls the member. Without payment use enroll_subscription; credits without a sale grant_member_credit_pack.',
+      'Sell items or a plan and take payment in one POS step from a receipt, optionally at locationId; a planId also enrolls the member, a packId (list_credit_pack_catalogue) gives them a pack. Without payment use enroll_subscription.',
     method: 'post',
     path: '/orders/pos-sale',
     destructive: false,

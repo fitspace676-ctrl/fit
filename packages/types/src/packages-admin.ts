@@ -69,6 +69,8 @@ export const listAdminPackagePlansQuerySchema = z.object({
    * "belonging" to it. See {@link branchAvailabilityQuerySchema}.
    */
   locationId: branchAvailabilityQuerySchema,
+  /** `true` keeps only packs that pay for a service ("10 sessions with Dato"). */
+  serviceLinked: z.enum(['true']).optional(),
   sort: packagePlanSortSchema.default('name'),
   dir: sortDirSchema.default('asc'),
 });
@@ -101,6 +103,11 @@ export interface AdminPackagePlanRow {
    * when it is set.
    */
   locationName: string | null;
+  /** The service this pack pays for, or `null` for a pack of class credits. */
+  serviceId: string | null;
+  serviceName: string | null;
+  /** Days a sold pack stays usable, or `null` when it never expires. */
+  creditValidityDays: number | null;
   createdAt: string;
 }
 
@@ -177,6 +184,20 @@ const packagePlanProfileFields = {
    * posts the whole profile.
    */
   locationId: branchExclusivitySchema,
+  /**
+   * The service the pack pays for. Unlike the fields above, an omitted value on an
+   * edit leaves the stored one alone, so a form that does not show it cannot turn
+   * "10 sessions with Dato" into class credits. `null` clears it.
+   */
+  serviceId: z.string().min(1).nullable().optional(),
+  /** Days from purchase until the pack lapses; `null` never, omitted = unchanged. */
+  creditValidityDays: z
+    .number()
+    .int('Validity must be a whole number of days')
+    .positive('Validity must be at least one day')
+    .max(3650, 'Validity cannot exceed ten years')
+    .nullable()
+    .optional(),
 };
 
 /**

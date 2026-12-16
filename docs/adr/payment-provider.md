@@ -174,19 +174,22 @@ period** on the same hosted checkout; nothing is ever charged automatically.
   `409 ONLINE_PAYMENTS_UNAVAILABLE`. Staff enrolment is unchanged.
 - **Next period.** `POST /me/subscription/pay { returnTo? }` → `201 { payment }` opens
   an order for the subscription's snapshotted price with fulfilment
-  `subscription_renewal { subscriptionId, periodEnd }`. It is allowed from 7 days
-  before the period end (`SUBSCRIPTION_PAY_WINDOW_DAYS`) or while PAST_DUE
-  (`409 SUBSCRIPTION_NOT_DUE` otherwise; `409 SUBSCRIPTION_NOT_PAYABLE` for another
-  provider, FROZEN, cancelling or ended). An unpaid order for the same period is
-  handed back through `retry`. On capture the shared `applyRenewal` (the same write
-  the renewal job runs after a successful charge) advances the period contiguously
-  from `periodEnd`, resets the freeze allowance and the dunning ladder, `RENEW`s the
-  status (PAST_DUE / TRIAL → ACTIVE) and mints the invoice tied to the order.
+  `subscription_renewal { subscriptionId, periodEnd }`. It is allowed at any time for
+  any live membership, wherever it was bought (FROZEN included, which stays paused);
+  `409 SUBSCRIPTION_NOT_DUE` is no longer answered. An unpaid order for the same
+  period is handed back through `retry`. On capture the shared `applyRenewal` (the
+  same write the renewal job runs after a successful charge) adds the period to the
+  current end, or starts it at the payment when that end has passed. Paid early,
+  `currentPeriodStart` does not move, so the running days stay in force. It resets
+  the freeze allowance and the dunning ladder, `RENEW`s the status and mints the
+  invoice tied to the order. At the desk the till asks
+  `GET /admin/subscriptions/enroll/renewal` and sends the end it was shown as the
+  sale's `renewFrom`; the plan's price of today applies.
 - **Idempotency.** The attempt claim grants once per attempt. Inside the capture
   transaction a subscription grant that can no longer be honoured — the member
   became subscribed meanwhile (pre-check + the partial unique index), the period end
   no longer equals the order's `periodEnd` (a second paid order for the same period,
-  a freeze that moved it), or the subscription is no longer TRIAL/ACTIVE/PAST_DUE —
+  a freeze that moved it), or the subscription is no longer live —
   throws `FulfilmentConflictError`; the whole transaction rolls back (order and
   payment stay PENDING, nothing granted) and the attempt goes `NEEDS_REVIEW` with the
   reason (`already_subscribed`, `period_already_paid`, `subscription_not_payable`,

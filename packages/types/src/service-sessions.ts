@@ -12,7 +12,13 @@ import { serviceTypeSchema } from './services-admin';
 
 const MAX_WINDOW_MS = MAX_SCHEDULE_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
-export const serviceSessionStatusSchema = z.enum(['OPEN', 'BOOKED', 'COMPLETED', 'CANCELLED']);
+export const serviceSessionStatusSchema = z.enum([
+  'OPEN',
+  'BOOKED',
+  'COMPLETED',
+  'CANCELLED',
+  'NO_SHOW',
+]);
 export type ServiceSessionStatus = z.infer<typeof serviceSessionStatusSchema>;
 
 /** A `[from, to)` window of at most {@link MAX_SCHEDULE_WINDOW_DAYS} days. */
@@ -75,6 +81,11 @@ export const createServiceSessionSchema = z.object({
   startsAt: z.string().datetime({ message: 'A valid start time is required' }),
   notes: z.string().trim().max(2000).default(''),
   locationId: z.string().min(1).optional(),
+  /**
+   * Open it for holders of a pack for this service: only they see it, and it is
+   * paid from the pack. Otherwise it is an individual session at the service price.
+   */
+  packOnly: z.boolean().default(false),
 });
 export type CreateServiceSessionInput = z.input<typeof createServiceSessionSchema>;
 export type CreateServiceSessionData = z.infer<typeof createServiceSessionSchema>;
@@ -93,6 +104,19 @@ export interface ServiceSessionInvoice {
   currency: string;
   status: 'PAID' | 'PENDING' | 'FAILED' | 'REFUNDED';
 }
+
+/**
+ * The pack paying for a session, with its live balance. `remainingCredits` drops
+ * when the visit is confirmed, not when the session is booked.
+ */
+export const serviceSessionPackSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  totalCredits: z.number().int(),
+  remainingCredits: z.number().int(),
+  expiresAt: z.string().nullable(),
+});
+export type ServiceSessionPack = z.infer<typeof serviceSessionPackSchema>;
 
 /** One session as the admin PT calendar renders it. */
 export interface AdminServiceSession {
@@ -118,6 +142,13 @@ export interface AdminServiceSession {
   durationMinutes: number;
   status: ServiceSessionStatus;
   invoice: ServiceSessionInvoice | null;
+  /** Opened for pack holders only, rather than as an individual session. */
+  packOnly: boolean;
+  /** The pack this session is booked on; such a session has no invoice. */
+  pack: ServiceSessionPack | null;
+  /** Who marked the visit and when. Null until it is marked, or when nobody of the gym did. */
+  confirmedByName: string | null;
+  confirmedAt: string | null;
   notes: string;
 }
 
@@ -142,6 +173,15 @@ export const listServiceSlotsQuerySchema = windowRefine(
   }),
 );
 export type ListServiceSlotsQuery = z.infer<typeof listServiceSlotsQuerySchema>;
+
+/**
+ * Query for `GET /me/service-sessions/pack-slots?serviceId&from&to` — the OPEN slots
+ * of one service that the caller's pack can pay for. The public list never has them.
+ */
+export const listPackSlotsQuerySchema = windowRefine(
+  z.object({ serviceId: z.string().min(1), ...windowFields }),
+);
+export type ListPackSlotsQuery = z.infer<typeof listPackSlotsQuerySchema>;
 
 /** One OPEN slot a visitor can book. Parsed client-side. */
 export const serviceSlotSchema = z.object({
@@ -184,6 +224,7 @@ export const memberServiceSessionSchema = z.object({
   endsAt: z.string(),
   status: serviceSessionStatusSchema,
   invoice: serviceSessionInvoiceSchema.nullable(),
+  pack: serviceSessionPackSchema.nullable().default(null),
 });
 export type MemberServiceSession = z.infer<typeof memberServiceSessionSchema>;
 

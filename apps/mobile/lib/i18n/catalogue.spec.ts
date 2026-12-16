@@ -142,8 +142,16 @@ describe('the member slice', () => {
     // (`common.planPeriod.per.*` / `.length.*` / `.oneTime`, 9 keys): → 1233.
     // The door button and its refusals (`mobile.door.*`, 27 keys): → 1260.
     // Password reset by phone on the member site (6 keys under the forgot form): → 1266.
-    expect(enKeys).toHaveLength(1266);
-    expect(kaKeys).toHaveLength(1266);
+    // Packs of sessions with a trainer (`services.packs.*`, booking and cancelling on
+    // one, `member.membership.credits.*`, 33 keys): → 1299.
+    // The services screen's sections and its packs filter (4 keys): → 1303.
+    // A pack that does not cover the picked time (`services.booking.errors.pack`): → 1304.
+    // The dates a membership is extended for (`member.payment.renewal*`, 2 keys): → 1306.
+    // A membership bought for a later day (`member.membership.startsOn`, `.nextBought` and
+    // `.plan.start*` / `.heldUntil` / `.scheduledTitle` / `.errStartDate`, 9 keys): → 1315.
+    // + the start choice (`.plan.startWhen`, `.plan.startChoice.*`), − `.startAfter`: → 1318.
+    expect(enKeys).toHaveLength(1318);
+    expect(kaKeys).toHaveLength(1318);
   });
 });
 

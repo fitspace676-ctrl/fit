@@ -52,6 +52,8 @@ function setup(overrides?: {
   rows?: ReturnType<typeof row>[];
   existing?: ReturnType<typeof row> | null;
   deliveredSessions?: number;
+  /** Packs on sale that pay for this service. */
+  packPlans?: number;
   /** The category `serviceCategory.findFirst` answers with (null = none). */
   category?: { id: string; name: string; _count?: { services: number } } | null;
 }) {
@@ -111,6 +113,8 @@ function setup(overrides?: {
       delete: serviceDelete,
     },
     serviceSession: { count: sessionCount, deleteMany: vi.fn(() => Promise.resolve({ count: 0 })) },
+    packagePlan: { count: vi.fn(() => Promise.resolve(overrides?.packPlans ?? 0)) },
+    creditPack: { count: vi.fn(() => Promise.resolve(0)) },
     gymMember: { findFirst: memberFindFirst, findMany: memberFindMany },
   };
   Object.assign(client, { $transaction: vi.fn((ops: unknown[]) => Promise.all(ops)) });
@@ -477,6 +481,17 @@ describe('AdminServicesService.deleteService', () => {
     });
     await expect(service.deleteService('s-1')).rejects.toMatchObject({
       response: { code: 'SERVICE_HAS_SESSIONS' },
+    });
+    expect(serviceDelete).not.toHaveBeenCalled();
+  });
+
+  it('refuses a service a pack pays for', async () => {
+    const { service, serviceDelete } = setup({
+      existing: row({ status: 'ARCHIVED' }),
+      packPlans: 1,
+    });
+    await expect(service.deleteService('s-1')).rejects.toMatchObject({
+      response: { code: 'SERVICE_HAS_PACKS' },
     });
     expect(serviceDelete).not.toHaveBeenCalled();
   });

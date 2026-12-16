@@ -8,15 +8,14 @@ import {
 import {
   DEFAULT_FREEZE_DAYS_PER_PERIOD,
   LIVE_SUBSCRIPTION_STATUSES,
-  MS_PER_DAY,
   Prisma,
   isLiveStatus,
   subscriptionInvoiceDescription,
   type SubscriptionStatus,
+  type SubscriptionInterval,
 } from '@fit/db';
 import {
   ONLINE_PAYMENTS_UNAVAILABLE_CODE,
-  SUBSCRIPTION_NOT_DUE_CODE,
   SUBSCRIPTION_NOT_PAYABLE_CODE,
   type GetMeSubscriptionResponse,
   type MeInvoice,
@@ -34,9 +33,12 @@ import {
 import type { OrderFulfilment } from '../payments/order-fulfilment';
 import {
   MANUAL_PAY_PROVIDER,
-  SUBSCRIPTION_PAY_WINDOW_DAYS,
-  manualPaymentWindow,
+  nextManualPeriod,
+  currentFirst,
+  RENEWAL_TERMS_SELECT,
+  renewalTerms,
   runningSubscriptionWhere,
+  type SubscriptionTerms,
 } from '../subscriptions/subscription-periods';
 
 /** How many of the member's most recent invoices the billing-history read returns. */
@@ -54,8 +56,15 @@ const ME_INVOICE_SELECT = {
 
 type MeInvoiceRecord = Prisma.InvoiceGetPayload<{ select: typeof ME_INVOICE_SELECT }>;
 
+/** The plan's name, its freeze allowance and what its next period costs today. */
+const ME_PLAN_SELECT = {
+  ...RENEWAL_TERMS_SELECT,
+  name: true,
+  freezeDaysPerPeriod: true,
+} satisfies Prisma.SubscriptionPlanSelect;
+
 type MeSubscriptionRecord = Prisma.SubscriptionGetPayload<{
-  include: { plan: { select: { name: true; freezeDaysPerPeriod: true } } };
+  include: { plan: { select: typeof ME_PLAN_SELECT } };
 }>;
 
 /**
@@ -104,24 +113,27 @@ export class MeSubscriptionService {
     const invoices = await this.listInvoices(member.id);
 
     const now = new Date();
-    const running = await this.prisma.client.subscription.findMany({
-      where: { memberId, ...runningSubscriptionWhere(now) },
-      orderBy: { currentPeriodEnd: 'desc' },
-      include: { plan: { select: { name: true, freezeDaysPerPeriod: true } } },
-    });
+    const running = currentFirst(
+      await this.prisma.client.subscription.findMany({
+        where: { memberId, ...runningSubscriptionWhere(now) },
+        orderBy: { currentPeriodEnd: 'desc' },
+        include: { plan: { select: ME_PLAN_SELECT } },
+      }),
+      now,
+    );
     const newest =
       running[0] ??
       (await this.prisma.client.subscription.findFirst({
         where: { memberId },
         orderBy: { createdAt: 'desc' },
-        include: { plan: { select: { name: true, freezeDaysPerPeriod: true } } },
+        include: { plan: { select: ME_PLAN_SELECT } },
       }));
     if (!newest) {
       return { subscription: null, subscriptions: [], invoices };
     }
 
     const toMe = (sub: MeSubscriptionRecord) =>
-      this.toMeSubscription(memberId, member.joinedAt, sub);
+      this.toMeSubscription(memberId, member.joinedAt, sub, hasSuccessor(sub, running));
     return {
       subscription: await toMe(newest),
       subscriptions: await Promise.all(running.map(toMe)),
@@ -133,6 +145,7 @@ export class MeSubscriptionService {
     memberId: string,
     joinedAt: Date,
     subscription: MeSubscriptionRecord,
+    followed: boolean,
   ): Promise<MeSubscription> {
     // The plan's freeze allowance and this period's committed usage, so the
     // Membership screen can show "N days remaining" and pre-empt the server's
@@ -161,7 +174,7 @@ export class MeSubscriptionService {
       freezeDaysUsed,
       freezeDaysRemaining,
       memberSince: joinedAt.toISOString(),
-      payment: await this.paymentState(memberId, subscription),
+      payment: await this.paymentState(memberId, subscription, followed),
     };
   }
 
@@ -181,6 +194,7 @@ export class MeSubscriptionService {
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
+        planId: true,
         status: true,
         provider: true,
         cancelAtPeriodEnd: true,
@@ -189,7 +203,7 @@ export class MeSubscriptionService {
         currency: true,
         interval: true,
         intervalCount: true,
-        plan: { select: { name: true } },
+        plan: { select: { name: true, ...RENEWAL_TERMS_SELECT } },
       },
     });
     if (!sub) {
@@ -199,21 +213,23 @@ export class MeSubscriptionService {
       });
     }
 
-    const window = manualPaymentWindow(sub, new Date());
-    if (window === 'not_payable') {
+    const followedBy = sub.planId
+      ? await this.prisma.client.subscription.findFirst({
+          where: {
+            memberId,
+            planId: sub.planId,
+            id: { not: sub.id },
+            status: { in: [...LIVE_SUBSCRIPTION_STATUSES] },
+            currentPeriodStart: { gt: new Date() },
+            currentPeriodEnd: { gt: sub.currentPeriodEnd },
+          },
+          select: { id: true },
+        })
+      : null;
+    if (followedBy) {
       throw new ConflictException({
-        message: 'This membership cannot be paid online right now',
+        message: 'The next period of this membership is already bought',
         code: SUBSCRIPTION_NOT_PAYABLE_CODE,
-      });
-    }
-    if (window === 'not_due') {
-      const opensAt = new Date(
-        sub.currentPeriodEnd.getTime() - SUBSCRIPTION_PAY_WINDOW_DAYS * MS_PER_DAY,
-      );
-      throw new ConflictException({
-        message: 'The next period cannot be paid yet',
-        code: SUBSCRIPTION_NOT_DUE_CODE,
-        details: [`opensAt=${opensAt.toISOString()}`],
       });
     }
 
@@ -226,10 +242,11 @@ export class MeSubscriptionService {
       });
     }
 
-    // One unpaid order per period: an open one is resumed (a live checkout handed
+    const terms = renewalTerms(sub);
+    // One unpaid order per period and price: an open one is resumed (a live checkout handed
     // back, or a fresh attempt on the same order) — exactly the retry behaviour.
     const open = await payments.findOpenOrder(gymId, memberId, (fulfilment) =>
-      isRenewalOf(fulfilment, sub.id, sub.currentPeriodEnd),
+      isRenewalOf(fulfilment, sub, terms),
     );
     if (open) {
       return { payment: await payments.retry({ gymId, orderId: open, memberId, returnTo }) };
@@ -242,9 +259,9 @@ export class MeSubscriptionService {
     const locationId = member?.locationId ?? null;
     const label = subscriptionInvoiceDescription(
       sub.plan?.name ?? null,
-      sub.interval,
+      terms.interval,
       'renewal',
-      sub.intervalCount,
+      terms.intervalCount,
     );
     try {
       const { payment } = await payments.begin(
@@ -256,14 +273,15 @@ export class MeSubscriptionService {
             kind: 'subscription_renewal',
             subscriptionId: sub.id,
             periodEnd: sub.currentPeriodEnd.toISOString(),
+            terms,
           },
           description: label,
           returnTo,
           order: {
             locationId,
-            total: sub.priceAmount,
-            currency: sub.currency,
-            items: [{ label, amount: sub.priceAmount }],
+            total: terms.priceAmount,
+            currency: terms.currency,
+            items: [{ label, amount: terms.priceAmount }],
           },
           paymentLocationId: locationId,
           promo: null,
@@ -290,39 +308,46 @@ export class MeSubscriptionService {
       id: string;
       status: SubscriptionStatus;
       provider: string;
-      cancelAtPeriodEnd: boolean;
       currentPeriodEnd: Date;
       priceAmount: number;
       currency: string;
+      interval: SubscriptionInterval;
+      intervalCount: number;
+      plan: Partial<SubscriptionTerms> | null;
     },
+    followed: boolean,
   ): Promise<MeSubscriptionPayment> {
     const live = isLiveStatus(sub.status);
-    const manual = live && sub.provider === MANUAL_PAY_PROVIDER;
+    const terms = renewalTerms(sub);
     const base = {
-      amount: sub.priceAmount,
-      currency: sub.currency,
+      amount: terms.priceAmount,
+      currency: terms.currency,
       dueAt: live ? sub.currentPeriodEnd.toISOString() : null,
     };
-    if (!manual || !this.payments) {
+    const gymId = this.tenant.gymId;
+    const online =
+      live && this.payments ? (await this.payments.shopCredentials(gymId)) !== null : false;
+    // What follows this one is already bought: the last of them is the one to extend.
+    // Any other running membership can be extended online, wherever it was bought; one
+    // already paid by hand stays `manual` while the gym's payments are switched off.
+    if (!live || followed || !this.payments || (!online && sub.provider !== MANUAL_PAY_PROVIDER)) {
       return {
         ...base,
-        mode: manual ? 'manual' : live ? 'auto' : 'none',
+        mode: live ? 'auto' : 'none',
         canPayNow: false,
         pendingOrderId: null,
       };
     }
-    const gymId = this.tenant.gymId;
-    const [credentials, pendingOrderId] = await Promise.all([
-      this.payments.shopCredentials(gymId),
-      this.payments.findOpenOrder(gymId, memberId, (fulfilment) =>
-        isRenewalOf(fulfilment, sub.id, sub.currentPeriodEnd),
-      ),
-    ]);
+    const next = nextManualPeriod(sub.currentPeriodEnd, terms.interval, terms.intervalCount);
     return {
       ...base,
       mode: 'manual',
-      canPayNow: credentials !== null && manualPaymentWindow(sub, new Date()) === 'due',
-      pendingOrderId,
+      canPayNow: online,
+      pendingOrderId: await this.payments.findOpenOrder(gymId, memberId, (fulfilment) =>
+        isRenewalOf(fulfilment, sub, terms),
+      ),
+      nextPeriodStart: next.nextPeriodStart.toISOString(),
+      nextPeriodEnd: next.nextPeriodEnd.toISOString(),
     };
   }
 
@@ -364,16 +389,32 @@ export class MeSubscriptionService {
   }
 }
 
-/** Whether `fulfilment` pays the period of `subscriptionId` that ends at `periodEnd`. */
+/** Whether the same plan is already bought again to follow `sub`. */
+function hasSuccessor(sub: MeSubscriptionRecord, running: MeSubscriptionRecord[]): boolean {
+  return running.some(
+    (other) =>
+      other.id !== sub.id &&
+      sub.planId !== null &&
+      other.planId === sub.planId &&
+      other.currentPeriodEnd > sub.currentPeriodEnd,
+  );
+}
+
+/** Whether `fulfilment` pays the period after `sub`'s current one, at what it costs today. */
 function isRenewalOf(
   fulfilment: OrderFulfilment,
-  subscriptionId: string,
-  periodEnd: Date,
+  sub: SubscriptionTerms & { id: string; currentPeriodEnd: Date },
+  terms: SubscriptionTerms,
 ): boolean {
+  if (fulfilment.kind !== 'subscription_renewal' || fulfilment.subscriptionId !== sub.id) {
+    return false;
+  }
+  const sold = fulfilment.terms ?? sub;
   return (
-    fulfilment.kind === 'subscription_renewal' &&
-    fulfilment.subscriptionId === subscriptionId &&
-    new Date(fulfilment.periodEnd).getTime() === periodEnd.getTime()
+    new Date(fulfilment.periodEnd).getTime() === sub.currentPeriodEnd.getTime() &&
+    sold.priceAmount === terms.priceAmount &&
+    sold.interval === terms.interval &&
+    sold.intervalCount === terms.intervalCount
   );
 }
 

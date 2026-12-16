@@ -17,6 +17,7 @@ import {
   bookServiceSessionForMemberSchema,
   createServiceSessionSchema,
   listAdminServiceSessionsQuerySchema,
+  listPackSlotsQuerySchema,
   listServiceSlotsQuerySchema,
   type AdminServiceSession,
   type AdminServiceSessionsResponse,
@@ -98,6 +99,22 @@ export class AdminServiceSessionsController {
   async complete(@Param('id') id: string): Promise<AdminServiceSession> {
     return this.sessions.complete(id);
   }
+
+  /** `POST /admin/service-sessions/:id/no-show` - the member did not come. */
+  @Post(':id/no-show')
+  @HttpCode(HttpStatus.OK)
+  @RequireAnyPermissions(Permission.PtSessionManage, Permission.PtSessionManageOwn)
+  async noShow(@Param('id') id: string): Promise<AdminServiceSession> {
+    return this.sessions.noShow(id);
+  }
+
+  /** `POST /admin/service-sessions/:id/reopen` - undo a mistaken complete / no-show. */
+  @Post(':id/reopen')
+  @HttpCode(HttpStatus.OK)
+  @RequireAnyPermissions(Permission.PtSessionManage, Permission.PtSessionManageOwn)
+  async reopen(@Param('id') id: string): Promise<AdminServiceSession> {
+    return this.sessions.reopen(id);
+  }
 }
 
 /**
@@ -122,7 +139,13 @@ export class ServiceSlotsController {
     @Headers('authorization') authorization?: string,
   ): Promise<ListServiceSlotsResponse> {
     const parsed = parse(listServiceSlotsQuerySchema, query);
-    const locationId = await this.portalBranch.resolve({ ...parsed, authorization });
+    // One service's calendar shows all its free times. Narrowing it to the caller's
+    // home branch hid slots with no branch, and those of a coach elsewhere whose
+    // pack the member has bought.
+    const locationId = await this.portalBranch.resolve({
+      ...parsed,
+      authorization: parsed.serviceId ? undefined : authorization,
+    });
     return this.sessions.listOpenSlots({ ...parsed, locationId });
   }
 }
@@ -140,12 +163,28 @@ export class MeServiceSessionsController {
     return this.sessions.listMine();
   }
 
-  /** `POST /me/service-sessions/:id/book` — claim an OPEN slot; raises a PENDING invoice. */
+  /** `GET /me/service-sessions/pack-slots` — the slots open to holders of the caller's pack. */
+  @Get('pack-slots')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.ClassBook)
+  async packSlots(@Query() query: unknown): Promise<ListServiceSlotsResponse> {
+    return this.sessions.listPackSlots(parse(listPackSlotsQuerySchema, query));
+  }
+
+  /** `POST /me/service-sessions/:id/book` — claim an OPEN slot, on a pack or with a PENDING invoice. */
   @Post(':id/book')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(Permission.ClassBook)
   async book(@Param('id') id: string): Promise<BookServiceSessionResult> {
     return this.sessions.book(id);
+  }
+
+  /** `POST /me/service-sessions/:id/cancel` - give back a session booked on a pack. */
+  @Post(':id/cancel')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.ClassBook)
+  async cancel(@Param('id') id: string): Promise<BookServiceSessionResult> {
+    return this.sessions.cancelMine(id);
   }
 }
 

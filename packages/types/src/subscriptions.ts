@@ -104,6 +104,54 @@ export interface SelfEnrollSubscriptionResponse {
   payment?: PaymentAction;
 }
 
+/** Query for `GET /admin/subscriptions/enroll/renewal`. */
+export const subscriptionRenewalQuerySchema = z.object({
+  memberId: z.string().min(1),
+  planId: z.string().min(1),
+});
+
+/**
+ * What selling `planId` to a member who still holds it would do: their membership
+ * runs on from `from` (its current end) to `until`. `null` when they do not hold it
+ * and the sale starts a new membership today.
+ */
+export interface SubscriptionRenewalPreview {
+  renewal: { from: string; until: string } | null;
+  /** When the last of the member's memberships ends, of any plan; `null` for none. */
+  heldUntil: string | null;
+}
+
+/** A calendar day of the gym (`YYYY-MM-DD`) a membership starts on. */
+export const membershipStartDateSchema = z.string().date();
+
+/** When a membership being bought begins: now, when the one held ends, or on a chosen day. */
+export type MembershipStartChoice = 'NOW' | 'AFTER' | 'DATE';
+
+/**
+ * The starts offered to a buyer, the usual one first. Someone who holds a membership
+ * mostly wants the new one to take over when it ends; a plan they already hold cannot
+ * begin before that.
+ */
+export function membershipStartChoices(held: {
+  samePlan: boolean;
+  any: boolean;
+}): MembershipStartChoice[] {
+  if (held.samePlan) return ['AFTER', 'DATE'];
+  return held.any ? ['AFTER', 'NOW', 'DATE'] : ['NOW', 'DATE'];
+}
+
+/** How far ahead a membership may be bought. */
+export const MAX_START_DAYS_AHEAD = 365;
+
+/** `422` code for a start day in the past or further than {@link MAX_START_DAYS_AHEAD}. */
+export const START_DATE_INVALID_CODE = 'START_DATE_INVALID';
+
+/** `409` code for moving the start of a membership already in force. */
+export const SUBSCRIPTION_ALREADY_STARTED_CODE = 'SUBSCRIPTION_ALREADY_STARTED';
+
+/** Body for `PATCH /admin/subscriptions/:id/start-date`: the day a bought-for-later membership begins. */
+export const changeSubscriptionStartSchema = z.object({ startDate: membershipStartDateSchema });
+
 /** The most days a single freeze request may span (one year — a generous ceiling the schema rejects past). */
 export const MAX_FREEZE_DURATION_DAYS = 365;
 

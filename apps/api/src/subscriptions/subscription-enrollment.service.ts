@@ -4,18 +4,30 @@ import {
   Injectable,
   NotFoundException,
   Optional,
+  UnprocessableEntityException,
 } from '@nestjs/common';
-import { Prisma, SubscriptionPlanStatus, type SubscriptionInterval } from '@fit/db';
 import {
+  LIVE_SUBSCRIPTION_STATUSES,
+  Prisma,
+  SubscriptionPlanStatus,
+  type SubscriptionInterval,
+} from '@fit/db';
+import {
+  gymSettingsStoredSchema,
+  MAX_START_DAYS_AHEAD,
+  START_DATE_INVALID_CODE,
+  SUBSCRIPTION_ALREADY_STARTED_CODE,
   type EnrolledSubscription,
   type EnrollSubscriptionResponse,
   type SelfEnrollSubscriptionResponse,
+  type SubscriptionRenewalPreview,
   type PaymentAction,
   type PaymentReturnTarget,
 } from '@fit/types';
 import { InvoiceService } from '../billing/invoice.service';
 import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import { TenantContext } from '../common/tenant/tenant.context';
+import { addZonedDays, zonedDayStart, zonedIsoDate } from '../reports/zoned-time.util';
 import {
   FulfilmentConflictError,
   OnlinePaymentsService,
@@ -24,6 +36,10 @@ import {
 import {
   AlreadySubscribedError,
   MANUAL_PAY_PROVIDER,
+  applyRenewal,
+  isUpcoming,
+  movedPeriodEnd,
+  nextManualPeriod,
   runningSubscriptionWhere,
   startSubscription,
 } from './subscription-periods';
@@ -110,8 +126,9 @@ type EnrolledSubscriptionRecord = Prisma.SubscriptionGetPayload<{
  * the shared {@link initialBillingPeriod} the recurring-billing job (T5.4) also
  * advances by, so the period cadence never drifts between enrolment and renewal.
  * The plan's `priceAmount` / `currency` / `interval` are snapshotted onto the
- * subscription (the buyer's agreed terms), so a later plan edit never re-prices an
- * active subscriber.
+ * subscription (the buyer's agreed terms), so a later plan edit never re-prices a
+ * period already bought; the next one is sold at the plan's price then
+ * (`renewalTerms`).
  *
  * A plan with a free trial (`trialDays > 0`, T5.6) instead starts the member in a
  * `TRIAL` whose period runs a fixed {@link trialBillingPeriod} of days; the member is
@@ -178,8 +195,9 @@ export class SubscriptionEnrollmentService {
   async purchaseSelf(
     planId: string,
     returnTo: PaymentReturnTarget | undefined,
+    startDate?: string,
   ): Promise<SelfPurchaseResult> {
-    const result = await this.purchase(planId, returnTo);
+    const result = await this.purchase(planId, returnTo, startDate);
     if (result.kind === 'enrolled') {
       return { subscriptionId: result.response.subscription.id, orderId: null };
     }
@@ -197,12 +215,16 @@ export class SubscriptionEnrollmentService {
    *   the payment — the capture runs `startSubscription` and re-checks the live slot
    *   (a member who subscribed meanwhile gets a NEEDS_REVIEW attempt, not a second
    *   subscription). A member who already has an unpaid start order for the SAME
-   *   plan gets that order's checkout back instead of a second order.
+   *   plan and start gets that order's checkout back instead of a second order.
+   *
+   * With `startDate` the membership begins that day (see {@link resolveStart}), so
+   * the same plan may be bought again to follow the one still running.
    * - neither → `409 ONLINE_PAYMENTS_UNAVAILABLE` (from {@link resolvePurchaseMode}).
    */
   private async purchase(
     planId: string,
     returnTo: PaymentReturnTarget | undefined,
+    startDate?: string,
   ): Promise<
     | { kind: 'enrolled'; response: EnrollSubscriptionResponse }
     | { kind: 'payment'; orderId: string; payment: PaymentAction }
@@ -210,15 +232,19 @@ export class SubscriptionEnrollmentService {
     const memberId = await this.requireCallerMembership();
     const gymId = this.requireGymId();
     const mode = await resolvePurchaseMode(this.payments, gymId);
+    const startsAt = await this.resolveStart(memberId, planId, startDate);
     if (mode.mode === 'stub') {
-      return { kind: 'enrolled', response: await this.enroll(memberId, planId, STUB_PROVIDER) };
+      return {
+        kind: 'enrolled',
+        response: await this.enroll(memberId, planId, STUB_PROVIDER, startsAt),
+      };
     }
 
     const plan = await this.loadEnrollablePlan(this.prisma.client, planId);
     if (plan.trialDays > 0) {
       return {
         kind: 'enrolled',
-        response: await this.enroll(memberId, planId, MANUAL_PAY_PROVIDER),
+        response: await this.enroll(memberId, planId, MANUAL_PAY_PROVIDER, startsAt),
       };
     }
 
@@ -226,13 +252,19 @@ export class SubscriptionEnrollmentService {
       where: { memberId, planId: plan.id, ...runningSubscriptionWhere(new Date()) },
       select: { id: true },
     });
-    if (running) throw this.alreadySubscribed();
+    // A later start was already checked to come after it.
+    if (running && !startsAt) throw this.alreadySubscribed();
 
     const payments = this.payments!;
     const open = await payments.findOpenOrder(
       gymId,
       memberId,
-      (fulfilment) => fulfilment.kind === 'subscription_start' && fulfilment.planId === plan.id,
+      (fulfilment) =>
+        fulfilment.kind === 'subscription_start' &&
+        fulfilment.planId === plan.id &&
+        // An unpaid order from before the plan's price changed is not handed back.
+        fulfilment.priceAmount === plan.priceAmount &&
+        (fulfilment.startsAt ?? null) === (startsAt?.toISOString() ?? null),
     );
     if (open) {
       const payment = await payments.retry({ gymId, orderId: open, memberId, returnTo });
@@ -262,6 +294,7 @@ export class SubscriptionEnrollmentService {
             interval: plan.interval,
             intervalCount: plan.intervalCount,
             oneTime: plan.oneTime,
+            ...(startsAt ? { startsAt: startsAt.toISOString() } : {}),
           },
           description: plan.name,
           returnTo,
@@ -289,9 +322,15 @@ export class SubscriptionEnrollmentService {
    * `POST /admin/subscriptions/enroll`). `memberId` is validated to belong to the
    * caller's gym (the scoped `gymMember` lookup makes a cross-tenant id a `404
    * MEMBER_NOT_FOUND`) before enrolling. Shares enrolment's `404` / `409` failure
-   * modes (see {@link enroll}).
+   * modes (see {@link enroll}). With `renewFrom` a member who still holds the plan
+   * gets the next period added to it instead (see {@link renew}); with `startDate`
+   * a separate membership begins that day (see {@link resolveStart}).
    */
-  async enrollMember(memberId: string, planId: string): Promise<EnrollSubscriptionResponse> {
+  async enrollMember(
+    memberId: string,
+    planId: string,
+    { renewFrom, startDate }: { renewFrom?: string; startDate?: string } = {},
+  ): Promise<EnrollSubscriptionResponse> {
     const member = await this.prisma.client.gymMember.findFirst({
       where: { id: memberId },
       select: { id: true },
@@ -302,7 +341,221 @@ export class SubscriptionEnrollmentService {
         code: 'MEMBER_NOT_FOUND',
       });
     }
-    return this.enroll(member.id, planId);
+    if (renewFrom) {
+      const renewed = await this.renew(member.id, planId, new Date(renewFrom));
+      if (renewed) return renewed;
+    }
+    const startsAt = await this.resolveStart(member.id, planId, startDate);
+    return this.enroll(member.id, planId, STUB_PROVIDER, startsAt);
+  }
+
+  /**
+   * The instant a membership bought for `startDate` (a day on the gym's calendar)
+   * begins, or undefined for "now". `422 START_DATE_INVALID` for a past or far-off
+   * day (the day a held one ends is never too far), `409 ALREADY_SUBSCRIBED` when the
+   * member still holds the plan past that day. On the very day a held one ends the new
+   * one begins the moment it does.
+   */
+  private async resolveStart(
+    memberId: string,
+    planId: string,
+    startDate: string | undefined,
+  ): Promise<Date | undefined> {
+    if (!startDate) return undefined;
+    const now = new Date();
+    const [zone, running] = await Promise.all([
+      this.gymZone(),
+      this.prisma.client.subscription.findMany({
+        where: { memberId, ...runningSubscriptionWhere(now) },
+        select: { planId: true, currentPeriodEnd: true },
+      }),
+    ]);
+    const held = running.map((sub) => ({ ...sub, day: zonedIsoDate(sub.currentPeriodEnd, zone) }));
+    if (held.some((sub) => sub.planId === planId && sub.day > startDate)) {
+      throw this.alreadySubscribed();
+    }
+    const ending = held.filter((sub) => sub.day === startDate);
+    if (ending.length === 0) this.assertStartDay(startDate, zone, now);
+    const start = new Date(
+      Math.max(
+        zonedDayStart(startDate, zone).getTime(),
+        ...ending.map((sub) => sub.currentPeriodEnd.getTime()),
+      ),
+    );
+    return start > now ? start : undefined;
+  }
+
+  private async gymZone(): Promise<string> {
+    const gym = await this.prisma.client.gym.findFirst({
+      where: { id: this.requireGymId() },
+      select: { settings: true },
+    });
+    return gymSettingsStoredSchema.parse(gym?.settings ?? {}).locale.timezone;
+  }
+
+  private assertStartDay(startDate: string, zone: string, now: Date): void {
+    const today = zonedIsoDate(now, zone);
+    if (startDate < today || startDate > addZonedDays(today, MAX_START_DAYS_AHEAD, zone)) {
+      throw new UnprocessableEntityException({
+        message: 'The start date must be today or a day within the next year',
+        code: START_DATE_INVALID_CODE,
+      });
+    }
+  }
+
+  /**
+   * Move a membership bought for later to begin on another day, today included (it is
+   * then in force at once). It keeps every period it was sold with and may not run
+   * alongside another of the same plan: `409 ALREADY_SUBSCRIBED`. One that has begun
+   * cannot be moved: `409 SUBSCRIPTION_ALREADY_STARTED`.
+   */
+  async changeStart(id: string, startDate: string): Promise<EnrollSubscriptionResponse> {
+    const zone = await this.gymZone();
+    try {
+      return await this.prisma.client.$transaction(async (tx) => {
+        const now = new Date();
+        const sub = await tx.subscription.findFirst({
+          where: { id, status: { in: [...LIVE_SUBSCRIPTION_STATUSES] } },
+          select: { ...ENROLLED_SUBSCRIPTION_SELECT, memberId: true },
+        });
+        if (!sub) {
+          throw new NotFoundException({
+            message: 'Subscription not found',
+            code: 'SUBSCRIPTION_NOT_FOUND',
+          });
+        }
+        if (!isUpcoming(sub, now)) throw this.alreadyStarted();
+
+        const others = await tx.subscription.findMany({
+          where: { id: { not: id }, memberId: sub.memberId, ...runningSubscriptionWhere(now) },
+          select: { planId: true, currentPeriodStart: true, currentPeriodEnd: true },
+        });
+        const ending = others.filter(
+          (other) => zonedIsoDate(other.currentPeriodEnd, zone) === startDate,
+        );
+        if (ending.length === 0) this.assertStartDay(startDate, zone, now);
+        const start = new Date(
+          Math.max(
+            now.getTime(),
+            zonedDayStart(startDate, zone).getTime(),
+            ...ending.map((other) => other.currentPeriodEnd.getTime()),
+          ),
+        );
+        const end = movedPeriodEnd(sub, start);
+        const overlaps = others.some(
+          (other) =>
+            sub.planId !== null &&
+            other.planId === sub.planId &&
+            other.currentPeriodStart < end &&
+            other.currentPeriodEnd > start,
+        );
+        if (overlaps) throw this.alreadySubscribed();
+
+        const { count } = await tx.subscription.updateMany({
+          where: { id, currentPeriodStart: sub.currentPeriodStart, status: sub.status },
+          data: { currentPeriodStart: start, currentPeriodEnd: end, scheduledFor: start },
+        });
+        if (count === 0) throw this.alreadyStarted();
+        return {
+          subscription: this.toEnrolled({
+            ...sub,
+            currentPeriodStart: start,
+            currentPeriodEnd: end,
+          }),
+        };
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw this.alreadySubscribed();
+      }
+      throw error;
+    }
+  }
+
+  /** The member's last running membership of the plan, one bought for later included. */
+  private latestRunning(
+    client: {
+      subscription: Pick<TenantPrismaService['client']['subscription'], 'findFirst'>;
+    },
+    memberId: string,
+    planId: string,
+    now: Date,
+  ) {
+    return client.subscription.findFirst({
+      where: { memberId, planId, ...runningSubscriptionWhere(now) },
+      orderBy: { currentPeriodEnd: 'desc' },
+      select: { id: true, status: true, currentPeriodEnd: true, provider: true },
+    });
+  }
+
+  /** What selling `planId` to this member would extend, or null when it starts anew. */
+  async previewRenewal(memberId: string, planId: string): Promise<SubscriptionRenewalPreview> {
+    const plan = await this.loadEnrollablePlan(this.prisma.client, planId);
+    const now = new Date();
+    const [running, last] = await Promise.all([
+      this.latestRunning(this.prisma.client, memberId, planId, now),
+      this.prisma.client.subscription.findFirst({
+        where: { memberId, ...runningSubscriptionWhere(now) },
+        orderBy: { currentPeriodEnd: 'desc' },
+        select: { currentPeriodEnd: true },
+      }),
+    ]);
+    const heldUntil = last?.currentPeriodEnd.toISOString() ?? null;
+    if (!running) return { renewal: null, heldUntil };
+    const next = nextManualPeriod(running.currentPeriodEnd, plan.interval, plan.intervalCount);
+    return {
+      renewal: {
+        from: running.currentPeriodEnd.toISOString(),
+        until: next.nextPeriodEnd.toISOString(),
+      },
+      heldUntil,
+    };
+  }
+
+  /**
+   * Add one period, on the plan's terms of today, to the running membership that
+   * ends at `periodEnd`. `409 ALREADY_SUBSCRIBED` when the member holds the plan but
+   * it ends at another time (someone extended it meanwhile, or the sale was sent
+   * twice); `null` when they no longer hold it and a new one should start.
+   */
+  private async renew(
+    memberId: string,
+    planId: string,
+    periodEnd: Date,
+  ): Promise<EnrollSubscriptionResponse | null> {
+    const gymId = this.requireGymId();
+    const renewed = await this.prisma.client.$transaction(async (tx) => {
+      const plan = await this.loadEnrollablePlan(tx, planId);
+      const now = new Date();
+      const running = await this.latestRunning(tx, memberId, planId, now);
+      if (!running) return null;
+      if (running.currentPeriodEnd.getTime() !== periodEnd.getTime()) {
+        throw this.alreadySubscribed();
+      }
+      const terms = {
+        priceAmount: plan.priceAmount,
+        currency: plan.currency,
+        interval: plan.interval,
+        intervalCount: plan.intervalCount,
+      };
+      const invoice = await applyRenewal(tx, this.invoices, {
+        sub: { ...running, ...terms, gymId, memberId, planName: plan.name },
+        ...nextManualPeriod(running.currentPeriodEnd, plan.interval, plan.intervalCount, now),
+        provider: running.provider,
+        terms,
+        now,
+      });
+      if (!invoice) throw this.alreadySubscribed();
+      const row = await tx.subscription.findFirst({
+        where: { id: running.id },
+        select: ENROLLED_SUBSCRIPTION_SELECT,
+      });
+      if (!row) throw new Error('The renewed subscription could not be read back');
+      return { row, invoice };
+    });
+    if (!renewed) return null;
+    this.invoices.announcePaid({ gymId }, renewed.invoice);
+    return { subscription: this.toEnrolled(renewed.row) };
   }
 
   /**
@@ -323,6 +576,7 @@ export class SubscriptionEnrollmentService {
     memberId: string,
     planId: string,
     provider: string = STUB_PROVIDER,
+    startsAt?: Date,
   ): Promise<EnrollSubscriptionResponse> {
     const gymId = this.requireGymId();
 
@@ -351,6 +605,7 @@ export class SubscriptionEnrollmentService {
           trialDays: plan.trialDays,
           provider,
           now: new Date(),
+          startsAt,
         });
         const created = await tx.subscription.findFirst({
           where: { id: started.subscriptionId },
@@ -444,6 +699,14 @@ export class SubscriptionEnrollmentService {
     return new ConflictException({
       message: 'This member already has an active subscription to this plan',
       code: 'ALREADY_SUBSCRIBED',
+    });
+  }
+
+  /** `409` for moving the start of a membership that is already in force. */
+  private alreadyStarted(): ConflictException {
+    return new ConflictException({
+      message: 'This membership has already started',
+      code: SUBSCRIPTION_ALREADY_STARTED_CODE,
     });
   }
 

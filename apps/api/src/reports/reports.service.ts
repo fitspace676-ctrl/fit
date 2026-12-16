@@ -856,6 +856,9 @@ export class ReportsService {
       // service behind it); an order with no lines at all - an online plan
       // purchase - IS the plan. Promo lines are negative and never a plan.
       let planRevenue = 0;
+      // A till sale can carry a membership beside the pack: the pack's own line is
+      // the one that bears its name.
+      let namedRevenue: number | null = null;
       for (const item of order.items) {
         if (item.serviceId) {
           const category =
@@ -885,7 +888,10 @@ export class ReportsService {
           );
           continue;
         }
-        if (item.amount > 0) planRevenue += item.amount;
+        if (item.amount > 0) {
+          planRevenue += item.amount;
+          if (item.label === order.package?.name) namedRevenue = item.amount;
+        }
       }
       if (order.package) {
         const plan = order.package;
@@ -899,7 +905,7 @@ export class ReportsService {
           `plan:${plan.id}|${location}`,
           { item: plan.name, category, location },
           1,
-          order.items.length === 0 ? order.total : planRevenue,
+          order.items.length === 0 ? order.total : (namedRevenue ?? planRevenue),
         );
       }
     }
@@ -3208,6 +3214,7 @@ export class ReportsService {
     const subscriptions = await this.prisma.client.subscription.findMany({
       where: {
         status: { in: [...LIVE_SUB_STATUSES] },
+        currentPeriodStart: { lte: now },
         currentPeriodEnd: { gte: now, lt: until },
         ...memberAtLocation(locationId),
       },
@@ -4010,6 +4017,7 @@ const RETENTION_GROUP_ORDER: readonly RetentionGroup[] = [
 interface MemberSubscription {
   status: SubscriptionStatus;
   priceAmount: number;
+  currentPeriodStart: Date;
   currentPeriodEnd: Date;
   cancelAtPeriodEnd: boolean;
   canceledAt: Date | null;
@@ -4045,6 +4053,7 @@ function memberSelect(win: ReportWindow) {
       select: {
         status: true,
         priceAmount: true,
+        currentPeriodStart: true,
         currentPeriodEnd: true,
         cancelAtPeriodEnd: true,
         canceledAt: true,
@@ -4082,7 +4091,9 @@ function assessMembership(
   member: Pick<MemberView, 'joinedAt' | 'subscriptions'>,
   now: Date,
 ): { status: MembershipStatusKey; current: MemberSubscription | null; nextRenewal: Date | null } {
-  const live = member.subscriptions.find((sub) => LIVE_SUB_STATUSES.includes(sub.status));
+  const held = member.subscriptions.filter((sub) => LIVE_SUB_STATUSES.includes(sub.status));
+  // One bought for a later day speaks for the member only when none has begun.
+  const live = held.find((sub) => sub.currentPeriodStart <= now) ?? held[0];
   const current = live ?? member.subscriptions[0] ?? null;
   if (!current) return { status: 'none', current: null, nextRenewal: null };
 

@@ -104,11 +104,29 @@ export function parseWeekParam(value: string | undefined | null): Date {
   return startOfWeek(new Date());
 }
 
+/**
+ * Format a calendar column's day: a LOCAL midnight from {@link weekDays}.
+ *
+ * `createDateTimeFormat` reads UTC fields, and a local midnight east of UTC is
+ * still the previous day there, so formatting the `Date` directly labels every
+ * column a day early in Tbilisi. Re-anchoring the local fields as UTC is what
+ * keeps the label on the same day as {@link dayKey}.
+ */
+export function formatLocalDay(
+  day: Date,
+  locale: string,
+  options: Parameters<typeof createDateTimeFormat>[1],
+): string {
+  return createDateTimeFormat(locale, options).format(
+    new Date(Date.UTC(day.getFullYear(), day.getMonth(), day.getDate())),
+  );
+}
+
 /** A short label for a week range, e.g. `Jun 1 – Jun 7`. */
 export function formatWeekRange(weekStart: Date, locale: string): string {
   const end = addDays(weekStart, DAYS_IN_WEEK - 1);
-  const fmt = createDateTimeFormat(locale, { month: 'short', day: 'numeric' });
-  return `${fmt.format(weekStart)} - ${fmt.format(end)}`;
+  const options = { month: 'short', day: 'numeric' } as const;
+  return `${formatLocalDay(weekStart, locale, options)} - ${formatLocalDay(end, locale, options)}`;
 }
 
 /** A class occurrence carrying at least the `startsAt` instant used to group. */

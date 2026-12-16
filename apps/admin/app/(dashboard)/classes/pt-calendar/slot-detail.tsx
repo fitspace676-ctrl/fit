@@ -14,15 +14,15 @@ import type { useSlideDrawer } from '@/hooks/use-slide-drawer';
 import { zonedClock, zonedIsoDate } from '../schedule/week';
 import {
   bookServiceSessionForMemberAction,
-  cancelServiceSessionAction,
-  completeServiceSessionAction,
+  setServiceSessionStatusAction,
 } from './pt-session-actions';
 import { SlotBookMember } from './slot-book-member';
 
 const STATUS_TONE: Record<ServiceSessionStatus, BadgeTone> = {
   OPEN: 'neutral',
   BOOKED: 'positive',
-  COMPLETED: 'neutral',
+  COMPLETED: 'positive',
+  NO_SHOW: 'pending',
   CANCELLED: 'danger',
 };
 
@@ -52,8 +52,9 @@ const styles = stylex.create({
     letterSpacing: '0.08em',
     color: 'var(--color-text-secondary)',
   },
+  hint: { margin: 0, fontSize: '0.8125rem', color: 'var(--color-text-secondary)' },
   value: { fontSize: '0.9375rem', color: 'var(--color-text-primary)' },
-  actions: { display: 'flex', gap: '0.75rem', marginTop: '0.5rem' },
+  actions: { display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginTop: '0.5rem' },
   errorCard: {
     display: 'flex',
     alignItems: 'flex-start',
@@ -96,8 +97,8 @@ export function SlotDetail({
   const [addingFor, setAddingFor] = useState<string | null>(null);
   if (!slot) return null;
   // Staff may book a member onto a slot that is still open and has not started.
-  const canBook =
-    canWrite && slot.status === 'OPEN' && new Date(slot.startsAt).getTime() > Date.now();
+  const started = new Date(slot.startsAt).getTime() <= Date.now();
+  const canBook = canWrite && slot.status === 'OPEN' && !started;
 
   // The calendar day on the gym's clock, formatted as a UTC-midnight token (the
   // formatter reads UTC fields).
@@ -109,17 +110,19 @@ export function SlotDetail({
   const money = (minor: number, currency: string) =>
     createNumberFormat(locale, { style: 'currency', currency }).format(minor / 100);
 
-  function run(action: (id: string) => Promise<{ ok: boolean; error?: string }>): void {
+  function run(action: Parameters<typeof setServiceSessionStatusAction>[1]): void {
     if (!slot) return;
     setError(null);
     const id = slot.id;
     startTransition(async () => {
-      const result = await action(id);
+      const result = await setServiceSessionStatusAction(id, action);
       if (result.ok) {
         onChanged();
         drawer.requestClose();
       } else {
         setError(result.error ?? t('unexpected'));
+        // Someone else may have marked or booked it first: show what it is now.
+        onChanged();
       }
     });
   }
@@ -137,6 +140,8 @@ export function SlotDetail({
         drawer.requestClose();
       } else {
         setError(result.error ?? t('unexpected'));
+        // Someone else may have marked or booked it first: show what it is now.
+        onChanged();
       }
     });
   }
@@ -175,6 +180,17 @@ export function SlotDetail({
               </span>
             </div>
             <div {...stylex.props(styles.row)}>
+              <span {...stylex.props(styles.label)}>{t('kind')}</span>
+              <span {...stylex.props(styles.value)}>
+                {t(slot.packOnly ? 'kindPack' : 'kindSingle')}
+              </span>
+              {slot.status === 'OPEN' ? (
+                <span {...stylex.props(styles.hint)}>
+                  {t(slot.packOnly ? 'kindPackHint' : 'kindSingleHint')}
+                </span>
+              ) : null}
+            </div>
+            <div {...stylex.props(styles.row)}>
               <span {...stylex.props(styles.label)}>{t('when')}</span>
               <span {...stylex.props(styles.value)}>
                 {when} · {clock(slot.startsAt, timeZone)}-{clock(slot.endsAt, timeZone)} ·{' '}
@@ -202,12 +218,50 @@ export function SlotDetail({
               <span {...stylex.props(styles.label)}>{t('member')}</span>
               <span {...stylex.props(styles.value)}>{slot.memberName ?? t('nobodyYet')}</span>
             </div>
+            {slot.pack ? (
+              <div {...stylex.props(styles.row)}>
+                <span {...stylex.props(styles.label)}>{t('paidWith')}</span>
+                <span {...stylex.props(styles.value)}>
+                  {slot.pack.name ?? t('pack')} ·{' '}
+                  {t('packLeft', {
+                    remaining: slot.pack.remainingCredits,
+                    total: slot.pack.totalCredits,
+                  })}
+                </span>
+                <span {...stylex.props(styles.hint)}>
+                  {slot.pack.expiresAt
+                    ? t('packExpires', {
+                        date: createDateTimeFormat(locale, {
+                          day: 'numeric',
+                          month: 'long',
+                          year: 'numeric',
+                          timeZone,
+                        }).format(new Date(slot.pack.expiresAt)),
+                      })
+                    : t('packNoExpiry')}
+                </span>
+              </div>
+            ) : null}
             {slot.invoice ? (
               <div {...stylex.props(styles.row)}>
                 <span {...stylex.props(styles.label)}>{t('invoice')}</span>
                 <span {...stylex.props(styles.value)}>
                   {slot.invoice.number} · {money(slot.invoice.amount, slot.invoice.currency)} ·{' '}
                   {t(`invoiceStatus.${slot.invoice.status}`)}
+                </span>
+              </div>
+            ) : null}
+            {slot.confirmedAt ? (
+              <div {...stylex.props(styles.row)}>
+                <span {...stylex.props(styles.label)}>{t('confirmedBy')}</span>
+                <span {...stylex.props(styles.value)}>
+                  {slot.confirmedByName ? `${slot.confirmedByName} · ` : ''}
+                  {createDateTimeFormat(locale, {
+                    day: 'numeric',
+                    month: 'short',
+                    timeZone,
+                  }).format(new Date(slot.confirmedAt))}
+                  , {clock(slot.confirmedAt, timeZone)}
                 </span>
               </div>
             ) : null}
@@ -219,7 +273,19 @@ export function SlotDetail({
             ) : null}
 
             {canBook && addingFor === slot.id ? (
-              <SlotBookMember onBook={book} bookingMemberId={bookingMemberId} busy={pending} />
+              <SlotBookMember
+                packOnly={slot.packOnly}
+                onBook={book}
+                bookingMemberId={bookingMemberId}
+                busy={pending}
+              />
+            ) : null}
+
+            {canWrite && slot.status === 'BOOKED' ? (
+              <p {...stylex.props(styles.hint)}>
+                {slot.pack ? t('confirmHintPack') : t('confirmHint')}
+                {started ? null : ` ${t('confirmLater')}`}
+              </p>
             ) : null}
 
             {error ? (
@@ -233,13 +299,22 @@ export function SlotDetail({
 
             {canWrite && (slot.status === 'OPEN' || slot.status === 'BOOKED') ? (
               <div {...stylex.props(styles.actions)}>
-                {slot.status === 'BOOKED' ? (
+                {slot.status === 'BOOKED' && started ? (
                   <Button
                     variant="primary"
                     size="card"
-                    onClick={() => run(completeServiceSessionAction)}
+                    onClick={() => run('complete')}
                     disabled={pending}
                     label={t('markComplete')}
+                  />
+                ) : null}
+                {slot.status === 'BOOKED' && started ? (
+                  <Button
+                    variant="secondary"
+                    size="card"
+                    onClick={() => run('no-show')}
+                    disabled={pending}
+                    label={t('markNoShow')}
                   />
                 ) : null}
                 {canBook && addingFor !== slot.id ? (
@@ -254,9 +329,20 @@ export function SlotDetail({
                 <Button
                   variant="secondary"
                   size="card"
-                  onClick={() => run(cancelServiceSessionAction)}
+                  onClick={() => run('cancel')}
                   disabled={pending}
                   label={t('cancelSlot')}
+                />
+              </div>
+            ) : null}
+            {canWrite && (slot.status === 'COMPLETED' || slot.status === 'NO_SHOW') ? (
+              <div {...stylex.props(styles.actions)}>
+                <Button
+                  variant="secondary"
+                  size="card"
+                  onClick={() => run('reopen')}
+                  disabled={pending}
+                  label={t('undoVisit')}
                 />
               </div>
             ) : null}

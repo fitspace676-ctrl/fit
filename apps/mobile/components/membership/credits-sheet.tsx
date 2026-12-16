@@ -85,7 +85,14 @@ export function CreditsSheet({ open, onClose, testID = 'credits-sheet' }: Credit
             void openPayment(result.payment);
             return;
           }
-          toast.success(t('member.membership.credits.boughtToast', { count: chosen.sessionCount }));
+          toast.success(
+            t(
+              chosen.serviceId
+                ? 'member.membership.credits.packBoughtToast'
+                : 'member.membership.credits.boughtToast',
+              { count: chosen.sessionCount },
+            ),
+          );
           setSelected(null);
           onClose();
         },
@@ -161,10 +168,15 @@ export function CreditsSheet({ open, onClose, testID = 'credits-sheet' }: Credit
         ) : null}
 
         {packs.map((pack) => {
-          const meta = t('member.membership.credits.packMeta', {
-            count: pack.sessionCount,
-            price: formatMoney(pack.priceAmount, pack.currency, locale),
-          });
+          const meta = t(
+            pack.serviceId
+              ? 'member.membership.credits.sessionsMeta'
+              : 'member.membership.credits.packMeta',
+            {
+              count: pack.sessionCount,
+              price: formatMoney(pack.priceAmount, pack.currency, locale),
+            },
+          );
           const validity =
             pack.validityDays === null
               ? t('billing.credits.neverExpires')

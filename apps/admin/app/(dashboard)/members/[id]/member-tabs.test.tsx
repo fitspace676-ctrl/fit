@@ -15,7 +15,6 @@ vi.mock('@/components/gym-timezone', () => ({ useGymTimeZone: () => gymZone.curr
 vi.mock('../actions', () => ({
   addMemberNoteAction: vi.fn(),
   freezeMemberSubscriptionAction: vi.fn(),
-  grantMemberCreditPackAction: vi.fn(),
   unfreezeMemberSubscriptionAction: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
@@ -78,8 +77,8 @@ function renderProfileTab(member: MemberDetail) {
             member={member}
             canManageMembership={false}
             canSellCredits={false}
+            canExtendPacks={false}
             creditPacks={[]}
-            creditCatalogue={[]}
           />
         </ToastProvider>
       </ThemeProvider>

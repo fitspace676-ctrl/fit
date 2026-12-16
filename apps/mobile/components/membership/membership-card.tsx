@@ -68,10 +68,13 @@ import { View } from 'react-native';
 import { formatMediumDate } from '../services/date-format';
 import { useI18n } from '../../providers/I18nProvider';
 import {
+  NO_PERIOD,
   billingPeriodProgress,
   freezeAllowance,
+  isFollowed,
   isFrozen,
   isSetToCancel,
+  isUpcoming,
   periodPercent,
 } from './derive';
 
@@ -116,7 +119,7 @@ export function HomeMembershipCard({
    */
   coverUrl?: string | null;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const subscription = data.subscription;
 
   if (subscription === null) {
@@ -138,8 +141,13 @@ export function HomeMembershipCard({
     );
   }
 
-  const statusLabel = t(`member.membership.status.${subscription.status}`);
-  const period = billingPeriodProgress(subscription, now);
+  const upcoming = isUpcoming(subscription, now);
+  const statusLabel = upcoming
+    ? t('member.membership.startsOn', {
+        date: formatMediumDate(locale, subscription.currentPeriodStart),
+      })
+    : t(`member.membership.status.${subscription.status}`);
+  const period = upcoming ? NO_PERIOD : billingPeriodProgress(subscription, now);
   const percent = periodPercent(period);
 
   // "Active · 8 of 30 days left". The `{used}` placeholder is fed the days
@@ -154,7 +162,13 @@ export function HomeMembershipCard({
   const statusLine = [
     statusLabel,
     daysSentence,
-    isSetToCancel(subscription) ? t('member.membership.cancelNotice') : null,
+    isSetToCancel(subscription)
+      ? t(
+          isFollowed(subscription, data.subscriptions)
+            ? 'member.membership.nextBought'
+            : 'member.membership.cancelNotice',
+        )
+      : null,
   ]
     .filter((part): part is string => part !== null)
     .join(' · ');
@@ -267,8 +281,13 @@ export function ProfileMembershipCard({
     );
   }
 
-  const statusLabel = t(`member.membership.status.${subscription.status}`);
-  const period = billingPeriodProgress(subscription, now);
+  const upcoming = isUpcoming(subscription, now);
+  const statusLabel = upcoming
+    ? t('member.membership.startsOn', {
+        date: formatMediumDate(locale, subscription.currentPeriodStart),
+      })
+    : t(`member.membership.status.${subscription.status}`);
+  const period = upcoming ? NO_PERIOD : billingPeriodProgress(subscription, now);
   const percent = periodPercent(period);
   const frozen = isFrozen(subscription);
   const allowance = freezeAllowance(subscription);
@@ -292,7 +311,13 @@ export function ProfileMembershipCard({
   const statusLine = [
     dateLine,
     frozen ? null : daysSentence,
-    isSetToCancel(subscription) ? t('member.membership.cancelNotice') : null,
+    isSetToCancel(subscription)
+      ? t(
+          isFollowed(subscription, data.subscriptions)
+            ? 'member.membership.nextBought'
+            : 'member.membership.cancelNotice',
+        )
+      : null,
   ]
     .filter((part): part is string => part !== null)
     .join(' · ');
@@ -323,7 +348,7 @@ export function ProfileMembershipCard({
             testID: `${testID}-resume`,
           },
         ]
-      : allowance.offered && allowance.available
+      : allowance.offered && allowance.available && !upcoming
         ? [
             {
               label: t('member.profile.mobile.freeze'),

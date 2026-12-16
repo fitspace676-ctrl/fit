@@ -6,16 +6,15 @@ import {
   HttpCode,
   HttpStatus,
   Param,
-  Post,
+  Patch,
   UseGuards,
 } from '@nestjs/common';
 import { z } from 'zod';
 import {
   Permission,
-  purchaseCreditPackSchema,
+  updateMemberCreditPackSchema,
   type ListCreditPackCatalogueResponse,
   type ListCreditPacksResponse,
-  type PurchaseCreditPackResponse,
 } from '@fit/types';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { PermissionsGuard } from '../common/rbac/permissions.guard';
@@ -26,19 +25,17 @@ import { CreditPacksService } from './credit-packs.service';
  * Staff-console credit-pack surface (T5.8) — the desk-side counterpart to the
  * member self-service {@link CreditPacksController}.
  *
- * Lets staff read a member's remaining credit balance on the member-detail screen
- * and sell / grant a pack to a member who paid at the desk:
+ * Lets staff read a member's remaining credit balance on the member-detail screen.
+ * Selling one is the till's job (`POST /orders/pos-sale` with a `packId`): that is
+ * the only desk path, so every pack sold carries its payment method, branch and seller.
  *
  * - `GET  /admin/members/:id/credit-packs` — the member's usable packs (balance).
- * - `POST /admin/members/:id/credit-packs` — grant the pack named by `{ packId }`.
- * - `GET  /admin/credit-packs/catalogue`   — the gym's buyable packs, for the modal.
+ * - `PATCH /admin/members/:id/credit-packs/:packId` — move the day a pack lapses.
+ * - `GET  /admin/credit-packs/catalogue`   — the gym's buyable packs, for the till.
  *
  * Reads require {@link Permission.PtPackageRead} (held by OWNER / MANAGER /
- * RECEPTIONIST — the roles that can view billing); the grant write requires
- * {@link Permission.PtPackageSell} (OWNER / MANAGER / RECEPTIONIST), mirroring the T5.7 admin
- * freeze endpoint. Deliberately *not* the member's `CreditPackManage`, which staff
- * roles don't hold. The service runs on the tenant-scoped Prisma client, so no
- * handler passes a `gymId`; an unknown / cross-tenant member id is a
+ * RECEPTIONIST — the roles that can view billing). The service runs on the tenant-scoped
+ * Prisma client, so no handler passes a `gymId`; an unknown / cross-tenant member id is a
  * `404 MEMBER_NOT_FOUND`.
  */
 @Controller('admin')
@@ -59,25 +56,25 @@ export class AdminCreditPacksController {
   }
 
   /**
-   * `POST /admin/members/:id/credit-packs` — sell / grant the credit pack named by
-   * `{ packId }` to the member. Returns `201 { creditPackId }` with the minted
-   * pack. A plan that isn't a purchasable pack is a `422 PACK_UNAVAILABLE`; an
-   * unknown member is a `404 MEMBER_NOT_FOUND`.
+   * `PATCH /admin/members/:id/credit-packs/:packId` - move the day the member's
+   * pack lapses. Gated like editing the packs themselves, not like selling them:
+   * a free extension is the gym's decision, not the till's.
    */
-  @Post('members/:id/credit-packs')
-  @HttpCode(HttpStatus.CREATED)
-  @RequirePermissions(Permission.PtPackageSell)
-  async grantForMember(
+  @Patch('members/:id/credit-packs/:packId')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.PackageWrite)
+  async updateForMember(
     @Param('id') id: string,
+    @Param('packId') packId: string,
     @Body() body: unknown,
-  ): Promise<PurchaseCreditPackResponse> {
-    return this.creditPacks.grantPackForMember(id, parse(purchaseCreditPackSchema, body));
+  ): Promise<ListCreditPacksResponse> {
+    return this.creditPacks.updateMemberPack(id, packId, parse(updateMemberCreditPackSchema, body));
   }
 
   /**
    * `GET /admin/credit-packs/catalogue` — the gym's purchasable credit packs
-   * (finite, `ACTIVE` session plans), cheapest first, for the "Add credit" modal's
-   * picker. An empty list is a normal `200`.
+   * (finite, `ACTIVE` session plans), cheapest first, for the till's
+   * Services tab. An empty list is a normal `200`.
    */
   @Get('credit-packs/catalogue')
   @HttpCode(HttpStatus.OK)

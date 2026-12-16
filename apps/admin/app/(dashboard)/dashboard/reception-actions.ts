@@ -23,6 +23,8 @@ export interface CheckInOutcome {
   name: string;
   status: EligibilityStatus;
   planName: string | null;
+  /** When a membership that has not started yet begins (ISO). */
+  startsAt: string | null;
 }
 
 async function sessionHas(permission: Permission): Promise<boolean> {
@@ -79,7 +81,12 @@ export async function checkInMemberAction(
     revalidatePath('/dashboard');
     return {
       ok: true,
-      data: { name: eligibility.name, status: eligibility.status, planName: eligibility.planName },
+      data: {
+        name: eligibility.name,
+        status: eligibility.status,
+        planName: eligibility.planName,
+        startsAt: eligibility.startsAt,
+      },
     };
   } catch (error) {
     return {

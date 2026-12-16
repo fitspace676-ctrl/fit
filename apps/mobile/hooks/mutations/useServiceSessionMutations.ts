@@ -8,7 +8,7 @@
 
 import { useMutation, type UseMutationOptions } from '@tanstack/react-query';
 import type { BookServiceSessionResult } from '@fit/types';
-import { bookServiceSession } from '../../lib/api/service-sessions';
+import { bookServiceSession, cancelServiceSession } from '../../lib/api/service-sessions';
 import { invalidateFor } from './invalidation';
 import { requireGymId, useMutationDeps, type MutationDeps } from './deps';
 
@@ -43,4 +43,30 @@ export function bookServiceSessionMutationOptions(
  */
 export function useBookServiceSession() {
   return useMutation(bookServiceSessionMutationOptions(useMutationDeps()));
+}
+
+/** `POST /me/service-sessions/:id/cancel`. */
+export function cancelServiceSessionMutationOptions(
+  deps: MutationDeps,
+): UseMutationOptions<BookServiceSessionResult, Error, { sessionId: string }> {
+  return {
+    mutationKey: ['cancelServiceSession'],
+    retry: false,
+    mutationFn: (input) => {
+      requireGymId(deps.gymId, 'Cancelling a session');
+      return cancelServiceSession(input);
+    },
+    onSuccess: () => {
+      invalidateFor(
+        deps.queryClient,
+        requireGymId(deps.gymId, 'Cancelling a session'),
+        'cancelServiceSession',
+      );
+    },
+  };
+}
+
+/** Give up a session booked on a pack; the session stays on the pack. */
+export function useCancelServiceSession() {
+  return useMutation(cancelServiceSessionMutationOptions(useMutationDeps()));
 }

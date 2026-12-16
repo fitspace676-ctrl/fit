@@ -71,7 +71,19 @@ export function RenewalPayment({
             amount: formatMoney(payment.amount, payment.currency, locale),
           })}
         </Text>
-        {payment.dueAt ? (
+        {payment.nextPeriodStart && payment.nextPeriodEnd ? (
+          <Text testID="membership-next-period">
+            {t(
+              payment.nextPeriodStart === payment.dueAt
+                ? 'member.payment.renewalAfter'
+                : 'member.payment.renewalFromToday',
+              {
+                from: formatMediumDate(locale, payment.nextPeriodStart),
+                until: formatMediumDate(locale, payment.nextPeriodEnd),
+              },
+            )}
+          </Text>
+        ) : payment.dueAt ? (
           <Text>
             {t('member.payment.renewalDue', { date: formatMediumDate(locale, payment.dueAt) })}
           </Text>

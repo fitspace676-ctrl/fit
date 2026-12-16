@@ -1,11 +1,14 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { getTranslations } from 'next-intl/server';
 import {
   Permission,
+  createPackagePlanSchema,
   createServiceCategorySchema,
   createServiceSchema,
   roleHasPermission,
+  updatePackagePlanSchema,
   updateServiceSchema,
   type CreateServiceCategoryInput,
   type CreateServiceInput,
@@ -16,14 +19,19 @@ import {
 import {
   ApiError,
   archiveService,
+  createPackagePlan,
   createService,
   createServiceCategory,
   createUpload,
+  deactivatePackagePlan,
   deleteService,
   deleteServiceCategory,
+  fetchPackagePlan,
   fetchServiceCategories,
   fetchServiceStaff,
+  reactivatePackagePlan,
   restoreService,
+  updatePackagePlan,
   updateService,
   type SignedUploadResponse,
 } from '@/lib/api';
@@ -38,7 +46,7 @@ async function sessionHas(permission: Permission): Promise<boolean> {
 }
 
 /** Map a thrown API error to a short, staff-facing message. */
-function toMessage(error: unknown): string {
+async function toMessage(error: unknown): Promise<string> {
   if (error instanceof ApiError) {
     switch (error.message) {
       case 'SERVICE_NOT_FOUND':
@@ -59,6 +67,8 @@ function toMessage(error: unknown): string {
         return 'Archive the service before deleting it.';
       case 'SERVICE_HAS_SESSIONS':
         return 'This service has booked or completed sessions and cannot be deleted.';
+      case 'SERVICE_HAS_PACKS':
+        return (await getTranslations('admin.services.packs.errors'))('serviceHasPacks');
       default:
         return `Request failed (${error.status}): ${error.message}`;
     }
@@ -79,7 +89,7 @@ export async function createServiceAction(
     revalidatePath('/services');
     return { ok: true, data: { id: service.id } };
   } catch (error) {
-    return { ok: false, error: toMessage(error) };
+    return { ok: false, error: await toMessage(error) };
   }
 }
 
@@ -97,7 +107,7 @@ export async function updateServiceAction(
     revalidatePath('/services');
     return { ok: true, data: undefined };
   } catch (error) {
-    return { ok: false, error: toMessage(error) };
+    return { ok: false, error: await toMessage(error) };
   }
 }
 
@@ -108,7 +118,7 @@ export async function archiveServiceAction(id: string): Promise<ActionResult> {
     revalidatePath('/services');
     return { ok: true, data: undefined };
   } catch (error) {
-    return { ok: false, error: toMessage(error) };
+    return { ok: false, error: await toMessage(error) };
   }
 }
 
@@ -119,7 +129,7 @@ export async function restoreServiceAction(id: string): Promise<ActionResult> {
     revalidatePath('/services');
     return { ok: true, data: undefined };
   } catch (error) {
-    return { ok: false, error: toMessage(error) };
+    return { ok: false, error: await toMessage(error) };
   }
 }
 
@@ -130,7 +140,7 @@ export async function deleteServiceAction(id: string): Promise<ActionResult> {
     revalidatePath('/services');
     return { ok: true, data: undefined };
   } catch (error) {
-    return { ok: false, error: toMessage(error) };
+    return { ok: false, error: await toMessage(error) };
   }
 }
 
@@ -148,7 +158,7 @@ export async function requestServiceCoverUploadAction(input: {
   try {
     return { ok: true, data: await createUpload({ ...input, entity: 'services' }) };
   } catch (error) {
-    return { ok: false, error: toMessage(error) };
+    return { ok: false, error: await toMessage(error) };
   }
 }
 
@@ -158,7 +168,7 @@ export async function fetchServiceStaffAction(): Promise<ActionResult<ServiceSta
   try {
     return { ok: true, data: (await fetchServiceStaff()).data };
   } catch (error) {
-    return { ok: false, error: toMessage(error) };
+    return { ok: false, error: await toMessage(error) };
   }
 }
 
@@ -168,7 +178,7 @@ export async function fetchServiceCategoriesAction(): Promise<ActionResult<Servi
   try {
     return { ok: true, data: (await fetchServiceCategories()).data };
   } catch (error) {
-    return { ok: false, error: toMessage(error) };
+    return { ok: false, error: await toMessage(error) };
   }
 }
 
@@ -185,7 +195,7 @@ export async function createServiceCategoryAction(
     revalidatePath('/services');
     return { ok: true, data: category };
   } catch (error) {
-    return { ok: false, error: toMessage(error) };
+    return { ok: false, error: await toMessage(error) };
   }
 }
 
@@ -196,6 +206,85 @@ export async function deleteServiceCategoryAction(id: string): Promise<ActionRes
     revalidatePath('/services');
     return { ok: true, data: undefined };
   } catch (error) {
-    return { ok: false, error: toMessage(error) };
+    return { ok: false, error: await toMessage(error) };
+  }
+}
+
+/** What the pack drawer edits; everything else about the plan keeps its value. */
+export interface ServicePackInput {
+  name: string;
+  serviceId: string;
+  sessionCount: number;
+  priceAmount: number;
+  creditValidityDays: number | null;
+}
+
+async function packErrorMessage(error: unknown): Promise<string> {
+  const t = await getTranslations('admin.services.packs.errors');
+  if (error instanceof ApiError) {
+    switch (error.message) {
+      case 'PACKAGE_PLAN_NOT_FOUND':
+        return t('notFound');
+      case 'SERVICE_INVALID':
+        return t('serviceInvalid');
+      case 'PACK_SESSIONS_REQUIRED':
+        return t('invalid');
+      default:
+        return t('failed', { status: error.status, message: error.message });
+    }
+  }
+  return error instanceof Error ? error.message : t('failed', { status: 0, message: '' });
+}
+
+/**
+ * Create (`id` null) or edit a pack of sessions with one service. It is a
+ * one-time package plan; an edit re-sends the plan's own description, features and
+ * branch, because the API writes the whole profile and this form shows only part.
+ */
+export async function saveServicePackAction(
+  id: string | null,
+  input: ServicePackInput,
+): Promise<ActionResult<{ id: string }>> {
+  const t = await getTranslations('admin.services.packs.errors');
+  if (!(await sessionHas(Permission.PackageWrite))) return { ok: false, error: t('notAuthorized') };
+  const fields = { ...input, billingInterval: 'ONE_TIME' as const };
+  try {
+    if (id === null) {
+      const parsed = createPackagePlanSchema.safeParse({ ...fields, locationId: null });
+      if (!parsed.success) return { ok: false, error: t('invalid') };
+      const plan = await createPackagePlan(parsed.data);
+      revalidatePath('/services');
+      return { ok: true, data: { id: plan.id } };
+    }
+    const current = await fetchPackagePlan(id);
+    const parsed = updatePackagePlanSchema.safeParse({
+      ...fields,
+      description: current.description,
+      features: current.features,
+      popular: current.popular,
+      locationId: current.locationId,
+    });
+    if (!parsed.success) return { ok: false, error: t('invalid') };
+    await updatePackagePlan(id, parsed.data);
+    revalidatePath('/services');
+    return { ok: true, data: { id } };
+  } catch (error) {
+    return { ok: false, error: await packErrorMessage(error) };
+  }
+}
+
+/** Take a pack off sale, or put it back. Packs already sold keep working. */
+export async function setServicePackActiveAction(
+  id: string,
+  active: boolean,
+): Promise<ActionResult> {
+  const t = await getTranslations('admin.services.packs.errors');
+  if (!(await sessionHas(Permission.PackageWrite))) return { ok: false, error: t('notAuthorized') };
+  try {
+    await (active ? reactivatePackagePlan(id) : deactivatePackagePlan(id));
+    revalidatePath('/services');
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return { ok: false, error: await packErrorMessage(error) };
   }
 }

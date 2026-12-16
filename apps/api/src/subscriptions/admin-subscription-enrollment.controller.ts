@@ -2,16 +2,23 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Get,
   HttpCode,
   HttpStatus,
+  Param,
+  Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { z } from 'zod';
 import {
   Permission,
   adminEnrollSubscriptionSchema,
+  changeSubscriptionStartSchema,
+  subscriptionRenewalQuerySchema,
   type EnrollSubscriptionResponse,
+  type SubscriptionRenewalPreview,
 } from '@fit/types';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { RateLimit, RATE_LIMITS } from '../common/rate-limit/rate-limit.decorator';
@@ -51,6 +58,34 @@ export class AdminSubscriptionEnrollmentController {
   async enroll(@Body() body: unknown): Promise<EnrollSubscriptionResponse> {
     const input = parse(adminEnrollSubscriptionSchema, body);
     return this.enrollment.enrollMember(input.memberId, input.planId);
+  }
+
+  /**
+   * `GET /admin/subscriptions/enroll/renewal?memberId&planId` - whether selling this plan to
+   * this member extends a membership they hold, and to when. The till shows it before
+   * the money is taken and sends `from` back as the sale's `renewFrom`.
+   */
+  @Get('enroll/renewal')
+  @RequirePermissions(Permission.MembershipSell)
+  async renewal(@Query() query: unknown): Promise<SubscriptionRenewalPreview> {
+    const input = parse(subscriptionRenewalQuerySchema, query);
+    return this.enrollment.previewRenewal(input.memberId, input.planId);
+  }
+
+  /**
+   * `PATCH /admin/subscriptions/:id/start-date` - move the start of a membership bought
+   * for later. Failure modes: `404 SUBSCRIPTION_NOT_FOUND`, `409
+   * SUBSCRIPTION_ALREADY_STARTED`, `409 ALREADY_SUBSCRIBED` (it would run alongside the
+   * same plan) and `422 START_DATE_INVALID`.
+   */
+  @Patch(':id/start-date')
+  @RequirePermissions(Permission.MembershipManage)
+  async changeStart(
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<EnrollSubscriptionResponse> {
+    const { startDate } = parse(changeSubscriptionStartSchema, body);
+    return this.enrollment.changeStart(id, startDate);
   }
 }
 

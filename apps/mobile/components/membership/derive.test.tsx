@@ -173,6 +173,10 @@ describe('credit packs', () => {
       remainingCredits: 10,
       expiresAt: null,
       planTitle: null,
+      serviceId: null,
+      serviceName: null,
+      staffName: null,
+      reservedCredits: 0,
       ...overrides,
     };
   }

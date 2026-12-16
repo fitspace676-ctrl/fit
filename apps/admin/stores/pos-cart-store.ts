@@ -29,6 +29,8 @@ export interface CartItem {
   planId?: string;
   /** Set when this line is a catalogue **service** — the API records it on the order item. */
   serviceId?: string;
+  /** Set when this line is a **pack** of sessions, which the sale gives to the attached member. */
+  packId?: string;
   /** Display name captured at add-time so the cart renders without a re-fetch. */
   name: string;
   /** Unit price in the currency's minor units, captured at add-time. */
@@ -57,6 +59,8 @@ export interface AddItemInput {
   planId?: string;
   /** Set to sell a catalogue service on this line — see {@link CartItem.serviceId}. */
   serviceId?: string;
+  /** Set to sell a pack of sessions on this line — see {@link CartItem.packId}. */
+  packId?: string;
 }
 
 /** Variants of one product are independently editable cart lines. */
@@ -201,7 +205,7 @@ export const usePosCart = create<PosCartState>((set) => ({
       if (existing) {
         // A membership can't be bought twice on one sale — enrolment refuses a member
         // who already holds a live subscription — so its quantity stays at one.
-        if (product.planId) {
+        if (product.planId || product.packId) {
           return state;
         }
         return {
@@ -212,9 +216,12 @@ export const usePosCart = create<PosCartState>((set) => ({
       }
       // One membership per sale, for the same reason: adding a second replaces the
       // first rather than queueing an enrolment that is bound to fail.
+      // A pack likewise: one order stands behind one pack.
       const withoutOtherMembership = product.planId
         ? state.items.filter((item) => !item.planId)
-        : state.items;
+        : product.packId
+          ? state.items.filter((item) => !item.packId)
+          : state.items;
       return {
         items: [
           ...withoutOtherMembership,
@@ -229,6 +236,7 @@ export const usePosCart = create<PosCartState>((set) => ({
             // omitted by mistake".
             planId: product.planId,
             serviceId: product.serviceId,
+            packId: product.packId,
             name: product.name,
             unitPrice: product.unitPrice,
             currency: product.currency,
@@ -248,7 +256,10 @@ export const usePosCart = create<PosCartState>((set) => ({
         return { items: state.items.filter((item) => cartItemKey(item) !== lineKey) };
       }
       return {
-        items: state.items.map((item) => (cartItemKey(item) === lineKey ? { ...item, qty } : item)),
+        // A membership or a pack is sold once per sale, so its quantity stays at one.
+        items: state.items.map((item) =>
+          cartItemKey(item) === lineKey && !item.planId && !item.packId ? { ...item, qty } : item,
+        ),
       };
     }),
 

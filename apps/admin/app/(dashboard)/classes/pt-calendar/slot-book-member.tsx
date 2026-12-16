@@ -128,10 +128,13 @@ function initials(label: string): string {
  * and book one onto the slot, the same way a member books it in the portal.
  */
 export function SlotBookMember({
+  packOnly,
   onBook,
   bookingMemberId,
   busy,
 }: {
+  /** Opened for pack holders: the member needs a pack. */
+  packOnly: boolean;
   onBook: (memberId: string) => void;
   /** The member whose booking is in flight, if any - its row shows a spinner. */
   bookingMemberId: string | null;
@@ -190,7 +193,7 @@ export function SlotBookMember({
         autoComplete="off"
       />
       {!trimmed ? (
-        <p {...stylex.props(styles.hint)}>{t('hint')}</p>
+        <p {...stylex.props(styles.hint)}>{t(packOnly ? 'hintPack' : 'hint')}</p>
       ) : searching ? (
         <p {...stylex.props(styles.hint)}>{t('searching')}</p>
       ) : searchError ? (

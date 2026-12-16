@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import * as stylex from '@stylexjs/stylex';
 import {
   MAX_FREEZE_DURATION_DAYS,
-  type CreditPackCatalogueEntry,
+  MAX_START_DAYS_AHEAD,
   type CreditPackSummary,
   type MemberActivity,
   type MemberActivityKind,
@@ -20,10 +20,12 @@ import { adminPath } from '@/lib/base-path';
 import { useTheme } from '@/components/theme/theme-provider';
 import {
   addMemberNoteAction,
+  extendMemberCreditPackAction,
+  changeMemberSubscriptionStartAction,
   freezeMemberSubscriptionAction,
-  grantMemberCreditPackAction,
   unfreezeMemberSubscriptionAction,
 } from '../actions';
+import { addDays, zonedDayStart, zonedIsoDate } from '../../classes/schedule/week';
 import { useGymTimeZone } from '@/components/gym-timezone';
 import { createDateTimeFormat, createNumberFormat, defaultLocale } from '@fit/i18n';
 
@@ -129,6 +131,9 @@ const styles = stylex.create({
   rowMin: {
     minWidth: 0,
   },
+  // The card sits in a narrow column: the name takes a line of its own.
+  packRow: { flexWrap: 'wrap' },
+  packText: { flexBasis: '100%', minWidth: 0 },
   rowTitle: {
     margin: 0,
     fontWeight: 500,
@@ -751,16 +756,17 @@ export function MemberTabs({
   member,
   canManageMembership,
   canSellCredits,
+  canExtendPacks,
   creditPacks,
-  creditCatalogue,
 }: {
   member: MemberDetail;
   /** `MembershipManage` — freeze / resume the current plan. */
   canManageMembership: boolean;
   /** `PtPackageSell` — the "Add credit" purchase. */
   canSellCredits: boolean;
+  /** `PackageWrite` - move the day a pack lapses. */
+  canExtendPacks: boolean;
   creditPacks: CreditPackSummary[];
-  creditCatalogue: CreditPackCatalogueEntry[];
 }) {
   const t = useTranslations('admin.members');
   const { theme } = useTheme();
@@ -799,8 +805,8 @@ export function MemberTabs({
             member={member}
             canManageMembership={canManageMembership}
             canSellCredits={canSellCredits}
+            canExtendPacks={canExtendPacks}
             creditPacks={creditPacks}
-            creditCatalogue={creditCatalogue}
             t={t}
             locale={locale}
           />
@@ -940,7 +946,11 @@ function MembershipSummaryCard({
   return (
     <Card padding="none" xstyle={styles.cardTight}>
       <h3 {...stylex.props(styles.sectionLabel)}>
-        {first?.periodEnded ? t('detail.lastMembership') : t('detail.currentMembership')}
+        {first?.upcoming
+          ? t('detail.upcomingMembership')
+          : first?.periodEnded
+            ? t('detail.lastMembership')
+            : t('detail.currentMembership')}
       </h3>
       {first ? (
         plans.map(
@@ -963,7 +973,7 @@ function MembershipSummaryCard({
                   value={`${formatAmount(plan.priceAmount, plan.currency)}`}
                 />
                 <FieldRow
-                  label={t('detail.startDate')}
+                  label={plan.upcoming ? t('detail.startsOn') : t('detail.startDate')}
                   value={formatDate(plan.currentPeriodStart, locale, timeZone)}
                 />
                 {/* An ended period is the day it ran out, not a term still running. */}
@@ -1061,16 +1071,17 @@ function MembershipPanel({
   member,
   canManageMembership,
   canSellCredits,
+  canExtendPacks,
   creditPacks,
-  creditCatalogue,
   t,
   locale,
 }: {
   member: MemberDetail;
   canManageMembership: boolean;
   canSellCredits: boolean;
+  /** `PackageWrite` - move the day a pack lapses. */
+  canExtendPacks: boolean;
   creditPacks: CreditPackSummary[];
-  creditCatalogue: CreditPackCatalogueEntry[];
   t: T;
   locale: string;
 }) {
@@ -1097,8 +1108,8 @@ function MembershipPanel({
         <CreditsCard
           memberId={member.id}
           packs={creditPacks}
-          catalogue={creditCatalogue}
           canSellCredits={canSellCredits}
+          canExtendPacks={canExtendPacks}
           t={t}
           locale={locale}
         />
@@ -1130,7 +1141,9 @@ function PreviousMembershipsCard({
               <div {...stylex.props(styles.rowMin)}>
                 <p {...stylex.props(styles.rowTitle)}>{sub.planName}</p>
                 <p {...stylex.props(styles.rowSub)}>
-                  {t('detail.subStarted', { date: formatDate(sub.startedAt, locale, timeZone) })}
+                  {t(sub.upcoming ? 'detail.subStarts' : 'detail.subStarted', {
+                    date: formatDate(sub.startedAt, locale, timeZone),
+                  })}
                   {sub.renewsAt
                     ? t(sub.periodEnded ? 'detail.subEnded' : 'detail.subRenews', {
                         date: formatDate(sub.renewsAt, locale, timeZone),
@@ -1140,7 +1153,11 @@ function PreviousMembershipsCard({
               </div>
               {/* A stale ACTIVE whose period is over reads as what it is. */}
               <span {...stylex.props(styles.rowStatus)}>
-                {sub.periodEnded ? t('detail.subStatusEnded') : sub.status}
+                {sub.upcoming
+                  ? t('detail.subStatusUpcoming')
+                  : sub.periodEnded
+                    ? t('detail.subStatusEnded')
+                    : sub.status}
               </span>
             </li>
           ))}
@@ -1219,7 +1236,11 @@ function CurrentPlanCard({
   return (
     <Card padding="none" xstyle={styles.card}>
       <h3 {...stylex.props(styles.sectionLabel)}>
-        {plan.periodEnded ? t('detail.lastMembership') : t('detail.currentPlan')}
+        {plan.upcoming
+          ? t('detail.upcomingMembership')
+          : plan.periodEnded
+            ? t('detail.lastMembership')
+            : t('detail.currentPlan')}
       </h3>
 
       <div {...stylex.props(styles.planNameRow)}>
@@ -1243,7 +1264,18 @@ function CurrentPlanCard({
 
       {/* A period that is over has nothing left to count down and nothing to
           freeze: it says when it ended, the same fact the roster and the door act on. */}
-      {plan.periodEnded ? (
+      {plan.upcoming ? (
+        <>
+          <p {...stylex.props(styles.mutedText)}>
+            {t('detail.startsOnDate', {
+              date: formatDate(plan.currentPeriodStart, locale, timeZone),
+            })}
+          </p>
+          {canManageMembership ? (
+            <ChangeStartControl plan={plan} memberId={memberId} timeZone={timeZone} t={t} />
+          ) : null}
+        </>
+      ) : plan.periodEnded ? (
         <p {...stylex.props(styles.mutedText)}>
           {t('detail.endedOnDate', { date: formatDate(plan.currentPeriodEnd, locale, timeZone) })}
         </p>
@@ -1273,6 +1305,97 @@ function CurrentPlanCard({
         </>
       )}
     </Card>
+  );
+}
+
+/** Moves the start of a membership bought for later; today puts it in force at once. */
+function ChangeStartControl({
+  plan,
+  memberId,
+  timeZone,
+  t,
+}: {
+  plan: MemberCurrentPlan;
+  memberId: string;
+  timeZone: string;
+  t: T;
+}) {
+  const { toast } = useToast();
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [open, setOpen] = useState(false);
+  const [day, setDay] = useState('');
+  const gymDay = (at: Date) =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(at);
+  const today = gymDay(new Date());
+
+  function submit(): void {
+    startTransition(async () => {
+      const result = await changeMemberSubscriptionStartAction(memberId, plan.subscriptionId, day);
+      if (result.ok) {
+        setOpen(false);
+        toast(t('detail.startChanged'), { tone: 'success', icon: 'check' });
+        router.refresh();
+      } else {
+        toast(result.error, { tone: 'danger', icon: 'info' });
+      }
+    });
+  }
+
+  return (
+    <>
+      <div {...stylex.props(styles.btnRow)}>
+        <Button
+          variant="secondary"
+          size="inline"
+          icon={<Icon name="clock" {...stylex.props(styles.kitGlyph)} />}
+          onClick={() => {
+            setDay(gymDay(new Date(plan.currentPeriodStart)));
+            setOpen(true);
+          }}
+          label={t('detail.changeStartShort')}
+        />
+      </div>
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title={t('detail.changeStart')}
+        description={t('detail.changeStartBody')}
+        actions={
+          <>
+            <Button
+              variant="ghost"
+              size="block"
+              onClick={() => setOpen(false)}
+              disabled={pending}
+              label={t('actions.cancel')}
+            />
+            <Button
+              variant="primary"
+              size="block"
+              onClick={submit}
+              disabled={day === ''}
+              loading={pending}
+              label={pending ? t('form.saving') : t('detail.changeStartSave')}
+            />
+          </>
+        }
+      >
+        <Field
+          label={t('detail.startDate')}
+          type="date"
+          min={today}
+          max={gymDay(new Date(Date.now() + MAX_START_DAYS_AHEAD * DAY_MS))}
+          value={day}
+          onChange={(event) => setDay(event.target.value)}
+        />
+      </Dialog>
+    </>
   );
 }
 
@@ -1421,25 +1544,22 @@ function PlanFreezeControls({
 
 /**
  * The "Credits" panel (T5.8) — the member's remaining class-credit balance and,
- * for `BillingManage` staff, an "Add credit" modal that sells / grants a pack from
- * the gym's catalogue. Balance is the sum of `remainingCredits` across the member's
- * usable packs (each shown as a row with its remaining / total and expiry). Choosing
- * a pack posts to `POST /admin/members/:id/credit-packs` via the grant action, then
- * refreshes so the new balance shows. Non-billing staff see the balance read-only;
- * a gym with no packs on sale shows no "Add credit" button.
+ * for staff who sell, a button that opens the till with the member attached. Balance is the sum of `remainingCredits` across the member's
+ * usable packs (each shown as a row with its remaining / total and expiry).
  */
 function CreditsCard({
   memberId,
   packs,
-  catalogue,
   canSellCredits,
+  canExtendPacks,
   t,
   locale,
 }: {
   memberId: string;
   packs: CreditPackSummary[];
-  catalogue: CreditPackCatalogueEntry[];
   canSellCredits: boolean;
+  /** `PackageWrite` - move the day a pack lapses. */
+  canExtendPacks: boolean;
   t: T;
   locale: string;
 }) {
@@ -1447,23 +1567,28 @@ function CreditsCard({
   const { toast } = useToast();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [open, setOpen] = useState(false);
-  const [grantingId, setGrantingId] = useState<string | null>(null);
 
-  const totalRemaining = packs.reduce((sum, pack) => sum + pack.remainingCredits, 0);
-  const canBuy = canSellCredits && catalogue.length > 0;
+  // Class credits are one pot; sessions with a trainer are counted pack by pack.
+  const classPacks = packs.filter((pack) => !pack.serviceId);
+  const totalRemaining = classPacks.reduce((sum, pack) => sum + pack.remainingCredits, 0);
+  const [extending, setExtending] = useState<CreditPackSummary | null>(null);
+  const [extendDate, setExtendDate] = useState('');
 
-  function grant(pack: CreditPackCatalogueEntry): void {
-    setGrantingId(pack.id);
+  function openExtend(pack: CreditPackSummary): void {
+    setExtendDate(zonedIsoDate(pack.expiresAt ? new Date(pack.expiresAt) : new Date(), timeZone));
+    setExtending(pack);
+  }
+
+  function extend(): void {
+    if (!extending || extendDate === '') return;
+    // Usable through the whole chosen day, on the gym's clock.
+    const next = addDays(new Date(`${extendDate}T00:00:00.000Z`), 1);
+    const expiresAt = new Date(zonedDayStart(next, timeZone).getTime() - 1000).toISOString();
     startTransition(async () => {
-      const result = await grantMemberCreditPackAction(memberId, pack.id);
-      setGrantingId(null);
+      const result = await extendMemberCreditPackAction(memberId, extending.id, expiresAt);
       if (result.ok) {
-        setOpen(false);
-        toast(t('detail.creditGranted', { count: pack.sessionCount }), {
-          tone: 'success',
-          icon: 'check',
-        });
+        setExtending(null);
+        toast(t('detail.packExtended'), { tone: 'success', icon: 'check' });
         router.refresh();
       } else {
         toast(result.error, { tone: 'danger', icon: 'info' });
@@ -1475,7 +1600,9 @@ function CreditsCard({
     <Card padding="none" xstyle={styles.card}>
       <div {...stylex.props(styles.cardHead)}>
         <h3 {...stylex.props(styles.sectionLabel)}>{t('detail.credits')}</h3>
-        <span {...stylex.props(styles.balance)}>{totalRemaining}</span>
+        {classPacks.length > 0 || packs.length === 0 ? (
+          <span {...stylex.props(styles.balance)}>{totalRemaining}</span>
+        ) : null}
       </div>
 
       {packs.length === 0 ? (
@@ -1483,17 +1610,26 @@ function CreditsCard({
       ) : (
         <ul {...stylex.props(styles.list)}>
           {packs.map((pack) => (
-            <li key={pack.id} {...stylex.props(styles.row)}>
-              <div {...stylex.props(styles.rowMin)}>
-                <p {...stylex.props(styles.rowTitleTrunc)}>
-                  {pack.planTitle ?? t('detail.creditPack')}
-                </p>
+            <li key={pack.id} {...stylex.props(styles.row, styles.packRow)}>
+              <div {...stylex.props(styles.packText)}>
+                <p {...stylex.props(styles.rowTitle)}>{pack.planTitle ?? t('detail.creditPack')}</p>
                 <p {...stylex.props(styles.rowSub)}>
-                  {pack.expiresAt
-                    ? t('detail.creditExpires', {
-                        date: formatDate(pack.expiresAt, locale, timeZone),
-                      })
-                    : t('detail.creditNoExpiry')}
+                  {[
+                    pack.staffName,
+                    pack.reservedCredits > 0
+                      ? t('detail.packReserved', { count: pack.reservedCredits })
+                      : null,
+                    !pack.expiresAt
+                      ? t('detail.creditNoExpiry')
+                      : t(
+                          new Date(pack.expiresAt).getTime() <= Date.now()
+                            ? 'detail.packLapsed'
+                            : 'detail.creditExpires',
+                          { date: formatDate(pack.expiresAt, locale, timeZone) },
+                        ),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </p>
               </div>
               <span {...stylex.props(styles.rowStatusMono)}>
@@ -1502,52 +1638,62 @@ function CreditsCard({
                   total: pack.totalCredits,
                 })}
               </span>
+              {canExtendPacks && pack.serviceId ? (
+                <Button
+                  variant="ghost"
+                  size="inline"
+                  onClick={() => openExtend(pack)}
+                  disabled={pending}
+                  label={t('detail.packChangeExpiry')}
+                />
+              ) : null}
             </li>
           ))}
         </ul>
       )}
 
       {canSellCredits ? (
+        // Sold at the till, so the payment method, branch and seller are recorded.
         <Button
           variant="secondary"
           size="inline"
           icon={<Icon name="plus" {...stylex.props(styles.kitGlyph)} />}
-          onClick={() => setOpen(true)}
-          disabled={!canBuy || pending}
-          title={canBuy ? undefined : t('detail.noCreditPacksOnSale')}
+          onClick={() => router.push(`/pos?member=${encodeURIComponent(memberId)}`)}
           label={t('detail.addCredit')}
         />
       ) : null}
 
       <Dialog
-        open={open}
-        onClose={() => (pending ? undefined : setOpen(false))}
-        title={t('detail.addCreditModalTitle')}
-        description={t('detail.addCreditModalBody')}
+        open={extending !== null}
+        onClose={() => (pending ? undefined : setExtending(null))}
+        title={t('detail.packExpiryTitle')}
+        description={t('detail.packExpiryBody', { name: extending?.planTitle ?? '' })}
+        actions={
+          <>
+            <Button
+              variant="ghost"
+              size="block"
+              onClick={() => setExtending(null)}
+              disabled={pending}
+              label={t('actions.cancel')}
+            />
+            <Button
+              variant="primary"
+              size="block"
+              onClick={extend}
+              loading={pending}
+              disabled={extendDate === ''}
+              label={pending ? t('form.saving') : t('detail.packExpirySave')}
+            />
+          </>
+        }
       >
-        <ul {...stylex.props(styles.list)}>
-          {catalogue.map((pack) => (
-            <li key={pack.id} {...stylex.props(styles.row)}>
-              <div {...stylex.props(styles.rowMin)}>
-                <p {...stylex.props(styles.rowTitleTrunc)}>{pack.name}</p>
-                <p {...stylex.props(styles.rowSub)}>
-                  {t('detail.creditPackMeta', {
-                    count: pack.sessionCount,
-                    price: formatAmount(pack.priceAmount, pack.currency),
-                  })}
-                </p>
-              </div>
-              <Button
-                variant="primary"
-                size="inline"
-                onClick={() => grant(pack)}
-                disabled={pending}
-                loading={grantingId === pack.id}
-                label={grantingId === pack.id ? t('form.saving') : t('detail.sell')}
-              />
-            </li>
-          ))}
-        </ul>
+        <Field
+          label={t('detail.packExpiryDate')}
+          type="date"
+          value={extendDate}
+          onChange={(event) => setExtendDate(event.target.value)}
+        />
       </Dialog>
     </Card>
   );

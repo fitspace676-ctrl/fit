@@ -112,6 +112,9 @@ function creditPack(overrides: Partial<CreditPackCatalogueEntry> = {}): CreditPa
     currency: 'GEL',
     sessionCount: 5,
     validityDays: 90,
+    serviceId: null,
+    serviceName: null,
+    staffName: null,
     ...overrides,
   };
 }
@@ -225,12 +228,17 @@ describe('what this screen must never offer', () => {
     expect(getByText('Access until')).toBeTruthy();
   });
 
-  it('has NO change-plan button while a plan is live', async () => {
-    // `POST /subscriptions` answers `409 ALREADY_SUBSCRIBED` for a live
-    // membership. A button whose only outcome is an error is not a button.
-    const { findByTestId, queryByTestId } = renderApp(<MembershipScreen />);
-    await findByTestId('membership-card', {}, WAIT);
-    expect(queryByTestId('membership-card-manage')).toBeNull();
+  it('offers another membership while one is live: to follow it, or for a later day', async () => {
+    const { findByTestId, getByTestId, queryByTestId } = renderApp(<MembershipScreen />);
+    fireEvent.press(await findByTestId('membership-card-manage', {}, WAIT));
+    await waitFor(() => {
+      expect(getByTestId('plan-sheet-plan-plan_1')).toBeTruthy();
+    }, WAIT);
+    fireEvent.press(getByTestId('plan-sheet-plan-plan_1'));
+    expect(getByTestId('plan-sheet-start-choice-AFTER')).toBeSelected();
+    expect(queryByTestId('plan-sheet-start')).toBeNull();
+    fireEvent.press(getByTestId('plan-sheet-start-choice-DATE'));
+    expect(getByTestId('plan-sheet-start')).toBeTruthy();
   });
 
   it('DOES offer the plan chooser when there is no live plan', async () => {
@@ -457,7 +465,7 @@ describe('the chrome', () => {
       'Premium',
       'This period',
       'Pause membership',
-      'PT credits',
+      'Class credits',
     ]);
   });
 
@@ -493,6 +501,22 @@ it('shows manual Pay only when canPayNow', async () => {
   const view = renderApp(<MembershipScreen />);
   await waitFor(() => expect(view.getByTestId('membership-card')).toBeTruthy(), WAIT);
   expect(view.queryByTestId('membership-pay')).toBeNull();
+});
+it('says when the extended period starts and ends', async () => {
+  mockGetMySubscription.mockResolvedValue(
+    membership(
+      subscription({
+        payment: {
+          ...manualPayment,
+          nextPeriodStart: manualPayment.dueAt,
+          nextPeriodEnd: '2026-12-20T00:00:00Z',
+        },
+      }),
+    ),
+  );
+  const view = renderApp(<MembershipScreen />);
+  const line = await view.findByTestId('membership-next-period');
+  expect(line).toHaveTextContent(/Nov 20, 2026.*Dec 20, 2026/);
 });
 it('pays the next period through the payment browser', async () => {
   mockGetMySubscription.mockResolvedValue(membership(subscription({ payment: manualPayment })));

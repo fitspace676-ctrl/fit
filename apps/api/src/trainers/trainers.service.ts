@@ -95,13 +95,14 @@ export class TrainersService {
       take: SCHEDULE_LIMIT,
     });
     // The trainer's open service slots (personal training) are sessions too —
-    // the ones a member can actually book from here.
+    // the ones anyone can book from here, so not those opened for pack holders.
     const slots = row.staffId
       ? await this.prisma.client.serviceSession.findMany({
           where: {
             gymId: query.gymId,
             staffId: row.staffId,
             status: ServiceSessionStatus.OPEN,
+            packOnly: false,
             startsAt: { gte: new Date() },
           },
           select: {

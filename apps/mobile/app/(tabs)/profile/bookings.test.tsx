@@ -192,14 +192,11 @@ describe('cancelling', () => {
     expect(queryByTestId('bookings-cancel-past1')).toBeNull();
   });
 
-  it('offers NO cancel on a PT session — a member cannot release one', async () => {
-    // `admin/service-sessions/:id/cancel` is `ClassWrite`; a MEMBER token does
-    // not hold it (plan §7). A button here would be a guaranteed 403.
+  it('opens the service from a PT session, and cancels nothing here', async () => {
     const { findByTestId, queryByTestId } = renderApp(<BookingsScreen />);
-    await findByTestId('bookings-session-ss_1', {}, WAIT);
+    const row = await findByTestId('bookings-session-ss_1', {}, WAIT);
     expect(queryByTestId('bookings-cancel-ss_1')).toBeNull();
-    // …and the row is not even pressable, so there is nothing to discover.
-    expect(queryByTestId('bookings-session-ss_1')?.props.accessibilityRole).not.toBe('button');
+    expect(row.props.accessibilityRole).toBe('button');
   });
 });
 

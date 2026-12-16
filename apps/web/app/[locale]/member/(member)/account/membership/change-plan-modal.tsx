@@ -9,13 +9,22 @@ import {
   Banner,
   Button,
   ButtonLink,
+  DateField,
   Dialog,
   EmptyState,
   Spinner,
 } from '@/src/components/ui/kit';
 import * as stylex from '@stylexjs/stylex';
 import { useLocale, useTranslations } from 'next-intl';
-import type { SignupCatalogueResponse, SubscriptionPlanSummary } from '@fit/types';
+import {
+  MAX_START_DAYS_AHEAD,
+  membershipStartChoices,
+  START_DATE_INVALID_CODE,
+  type MembershipStartChoice,
+  type SignupCatalogueResponse,
+  type SubscriptionPlanSummary,
+} from '@fit/types';
+import { createDateTimeFormat } from '@fit/i18n';
 import { useRouter } from '@/src/i18n/navigation';
 import { Icon } from '@/src/components/ui';
 import { CheckoutError, createCheckout, fetchSignupCatalogue } from '@/lib/signup';
@@ -107,12 +116,6 @@ const styles = stylex.create({
     borderColor: 'var(--color-accent)',
     backgroundColor: 'var(--color-accent-muted)',
   },
-  // The member's live plan is listed but not offered: switching to the plan you
-  // are already on is a charge for nothing.
-  planCurrent: {
-    cursor: 'default',
-    backgroundColor: 'var(--fc-tile)',
-  },
   planText: {
     minWidth: 0,
     flex: 1,
@@ -159,6 +162,7 @@ const styles = stylex.create({
     flexDirection: 'column',
     gap: '0.5rem',
   },
+  startBlock: { paddingInline: '1rem', paddingBlock: '0.75rem' },
   branchLabel: {
     fontSize: '0.6875rem',
     fontWeight: 600,
@@ -244,19 +248,39 @@ const styles = stylex.create({
   },
 });
 
+export interface HeldMembership {
+  planId: string | null;
+  /** ISO instant it ends. */
+  until: string;
+}
+
+/** The `YYYY-MM-DD` an instant falls on in the gym's zone. */
+function gymDay(at: Date | string, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(at));
+}
+
 export interface ChangePlanModalProps {
   open: boolean;
   onClose: () => void;
   /** The tenant whose catalogue to read, resolved from the Host on the server. */
   gymId: string | null;
-  /** The member's running plans, marked rather than offered: the same plan can't be bought twice. */
-  currentPlanIds: string[];
+  /** The memberships the member holds, with the day each ends: a held plan is sold to follow it. */
+  held: HeldMembership[];
+  /** The gym's clock: a start date is a day on its calendar. */
+  timeZone: string;
   /** Whether the member has a plan at all — switches the verb on the button. */
   hasMembership: boolean;
 }
 
 /** How far the flow has got. `error` rides alongside the picker, inline. */
-type Flow = { step: 'picking'; error: string | null } | { step: 'done'; title: string };
+type Flow =
+  | { step: 'picking'; error: string | null }
+  | { step: 'done'; title: string; startsOn: string | null };
 
 /**
  * Change (or start) a membership, in place. Reads the gym's catalogue, lists its
@@ -268,10 +292,12 @@ export function ChangePlanModal({
   open,
   onClose,
   gymId,
-  currentPlanIds,
+  held,
+  timeZone,
   hasMembership,
 }: ChangePlanModalProps) {
   const t = useTranslations('member.membership');
+  const tDate = useTranslations('checkout.details');
   const online = useOnlinePayment();
   const locale = useLocale();
   const router = useRouter();
@@ -282,7 +308,12 @@ export function ChangePlanModal({
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [flow, setFlow] = useState<Flow>({ step: 'picking', error: null });
   const [pending, startTransition] = useTransition();
+  /** The start the member picked; empty while the earliest possible one stands. */
+  const [pickedStart, setPickedStart] = useState('');
+  /** When it should begin, once the member says; the usual choice until then. */
+  const [pickedChoice, setPickedChoice] = useState<MembershipStartChoice | null>(null);
   const branchLabelId = useId();
+  const startLabelId = useId();
 
   // Every open is a fresh flow — otherwise reopening lands on the previous
   // outcome panel.
@@ -290,6 +321,8 @@ export function ChangePlanModal({
     if (open) {
       setFlow({ step: 'picking', error: null });
       setPickedId(null);
+      setPickedStart('');
+      setPickedChoice(null);
     }
   }, [open]);
 
@@ -326,10 +359,41 @@ export function ChangePlanModal({
   const locations = catalogue?.locations ?? [];
   const picked = plans.find((plan) => plan.id === pickedId) ?? null;
 
+  const today = gymDay(new Date(), timeZone);
+  const latest = new Date(Date.parse(today) + MAX_START_DAYS_AHEAD * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const lastEnd = (of: HeldMembership[]) =>
+    of.reduce<string | null>((end, sub) => {
+      const day = gymDay(sub.until, timeZone);
+      return day >= today && (end === null || day > end) ? day : end;
+    }, null);
+  // A plan still held cannot start again before it ends.
+  const samePlanUntil = picked ? lastEnd(held.filter((sub) => sub.planId === picked.id)) : null;
+  const heldUntil = lastEnd(held);
+  const earliest = samePlanUntil ?? today;
+  const startChoices = membershipStartChoices({
+    samePlan: samePlanUntil !== null,
+    any: heldUntil !== null,
+  });
+  const startChoice = pickedChoice ?? startChoices[0]!;
+  const startDate =
+    startChoice === 'NOW'
+      ? today
+      : startChoice === 'AFTER' && heldUntil
+        ? heldUntil
+        : pickedStart || earliest;
+  const startValid = startChoice !== 'DATE' || (startDate >= earliest && startDate <= latest);
+  /** A calendar day, shown as itself whatever zone the browser is in. */
+  const dayLabel = (day: string) =>
+    createDateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(
+      new Date(`${day}T12:00:00Z`),
+    );
+
   const cadence = (plan: SubscriptionPlanSummary) => periodSuffix(plan, tPeriod);
 
   function submit(): void {
-    if (!picked || !online.enabled || online.redirecting) return;
+    if (!picked || !startValid || !online.enabled || online.redirecting) return;
     setFlow({ step: 'picking', error: null });
     startTransition(async () => {
       try {
@@ -337,11 +401,18 @@ export function ChangePlanModal({
           productType: 'subscription',
           productId: picked.id,
           ...(locationId ? { locationId } : {}),
+          ...(startChoice !== 'NOW' ? { startDate } : {}),
         });
         if (online.redirect(result.payment)) return;
         setFlow({
           step: 'done',
-          title: hasMembership ? t('plan.changedTitle') : t('plan.startedTitle'),
+          title:
+            startDate > today
+              ? t('plan.scheduledTitle')
+              : hasMembership
+                ? t('plan.changedTitle')
+                : t('plan.startedTitle'),
+          startsOn: startDate > today ? startDate : null,
         });
         router.refresh();
       } catch (err: unknown) {
@@ -357,7 +428,9 @@ export function ChangePlanModal({
               ? t('plan.errAlreadySubscribed')
               : code === 'PRODUCT_UNAVAILABLE'
                 ? t('plan.errUnavailable')
-                : online.t(paymentErrorKey(code)),
+                : code === START_DATE_INVALID_CODE
+                  ? t('plan.errStartDate')
+                  : online.t(paymentErrorKey(code)),
         });
       }
     });
@@ -400,7 +473,7 @@ export function ChangePlanModal({
                       ? t('changePlan')
                       : t('choosePlan')
               }
-              disabled={!picked || pending || online.redirecting}
+              disabled={!picked || !startValid || pending || online.redirecting}
               onClick={submit}
             />
           </>
@@ -414,7 +487,11 @@ export function ChangePlanModal({
             <span aria-hidden {...stylex.props(styles.outcomeDisc)}>
               <Icon name="check" {...stylex.props(styles.outcomeIcon)} sw={2.6} />
             </span>
-            <p {...stylex.props(styles.outcomeText)}>{t('plan.changedBody')}</p>
+            <p {...stylex.props(styles.outcomeText)}>
+              {flow.startsOn
+                ? t('startsOn', { date: dayLabel(flow.startsOn) })
+                : t('plan.changedBody')}
+            </p>
           </div>
         ) : status === 'loading' ? (
           <div {...stylex.props(styles.loading)}>
@@ -471,20 +548,20 @@ export function ChangePlanModal({
 
             <ul {...stylex.props(styles.plans)}>
               {plans.map((plan) => {
-                const isCurrent = currentPlanIds.includes(plan.id);
+                const isCurrent = held.some((sub) => sub.planId === plan.id);
                 const isPicked = plan.id === pickedId;
                 return (
                   <li key={plan.id}>
                     <button
                       type="button"
                       aria-pressed={isPicked}
-                      disabled={isCurrent || pending}
-                      onClick={() => setPickedId(plan.id)}
-                      {...stylex.props(
-                        styles.plan,
-                        isPicked && styles.planSelected,
-                        isCurrent && styles.planCurrent,
-                      )}
+                      disabled={pending}
+                      onClick={() => {
+                        setPickedId(plan.id);
+                        setPickedStart('');
+                        setPickedChoice(null);
+                      }}
+                      {...stylex.props(styles.plan, isPicked && styles.planSelected)}
                     >
                       <div {...stylex.props(styles.planText)}>
                         <p {...stylex.props(styles.planName)}>{plan.name}</p>
@@ -499,6 +576,71 @@ export function ChangePlanModal({
                         <span {...stylex.props(styles.planCadence)}> {cadence(plan)}</span>
                       </p>
                     </button>
+                    {picked && isPicked ? (
+                      <div {...stylex.props(styles.branch, styles.startBlock)}>
+                        <span id={startLabelId} {...stylex.props(styles.branchLabel)}>
+                          {t('plan.startWhen')}
+                        </span>
+                        <div
+                          role="radiogroup"
+                          aria-labelledby={startLabelId}
+                          {...stylex.props(styles.track)}
+                        >
+                          {startChoices.map((choice) => (
+                            <button
+                              key={choice}
+                              type="button"
+                              role="radio"
+                              aria-checked={choice === startChoice}
+                              disabled={pending}
+                              onClick={() => setPickedChoice(choice)}
+                              {...stylex.props(
+                                styles.chip,
+                                choice === startChoice ? styles.chipActive : styles.chipIdle,
+                              )}
+                            >
+                              {t(`plan.startChoice.${choice}`)}
+                            </button>
+                          ))}
+                        </div>
+                        {startChoice === 'DATE' ? (
+                          <DateField
+                            key={picked.id}
+                            label={t('plan.startDate')}
+                            name="startDate"
+                            value={startDate}
+                            onChange={setPickedStart}
+                            locale={locale}
+                            min={earliest}
+                            max={latest}
+                            hint={
+                              samePlanUntil
+                                ? t('plan.startHeld', { date: dayLabel(samePlanUntil) })
+                                : heldUntil
+                                  ? t('plan.heldUntil', { date: dayLabel(heldUntil) })
+                                  : undefined
+                            }
+                            placeholder={tDate('fields.datePlaceholder')}
+                            labels={{
+                              open: tDate('calendar.open'),
+                              previousMonth: tDate('calendar.previousMonth'),
+                              nextMonth: tDate('calendar.nextMonth'),
+                              chooseYear: tDate('calendar.chooseYear'),
+                            }}
+                            disabled={pending}
+                          />
+                        ) : heldUntil ? (
+                          <p {...stylex.props(styles.outcomeText)}>
+                            {t('plan.heldUntil', { date: dayLabel(heldUntil) })}
+                          </p>
+                        ) : null}
+                        {startDate > today && startValid ? (
+                          <p role="status" {...stylex.props(styles.outcomeText)}>
+                            {t('plan.startsLater', { date: dayLabel(startDate) })}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </li>
                 );
               })}
@@ -527,11 +669,13 @@ export function ChangePlanModal({
  */
 export function ChangePlanButton({
   gymId,
-  currentPlanIds,
+  held,
+  timeZone,
   hasMembership,
 }: {
   gymId: string | null;
-  currentPlanIds: string[];
+  held: HeldMembership[];
+  timeZone: string;
   hasMembership: boolean;
 }) {
   const t = useTranslations('member.membership');
@@ -551,7 +695,8 @@ export function ChangePlanButton({
         open={open}
         onClose={() => setOpen(false)}
         gymId={gymId}
-        currentPlanIds={currentPlanIds}
+        held={held}
+        timeZone={timeZone}
         hasMembership={hasMembership}
       />
     </>

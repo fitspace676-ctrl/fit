@@ -24,7 +24,10 @@ import {
 import { purchaseCreditPackMutationOptions } from './useCreditPackMutations';
 import { updateMyProfileMutationOptions } from './useAccountMutations';
 import { createReviewMutationOptions } from './useReviewMutations';
-import { bookServiceSessionMutationOptions } from './useServiceSessionMutations';
+import {
+  bookServiceSessionMutationOptions,
+  cancelServiceSessionMutationOptions,
+} from './useServiceSessionMutations';
 import {
   markNotificationsReadMutationOptions,
   registerPushTokenMutationOptions,
@@ -138,6 +141,7 @@ const CASES: readonly Case[] = [
   { name: 'removeProfilePhoto', build: removeProfilePhotoMutationOptions },
   { name: 'createReview', build: createReviewMutationOptions },
   { name: 'bookServiceSession', build: bookServiceSessionMutationOptions },
+  { name: 'cancelServiceSession', build: cancelServiceSessionMutationOptions },
   { name: 'markNotificationsRead', build: markNotificationsReadMutationOptions },
   { name: 'registerPushToken', build: registerPushTokenMutationOptions },
   { name: 'unregisterPushToken', build: unregisterPushTokenMutationOptions },

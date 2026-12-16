@@ -64,7 +64,7 @@ const MEMBER_SELECT = {
   subscriptions: {
     select: { status: true, currentPeriodStart: true, currentPeriodEnd: true },
     orderBy: { currentPeriodEnd: 'desc' },
-    take: 5,
+    take: 10,
   },
 } satisfies Prisma.GymMemberSelect;
 type MemberRow = Prisma.GymMemberGetPayload<{ select: typeof MEMBER_SELECT }>;
@@ -89,7 +89,7 @@ export function desiredState(
   if (member.deletedAt || member.status !== GymMemberStatus.ACTIVE) return ended;
   if (type === 'c3' && !member.accessCardNumber) return ended;
   const live = member.subscriptions
-    .filter((s) => LIVE.has(s.status) && s.currentPeriodEnd > now)
+    .filter((s) => LIVE.has(s.status) && s.currentPeriodStart <= now && s.currentPeriodEnd > now)
     .sort((a, b) => b.currentPeriodEnd.getTime() - a.currentPeriodEnd.getTime())[0];
   if (live) {
     return {
@@ -125,8 +125,8 @@ export function desiredState(
  * bumps `Subscription.updatedAt`, so {@link scanChanges} finds every member whose
  * standing may have moved, whichever of the many write paths moved it, and a
  * turnstile that is down can never fail or slow a sale. A period that simply
- * runs out (no write) is caught by its `currentPeriodEnd` falling inside the
- * scan window, and the nightly reconcile catches anything else.
+ * runs out or begins (no write) is caught by its `currentPeriodEnd` or
+ * `currentPeriodStart` falling inside the scan window, and the nightly reconcile catches anything else.
  */
 @Injectable()
 export class ZktecoMemberSync {
@@ -153,7 +153,11 @@ export class ZktecoMemberSync {
       db.subscription.findMany({
         where: {
           gymId,
-          OR: [{ updatedAt: { gt: since } }, { currentPeriodEnd: { gt: since, lte: now } }],
+          OR: [
+            { updatedAt: { gt: since } },
+            { currentPeriodEnd: { gt: since, lte: now } },
+            { currentPeriodStart: { gt: since, lte: now } },
+          ],
         },
         select: { memberId: true },
         distinct: ['memberId'],
@@ -174,7 +178,11 @@ export class ZktecoMemberSync {
               accessCardNumber: { not: null },
               zktecoIdentity: { is: null },
               subscriptions: {
-                some: { status: { in: [...LIVE] }, currentPeriodEnd: { gt: now } },
+                some: {
+                  status: { in: [...LIVE] },
+                  currentPeriodStart: { lte: now },
+                  currentPeriodEnd: { gt: now },
+                },
               },
             },
             select: { id: true },

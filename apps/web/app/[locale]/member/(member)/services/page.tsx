@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import * as stylex from '@stylexjs/stylex';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
-import { getActiveGymId } from '@/lib/active-gym';
+import { getActiveGymId, getActiveGymTimezone } from '@/lib/active-gym';
+import { fetchCreditPackCatalogue, fetchMyCreditPacks } from '@/lib/credit-packs';
 import { ServicesBrowser } from '@/src/components/services/ServicesBrowser';
 
 const styles = stylex.create({
@@ -32,13 +33,21 @@ export const dynamic = 'force-dynamic';
 /**
  * Public services catalogue: personal training and the gym's other services,
  * each with its price and duration, and the way in to booking a session.
- * Pure discovery, reachable signed-out like the trainers index.
+ * Reachable signed-out like the trainers index; a signed-in member also sees
+ * the packs they hold and the ones on sale, each in a section of its own.
  */
 export default async function ServicesPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   setRequestLocale(locale);
 
-  const [t, gymId] = await Promise.all([getTranslations('services'), getActiveGymId()]);
+  // Both pack reads answer `[]` without a session.
+  const [t, gymId, timeZone, packs, packsOnSale] = await Promise.all([
+    getTranslations('services'),
+    getActiveGymId(),
+    getActiveGymTimezone(),
+    fetchMyCreditPacks().catch(() => []),
+    fetchCreditPackCatalogue().catch(() => []),
+  ]);
 
   return (
     <div {...stylex.props(styles.page)}>
@@ -46,7 +55,12 @@ export default async function ServicesPage({ params }: { params: Promise<{ local
         <h1 {...stylex.props(styles.title)}>{t('title')}</h1>
         <p {...stylex.props(styles.subtitle)}>{t('subtitle')}</p>
       </header>
-      <ServicesBrowser gymId={gymId} />
+      <ServicesBrowser
+        gymId={gymId}
+        timeZone={timeZone}
+        packs={packs.filter((pack) => pack.serviceId)}
+        packsOnSale={packsOnSale.filter((pack) => pack.serviceId)}
+      />
     </div>
   );
 }

@@ -6,7 +6,7 @@
 // was authored once and both surfaces read it.
 //
 // ---------------------------------------------------------------------------
-// THE FILTER IS `ALL | PERSONAL_TRAINING | CUSTOM`, AND IT IS AN EARLY-RETURN
+// THE FILTER IS `ALL | PACKS | PERSONAL_TRAINING | CUSTOM`, AND IT IS AN EARLY-RETURN
 // FILTER, NOT AN OVERLAY.
 //
 // Web hides the chips entirely while loading, on error, and on an empty
@@ -23,7 +23,7 @@
 // written, not harmonised.
 // ===========================================================================
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -35,19 +35,27 @@ import {
   IconButton,
   Screen,
   ScrollRail,
+  SectionHeader,
   Skeleton,
   Text,
   spacing,
 } from '@fit/ui-mobile';
 
 import { OfflineNotice } from '../../components/auth/notices';
+import { PackCard, PackOnSaleCard } from '../../components/services/pack-card';
 import { ServiceCardBlock } from '../../components/services/service-card';
 import { SERVICES_KEY_GAP, servicesQueryOptions } from '../../hooks/queries/useServices';
+import {
+  creditPacksQueryOptions,
+  packCatalogueQueryOptions,
+} from '../../hooks/queries/useMembership';
+import { useGymId } from '../../hooks/useActiveGym';
+import { useIsSignedIn } from '../../hooks/useSession';
 import { useDiscoveryGym } from '../../hooks/useDiscoveryGym';
 import { useI18n } from '../../providers/I18nProvider';
 
-/** The three filter values, in the order the catalogue lists them. */
-const TYPE_FILTERS = ['ALL', 'PERSONAL_TRAINING', 'CUSTOM'] as const;
+/** The filter values, in the order the catalogue lists them. */
+const TYPE_FILTERS = ['ALL', 'PACKS', 'PERSONAL_TRAINING', 'CUSTOM'] as const;
 
 type TypeFilter = (typeof TYPE_FILTERS)[number];
 
@@ -65,16 +73,41 @@ export default function ServicesScreen() {
   // `hooks/useDiscoveryGym.ts`.
   const catalogue = useQuery(servicesQueryOptions(gym.gymId));
 
+  // Packs need a session: the ones held and the ones on sale, each its own
+  // section. A read that fails leaves its section out; the services still show.
+  const signedIn = useIsSignedIn();
+  const sessionGymId = useGymId();
+  const credits = useQuery({
+    ...creditPacksQueryOptions(sessionGymId),
+    enabled: signedIn && sessionGymId !== null,
+  });
+  const packCatalogue = useQuery({
+    ...packCatalogueQueryOptions(sessionGymId),
+    enabled: signedIn && sessionGymId !== null,
+  });
+  const packs = (credits.data?.packs ?? []).filter((pack) => pack.serviceId);
+  const packsOnSale = (packCatalogue.data?.packs ?? []).filter((pack) => pack.serviceId);
+  const hasPacks = packs.length > 0 || packsOnSale.length > 0;
+
   const [filter, setFilter] = useState<TypeFilter>('ALL');
 
   const services = useMemo<readonly ServiceCard[]>(
     () => catalogue.data?.services ?? [],
     [catalogue.data],
   );
-  const visible = useMemo(
-    () => (filter === 'ALL' ? services : services.filter((service) => service.type === filter)),
-    [services, filter],
-  );
+  const shows = (value: TypeFilter) => filter === 'ALL' || filter === value;
+  const sections = [
+    {
+      key: 'single',
+      title: t('services.sections.single'),
+      services: services.filter((s) => s.type === 'PERSONAL_TRAINING' && shows(s.type)),
+    },
+    {
+      key: 'other',
+      title: t('services.filters.CUSTOM'),
+      services: services.filter((s) => s.type === 'CUSTOM' && shows(s.type)),
+    },
+  ].filter((section) => section.services.length > 0);
 
   const retry = useCallback(() => {
     // The TENANT lookup is half of what can have failed here — `failed` below
@@ -171,7 +204,7 @@ export default function ServicesScreen() {
         {ready && services.length > 0 ? (
           <>
             <ScrollRail gap={2} testID="services-filters">
-              {TYPE_FILTERS.map((value) => (
+              {TYPE_FILTERS.filter((value) => value !== 'PACKS' || hasPacks).map((value) => (
                 <Chip
                   key={value}
                   label={t(`services.filters.${value}`)}
@@ -184,22 +217,50 @@ export default function ServicesScreen() {
               ))}
             </ScrollRail>
 
-            {visible.length === 0 ? (
+            {shows('PACKS') && packs.length > 0 ? (
+              <Section title={t('services.sections.myPacks')} testID="services-my-packs">
+                {packs.map((pack) => (
+                  <PackCard
+                    key={pack.id}
+                    pack={pack}
+                    onPress={() => {
+                      router.push(`/services/${pack.serviceId ?? ''}?pack=1`);
+                    }}
+                  />
+                ))}
+              </Section>
+            ) : null}
+            {shows('PACKS') && packsOnSale.length > 0 ? (
+              <Section title={t('services.sections.packsOnSale')} testID="services-packs-on-sale">
+                {packsOnSale.map((pack) => (
+                  <PackOnSaleCard key={pack.id} pack={pack} />
+                ))}
+                <Text variant="caption" color="textSecondary">
+                  {t('services.packs.buyAtDesk')}
+                </Text>
+              </Section>
+            ) : null}
+
+            {filter === 'PACKS' ? null : sections.length === 0 ? (
               // ONE sentence, no action — `services.filters.noMatch` is a bare
               // string. See the header: the catalogue's own shape, kept.
               <Text variant="body" color="textSecondary" testID="services-no-match">
                 {t('services.filters.noMatch')}
               </Text>
             ) : (
-              <View style={{ gap: spacing[4] }} testID="services-list">
-                {visible.map((service) => (
-                  <ServiceCardBlock
-                    key={service.id}
-                    service={service}
-                    onOpen={() => {
-                      router.push(`/services/${service.id}`);
-                    }}
-                  />
+              <View style={{ gap: spacing[5] }} testID="services-list">
+                {sections.map((section) => (
+                  <Section key={section.key} title={section.title}>
+                    {section.services.map((service) => (
+                      <ServiceCardBlock
+                        key={service.id}
+                        service={service}
+                        onOpen={() => {
+                          router.push(`/services/${service.id}`);
+                        }}
+                      />
+                    ))}
+                  </Section>
                 ))}
               </View>
             )}
@@ -207,6 +268,23 @@ export default function ServicesScreen() {
         ) : null}
       </View>
     </Screen>
+  );
+}
+
+function Section({
+  title,
+  testID,
+  children,
+}: {
+  title: string;
+  testID?: string;
+  children: ReactNode;
+}) {
+  return (
+    <View style={{ gap: spacing[3] }} {...(testID ? { testID } : {})}>
+      <SectionHeader title={title} />
+      {children}
+    </View>
   );
 }
 

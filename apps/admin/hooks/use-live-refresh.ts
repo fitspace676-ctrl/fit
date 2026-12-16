@@ -86,4 +86,6 @@ export const LIVE_REFRESH_MS = {
   reception: 15_000,
   /** Unified activity event feed (first page only). */
   activity: 20_000,
+  /** PT calendar, where a trainer and the desk confirm the same visits. */
+  ptCalendar: 15_000,
 } as const;

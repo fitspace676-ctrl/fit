@@ -26,6 +26,9 @@ interface PackagePlanRecord {
   /** Stage 7 exclusivity: `null` means "offered at every branch". */
   locationId: string | null;
   location: { name: string } | null;
+  serviceId: string | null;
+  service: { name: string } | null;
+  creditValidityDays: number | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -56,6 +59,9 @@ const row = (over?: Partial<PackagePlanRecord>): PackagePlanRecord => ({
   // every catalogue row holds — so it is the fixture's default.
   locationId: null,
   location: null,
+  serviceId: null,
+  service: null,
+  creditValidityDays: 60,
   createdAt: new Date('2026-03-01T00:00:00.000Z'),
   updatedAt: new Date('2026-03-02T00:00:00.000Z'),
   ...over,
@@ -155,6 +161,9 @@ describe('AdminPackagePlansService', () => {
             popular: true,
             status: 'ACTIVE',
             locationName: null,
+            serviceId: null,
+            serviceName: null,
+            creditValidityDays: 60,
             createdAt: '2026-03-01T00:00:00.000Z',
           },
         ],
@@ -236,6 +245,9 @@ describe('AdminPackagePlansService', () => {
         popular: true,
         status: 'ACTIVE',
         locationName: null,
+        serviceId: null,
+        serviceName: null,
+        creditValidityDays: 60,
         createdAt: '2026-03-01T00:00:00.000Z',
         description: 'Ten one-on-one personal training sessions.',
         features: ['Personalised plan', 'Progress tracking'],

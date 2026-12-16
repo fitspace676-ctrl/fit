@@ -92,7 +92,11 @@ export class CheckoutService {
         // Stub mode: the instant enrolment, exactly as before (no `payment` key).
         // Flitt mode, paid plan: a pending first-period order + checkout, and no
         // subscription until Flitt approves the payment.
-        const result = await this.subscriptions.purchaseSelf(input.productId, input.returnTo);
+        const result = await this.subscriptions.purchaseSelf(
+          input.productId,
+          input.returnTo,
+          input.startDate,
+        );
         return {
           productType: input.productType,
           orderId: result.orderId,

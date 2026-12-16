@@ -10,6 +10,7 @@ import { Layout, LayoutContent } from '@astryxdesign/core/Layout';
 import type { AdminPtSession, AdminServiceSession, ClassInstanceStatus } from '@fit/types';
 import { Badge, Button, Card, type BadgeTone } from '@fit/ui-kit';
 import { Icon } from '@/components/ui';
+import { LIVE_REFRESH_MS, useLiveRefresh } from '@/hooks/use-live-refresh';
 import { useSlideDrawer } from '@/hooks/use-slide-drawer';
 import {
   CalendarBoard,
@@ -100,12 +101,28 @@ function colorFor(name: string): string {
 function slotStatus(slot: AdminServiceSession): ClassInstanceStatus {
   switch (slot.status) {
     case 'COMPLETED':
+    case 'NO_SHOW':
       return 'COMPLETED';
     case 'CANCELLED':
       return 'CANCELED';
+    case 'OPEN':
+      // Nobody took it and its time has gone.
+      return Date.parse(slot.endsAt) <= Date.now() ? 'COMPLETED' : 'SCHEDULED';
     default:
       return 'SCHEDULED';
   }
+}
+
+/**
+ * How a slot ended, or that it is waiting for someone to say: a booked slot whose
+ * time has passed is not "completed" until the visit is confirmed.
+ */
+function slotOutcomeKey(slot: AdminServiceSession): string | null {
+  if (slot.status === 'COMPLETED') return 'attended';
+  if (slot.status === 'NO_SHOW') return 'noShow';
+  if (Date.parse(slot.endsAt) > Date.now()) return null;
+  if (slot.status === 'BOOKED') return 'toConfirm';
+  return slot.status === 'OPEN' ? 'unbooked' : null;
 }
 
 /**
@@ -183,13 +200,29 @@ export function PtCalendarBoard({
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
+  // `?kind=single|pack`: individual sessions, or the ones for pack holders.
+  const kindParam = searchParams.get('kind');
+  const kind = kindParam === 'single' || kindParam === 'pack' ? kindParam : '';
+
   // Both kinds mapped into one ordered list, so the calendar buckets and sorts
   // them together the way it does classes.
   const events = useMemo<PtCalendarEvent[]>(() => {
     const fallbackTitle = t('session.title');
     const openLabel = t('slot.open');
+    // The trainer has a line of their own, so a title says what the session is and
+    // whether it is an individual one or a pack's.
+    const slotTitle = (slot: AdminServiceSession) =>
+      [
+        slot.serviceType === 'PERSONAL_TRAINING' ? t('slot.personal') : slot.serviceName,
+        t(slot.packOnly ? 'slot.pack' : 'slot.single'),
+      ].join(' · ');
+    const outcomeLabel = (slot: AdminServiceSession) => {
+      const key = slotOutcomeKey(slot);
+      return key ? t(`slot.${key}`) : null;
+    };
     const mapped: PtCalendarEvent[] = [
-      ...sessions.map(
+      // A session on the trainer calendar is an individual one.
+      ...(kind === 'pack' ? [] : sessions).map(
         (session): PtCalendarEvent => ({
           kind: 'session',
           session,
@@ -208,32 +241,41 @@ export function PtCalendarBoard({
           subtitle: null,
         }),
       ),
-      ...slots.map(
-        (slot): PtCalendarEvent => ({
-          kind: 'slot',
-          slot,
-          id: `slot:${slot.id}`,
-          title: slot.serviceName,
-          color: colorFor(slot.staffName),
-          startsAt: slot.startsAt,
-          endsAt: slot.endsAt,
-          durationMinutes: slot.durationMinutes,
-          trainerName: slot.staffName,
-          locationName: null,
-          room: null,
-          capacity: null,
-          bookedCount: null,
-          status: slotStatus(slot),
-          subtitle: slot.status === 'OPEN' ? openLabel : slot.memberName,
-        }),
-      ),
+      ...slots
+        .filter((slot) => kind === '' || slot.packOnly === (kind === 'pack'))
+        .map(
+          (slot): PtCalendarEvent => ({
+            kind: 'slot',
+            slot,
+            id: `slot:${slot.id}`,
+            title: slotTitle(slot),
+            color: colorFor(slot.staffName),
+            startsAt: slot.startsAt,
+            endsAt: slot.endsAt,
+            durationMinutes: slot.durationMinutes,
+            trainerName: slot.staffName,
+            locationName: null,
+            room: null,
+            capacity: null,
+            bookedCount: null,
+            status: slotStatus(slot),
+            subtitle: slot.status === 'OPEN' ? openLabel : slot.memberName,
+            statusLabel: outcomeLabel(slot),
+          }),
+        ),
     ];
     return mapped.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-  }, [sessions, slots, t]);
+  }, [sessions, slots, kind, t]);
 
-  const [selected, setSelected] = useState<AdminPtSession | null>(null);
+  // The trainer and the desk both confirm visits: what one of them marks reaches
+  // the other's open calendar, and their open drawer, without a reload.
+  useLiveRefresh(LIVE_REFRESH_MS.ptCalendar);
+
+  const [pickedSession, setSelected] = useState<AdminPtSession | null>(null);
+  const selected = sessions.find((session) => session.id === pickedSession?.id) ?? pickedSession;
   const detail = useSlideDrawer();
-  const [selectedSlot, setSelectedSlot] = useState<AdminServiceSession | null>(null);
+  const [pickedSlot, setSelectedSlot] = useState<AdminServiceSession | null>(null);
+  const selectedSlot = slots.find((slot) => slot.id === pickedSlot?.id) ?? pickedSlot;
   const slotDetail = useSlideDrawer();
 
   const openEvent = useCallback(
@@ -272,7 +314,7 @@ export function PtCalendarBoard({
     [pathname, router, searchParams],
   );
 
-  const hasFilters = trainerId !== '' || categoryId !== '';
+  const hasFilters = trainerId !== '' || categoryId !== '' || kind !== '';
 
   return (
     <CalendarBoard
@@ -323,6 +365,16 @@ export function PtCalendarBoard({
             />
           ) : null}
           <FilterSelect
+            label={t('filters.kind')}
+            value={kind}
+            allLabel={t('filters.allKinds')}
+            options={[
+              { id: 'single', name: t('filters.single') },
+              { id: 'pack', name: t('filters.pack') },
+            ]}
+            onChange={(value) => setParams({ kind: value })}
+          />
+          <FilterSelect
             label={t('filters.category')}
             value={categoryId}
             allLabel={t('filters.allCategories')}
@@ -333,7 +385,7 @@ export function PtCalendarBoard({
             <Button
               variant="ghost"
               size="inline"
-              onClick={() => setParams({ trainerId: null, categoryId: null })}
+              onClick={() => setParams({ trainerId: null, categoryId: null, kind: null })}
               icon={<Icon name="x" {...stylex.props(styles.kitGlyph)} />}
               label={t('filters.clear')}
             />
@@ -397,6 +449,7 @@ function PtSessionDetail({
         drawer.requestClose();
       } else {
         setError(result.error ?? t('session.unexpected'));
+        onChanged();
       }
     });
   }

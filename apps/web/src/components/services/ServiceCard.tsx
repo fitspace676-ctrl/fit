@@ -76,15 +76,11 @@ export function ServiceCard({ service, locale }: ServiceCardProps) {
         <Avatar src={service.staff.photoUrl ?? undefined} name={service.staff.name} size={48} />
         <div {...stylex.props(styles.headText)}>
           <div {...stylex.props(styles.titleRow)}>
-            <h2 {...stylex.props(styles.name)}>
+            <h3 {...stylex.props(styles.name)}>
               {service.type === 'PERSONAL_TRAINING'
                 ? t('ptTitle', { staff: service.staff.name })
                 : service.name}
-            </h2>
-            <Badge
-              tone={service.type === 'PERSONAL_TRAINING' ? 'positive' : 'neutral'}
-              label={t(`type.${service.type}`)}
-            />
+            </h3>
             {service.category ? <Badge tone="neutral" label={service.category} /> : null}
           </div>
           <p {...stylex.props(styles.staff)}>

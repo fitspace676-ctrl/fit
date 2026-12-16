@@ -13,10 +13,9 @@
 // because "Your sessions / (nothing)" on a service nobody has booked yet reads
 // as a failure rather than as a fact.
 //
-// NO CANCEL BUTTON. `admin/service-sessions/:id/cancel` is `ClassWrite`: a
-// member can book a session and cannot release one. Plan §7 lists it among the
-// product constraints the API imposes. A row here therefore ends at its
-// invoice.
+// CANCEL ONLY ON A PACK. A session booked on a pack has no invoice to unwind, so
+// the member can give it up until it starts. An invoiced one is cancelled at the
+// desk (`409 SESSION_CANCEL_AT_DESK`), and its row ends at the invoice.
 //
 // The invoice is NULLABLE even on a booked session, so the money line is
 // conditional rather than assumed — a booking whose invoice failed to mint
@@ -46,6 +45,7 @@ import { View } from 'react-native';
 import type { Locale } from '@fit/i18n';
 import type { MemberServiceSession } from '@fit/types';
 import {
+  Button,
   EmptyState,
   Pill,
   SectionHeader,
@@ -67,9 +67,15 @@ const STATUS_TONE: Readonly<Record<MemberServiceSession['status'], PillTone>> = 
   OPEN: 'outline',
   BOOKED: 'accent',
   COMPLETED: 'quiet',
+  NO_SHOW: 'quiet',
   // The palette has exactly one red and it is `danger`; there is no amber.
   CANCELLED: 'danger',
 };
+
+/** Booked on a pack and not started: the one the member may give up on their own. */
+export function isCancellable(session: MemberServiceSession, now = Date.now()): boolean {
+  return session.status === 'BOOKED' && Boolean(session.pack) && Date.parse(session.startsAt) > now;
+}
 
 export interface MySessionsProps {
   sessions: readonly MemberServiceSession[];
@@ -81,10 +87,12 @@ export interface MySessionsProps {
    * `.refetch()` — the caller owns the key.
    */
   onRetry: () => void;
+  /** Give up a session booked on a pack. Omitted, no row offers it. */
+  onCancel?: (session: MemberServiceSession) => void;
 }
 
 /** The member's sessions of one service, with its own four branches. */
-export function MySessions({ sessions, locale, phase, onRetry }: MySessionsProps) {
+export function MySessions({ sessions, locale, phase, onRetry, onCancel }: MySessionsProps) {
   const { t } = useI18n();
 
   // The one case that draws nothing at all: the query answered, and the answer
@@ -170,6 +178,11 @@ export function MySessions({ sessions, locale, phase, onRetry }: MySessionsProps
                 <Pill tone={STATUS_TONE[session.status]} size="sm">
                   {t(`services.mine.status.${session.status}`)}
                 </Pill>
+                {session.pack || session.invoice ? (
+                  <Pill tone="outline" size="sm" testID={`my-session-pay-${session.id}`}>
+                    {t(session.pack ? 'services.mine.pack' : 'services.mine.single')}
+                  </Pill>
+                ) : null}
                 {session.invoice !== null ? (
                   <Text
                     variant="caption"
@@ -184,6 +197,17 @@ export function MySessions({ sessions, locale, phase, onRetry }: MySessionsProps
                   </Text>
                 ) : null}
               </View>
+              {onCancel && isCancellable(session) ? (
+                <Button
+                  testID={`my-session-cancel-${session.id}`}
+                  label={t('services.mine.cancel.action')}
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => {
+                    onCancel(session);
+                  }}
+                />
+              ) : null}
             </View>
           </Surface>
         );

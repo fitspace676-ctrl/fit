@@ -5,10 +5,16 @@ import { NextIntlClientProvider } from 'next-intl';
 import type { AdminPtSession, AdminServiceSession } from '@fit/types';
 
 const push = vi.fn();
+let query = 'week=2026-08-10';
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push, replace: vi.fn(), refresh: vi.fn() }),
   usePathname: () => '/classes/pt-calendar',
-  useSearchParams: () => new URLSearchParams('week=2026-08-10'),
+  useSearchParams: () => new URLSearchParams(query),
+}));
+const useLiveRefresh = vi.fn();
+vi.mock('@/hooks/use-live-refresh', () => ({
+  useLiveRefresh,
+  LIVE_REFRESH_MS: { ptCalendar: 15_000 },
 }));
 vi.mock('./pt-session-actions', () => ({
   cancelPtSessionAction: vi.fn(),
@@ -61,7 +67,13 @@ const messages = {
       },
       day: { minutes: '{count} min' },
       status: { SCHEDULED: 'Scheduled', CANCELED: 'Canceled', COMPLETED: 'Completed' },
-      slot: { open: 'Open slot' },
+      slot: {
+        open: 'Open slot',
+        personal: 'Personal session',
+        pack: 'Pack',
+        single: 'Individual',
+        toConfirm: 'To confirm',
+      },
       session: { title: 'PT session' },
     },
     services: {
@@ -112,12 +124,20 @@ const slot: AdminServiceSession = {
   durationMinutes: 60,
   status: 'BOOKED',
   invoice: null,
+  packOnly: false,
+  pack: null,
+  confirmedByName: null,
+  confirmedAt: null,
   notes: '',
   locationId: null,
   locationName: null,
 };
 
-function renderBoard({ canWrite = true, trainerId = '' } = {}) {
+function renderBoard({
+  canWrite = true,
+  trainerId = '',
+  pack = null,
+}: { canWrite?: boolean; trainerId?: string; pack?: AdminServiceSession['pack'] } = {}) {
   return render(
     <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
       <PtCalendarBoard
@@ -126,7 +146,7 @@ function renderBoard({ canWrite = true, trainerId = '' } = {}) {
         monthAnchor="2026-08-01"
         dayAnchor="2026-08-10"
         sessions={[session]}
-        slots={[slot]}
+        slots={[{ ...slot, pack, packOnly: pack !== null }]}
         services={[]}
         trainers={[{ id: 'tr-1', name: 'Nini Kavlashvili' }]}
         trainerId={trainerId}
@@ -182,10 +202,43 @@ describe('PtCalendarBoard', () => {
     renderBoard();
 
     const card = screen.getByRole('button', {
-      name: 'Personal session at 10:00, open session',
+      name: 'Personal session · Individual at 10:00, open session',
     });
     expect(within(card).getByText('Levan M.')).toBeTruthy();
     expect(within(card).getAllByText('Dato Kapanadze').length).toBeGreaterThan(0);
+  });
+
+  it('says a slot is booked on a pack, and that a past one waits to be confirmed', () => {
+    vi.setSystemTime(new Date('2026-08-12T12:00:00.000Z'));
+    renderBoard({
+      pack: { id: 'cp', name: '10', totalCredits: 10, remainingCredits: 10, expiresAt: null },
+    });
+
+    const card = screen.getByRole('button', {
+      name: 'Personal session · Pack at 10:00, open session',
+    });
+    expect(within(card).getByText('To confirm')).toBeTruthy();
+  });
+
+  it('keeps itself fresh, so a visit another person confirmed appears here', () => {
+    renderBoard();
+    expect(useLiveRefresh).toHaveBeenCalledWith(15_000);
+  });
+
+  it('narrows to pack sessions or individual ones', () => {
+    query = 'week=2026-08-10&kind=pack';
+    const pack = { id: 'cp', name: '10', totalCredits: 10, remainingCredits: 10, expiresAt: null };
+    const { unmount } = renderBoard({ pack });
+    expect(screen.getByRole('button', { name: /^Personal session · Pack at/ })).toBeTruthy();
+    // The trainer calendar's own session is an individual one.
+    expect(screen.queryByRole('button', { name: /^PT session at/ })).toBeNull();
+    unmount();
+
+    query = 'week=2026-08-10&kind=single';
+    renderBoard({ pack });
+    expect(screen.queryByRole('button', { name: /^Personal session · Pack at/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /^PT session at/ })).toBeTruthy();
+    query = 'week=2026-08-10';
   });
 
   it('keeps every empty slot a click-to-create target for writers, and none for readers', () => {

@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  dayKey,
+  formatLocalDay,
+  formatWeekRange,
   formatZoned,
   formatZonedShortDate,
   formatZonedTime,
+  startOfWeek,
+  weekDays,
   zonedDayKey,
   zonedRelativeDay,
 } from './date-utils';
@@ -129,5 +134,23 @@ describe('formatZoned / formatZonedShortDate', () => {
     });
     expect(ka).toContain('18');
     expect(ka).not.toMatch(/[A-Za-z]/);
+  });
+});
+
+describe.each([TBILISI, 'UTC', 'America/New_York'])('week columns for a viewer in %s', (zone) => {
+  beforeEach(() => vi.stubEnv('TZ', zone));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('labels each column with the day it holds', () => {
+    // Thursday Dec 17 2026, midday: the week is Mon Dec 14 to Sun Dec 20. Tbilisi
+    // used to read Sun Dec 13 to Sat Dec 19, so a Thursday slot sat under
+    // "Wednesday 16".
+    const week = startOfWeek(new Date(2026, 11, 17, 12));
+    const thursday = weekDays(week)[3]!;
+
+    expect(dayKey(thursday)).toBe('2026-12-17');
+    expect(formatLocalDay(thursday, 'en', { weekday: 'short' })).toBe('Thu');
+    expect(formatLocalDay(thursday, 'en', { day: 'numeric', month: 'short' })).toBe('Dec 17');
+    expect(formatWeekRange(week, 'en')).toBe('Dec 14 - Dec 20');
   });
 });

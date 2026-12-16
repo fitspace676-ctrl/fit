@@ -37,6 +37,7 @@ import { bucketKey, emptyBuckets, resolveWindow } from '../reports/report-window
 import { addZonedDays, zonedDayStart, zonedIsoDate, zonedParts } from '../reports/zoned-time.util';
 import { atLocation, memberAtLocation } from '../common/location-filter.util';
 import { inGymSince } from '../check-in/in-gym-window';
+import { currentFirst } from '../subscriptions/subscription-periods';
 
 /** Milliseconds in a day, for window math. */
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -519,6 +520,7 @@ export class DashboardService {
       db.subscription.count({
         where: {
           status: { in: live },
+          currentPeriodStart: { lte: now },
           currentPeriodEnd: { gte: now, lte: in7Days },
           ...memberAtLocation(locationId),
         },
@@ -795,8 +797,11 @@ export class DashboardService {
                 },
               },
               orderBy: { currentPeriodEnd: 'desc' },
-              take: 1,
-              select: { plan: { select: { name: true } } },
+              select: {
+                currentPeriodStart: true,
+                currentPeriodEnd: true,
+                plan: { select: { name: true } },
+              },
             },
           },
         },
@@ -806,7 +811,7 @@ export class DashboardService {
     return rows.map((row) => ({
       memberId: row.member.id,
       name: row.member.user.name ?? row.member.user.email,
-      planName: row.member.subscriptions[0]?.plan?.name ?? null,
+      planName: currentFirst(row.member.subscriptions, new Date())[0]?.plan?.name ?? null,
       method: row.method,
       checkedInAt: row.checkedInAt.toISOString(),
     }));
@@ -835,20 +840,24 @@ export class DashboardService {
         subscriptions: {
           where: { status: { in: [...LIVE_SUBSCRIPTION_STATUSES] } },
           orderBy: { currentPeriodEnd: 'desc' },
-          take: 1,
-          select: { currentPeriodEnd: true, plan: { select: { name: true } } },
+          select: {
+            currentPeriodStart: true,
+            currentPeriodEnd: true,
+            plan: { select: { name: true } },
+          },
         },
       },
     });
 
+    const now = new Date();
     return rows.map((m) => ({
       id: m.id,
       name: m.user.name ?? contactEmail(m.user.email),
       email: contactEmail(m.user.email),
-      planName: m.subscriptions[0]?.plan?.name ?? null,
+      planName: currentFirst(m.subscriptions, now)[0]?.plan?.name ?? null,
       status: m.status,
       joinedAt: m.joinedAt.toISOString(),
-      expiresAt: m.subscriptions[0]?.currentPeriodEnd?.toISOString() ?? null,
+      expiresAt: currentFirst(m.subscriptions, now)[0]?.currentPeriodEnd.toISOString() ?? null,
     }));
   }
 }

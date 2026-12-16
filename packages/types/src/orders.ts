@@ -14,6 +14,7 @@
 // units (cents/tetri) so no float rounding crosses the wire.
 
 import { z } from 'zod';
+import { membershipStartDateSchema } from './subscriptions';
 import { orderPaymentStateSchema } from './online-payments';
 
 /**
@@ -277,10 +278,29 @@ export const recordPosSaleSchema = z
      * as part of recording the sale, so selling a membership at the desk produces a
      * live subscription — not just a payment.
      *
-     * At most one: enrolment refuses a member who already holds a live subscription,
-     * so two memberships on one sale could never both succeed.
+     * At most one: one sale starts or extends one membership.
      */
     planId: z.string().min(1).optional(),
+    /**
+     * The member already holds this plan and the sale extends it: the end of the
+     * membership the operator was shown (`GET /admin/subscriptions/enroll/renewal`). The new
+     * period starts there. If it has moved since, the sale is a `409 ALREADY_SUBSCRIBED`,
+     * so the same sale sent twice never extends it twice. Absent, a plan still held is
+     * refused the same way.
+     */
+    renewFrom: z.string().datetime().optional(),
+    /**
+     * The day the membership starts, when not today. A separate membership begins
+     * then; the member may still hold the plan until that day. Not together with
+     * `renewFrom`, which continues the one they hold.
+     */
+    startDate: membershipStartDateSchema.optional(),
+    /**
+     * The pack of sessions sold on this sale. The API gives it to the attached member
+     * together with the money, so the pack is usable as soon as the sale is recorded.
+     * At most one: an order stands behind one pack.
+     */
+    packId: z.string().min(1).optional(),
     /**
      * The branch the sale was rung up at. Recorded on the order so takings and
      * reports can be split per location; omitted by a single-site gym, which has
@@ -310,6 +330,13 @@ export const recordPosSaleSchema = z
         code: z.ZodIssueCode.custom,
         // A walk-in has no member record to attach a subscription to.
         message: 'A membership sale must be attached to a member',
+        path: ['memberId'],
+      });
+    }
+    if (value.packId && !value.memberId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'A pack sale must be attached to a member',
         path: ['memberId'],
       });
     }

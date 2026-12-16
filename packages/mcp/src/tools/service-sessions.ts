@@ -23,7 +23,7 @@ export const serviceSessionsTools = defineTools('services', [
     title: 'Create service session',
     titleKa: 'სერვისის სესიის დაჯავშნა',
     description:
-      'Open one bookable appointment slot for a catalogue service at startsAt, with optional notes. Returns the slot; serviceId comes from list_services.',
+      'Open one bookable appointment slot for a catalogue service at startsAt, with optional notes. packOnly opens it to holders of a pack for that service only. Returns the slot; serviceId comes from list_services.',
     method: 'post',
     path: '/admin/service-sessions',
     destructive: false,

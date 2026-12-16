@@ -22,7 +22,9 @@ import { ServicesService } from './services.service';
  * catalogue stays under `/admin/services`, tenant-scoped and guarded). The gym
  * is named by the `gymId` query param the page resolves from the subdomain.
  * The branch is the explicit `locationId`, else a signed-in member's home
- * branch, else every branch ({@link PortalBranchService}).
+ * branch, else every branch ({@link PortalBranchService}). A member narrowed to
+ * their home branch still sees a service they hold a pack for, wherever its coach
+ * works: they have already paid for it.
  */
 @Controller('services')
 export class ServicesController {
@@ -43,7 +45,11 @@ export class ServicesController {
       throw new BadRequestException(formatIssues(result.error));
     }
     const locationId = await this.portalBranch.resolve({ ...result.data, authorization });
-    return this.services.listServices({ ...result.data, locationId });
+    const userId =
+      locationId === undefined || result.data.locationId !== undefined
+        ? null
+        : await this.portalBranch.sessionUserId(result.data.gymId, authorization);
+    return this.services.listServices({ ...result.data, locationId }, userId);
   }
 }
 

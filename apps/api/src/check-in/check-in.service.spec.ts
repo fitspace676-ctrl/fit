@@ -77,6 +77,7 @@ function setup() {
     findMany: vi.fn().mockResolvedValue([
       {
         status: 'ACTIVE',
+        currentPeriodStart: new Date('2000-01-01T00:00:00.000Z'),
         currentPeriodEnd: new Date('2099-01-01T00:00:00.000Z'),
         plan: { name: 'Unlimited' },
       },
@@ -388,8 +389,9 @@ describe('CheckInService.getStats', () => {
 
 // A member may hold several plans at once; the best standing decides the door.
 describe('CheckInService.getEligibility — several plans', () => {
-  const sub = (status: string, end: string, name: string) => ({
+  const sub = (status: string, end: string, name: string, start = '1999-01-01T00:00:00.000Z') => ({
     status,
+    currentPeriodStart: new Date(start),
     currentPeriodEnd: new Date(end),
     plan: { name },
   });
@@ -417,6 +419,21 @@ describe('CheckInService.getEligibility — several plans', () => {
     expect(await ctx.service.getEligibility('member-1')).toMatchObject({
       status: 'FROZEN',
       planName: 'Monthly',
+    });
+  });
+
+  it('keeps the door shut on a membership bought for a later day', async () => {
+    const ctx = setup();
+    ctx.subscription.findMany.mockResolvedValueOnce([
+      sub('ACTIVE', '2099-04-01T00:00:00.000Z', 'Later', '2099-03-01T00:00:00.000Z'),
+      sub('ACTIVE', '2099-02-01T00:00:00.000Z', 'Promo', '2099-01-01T00:00:00.000Z'),
+      sub('ACTIVE', '2000-01-01T00:00:00.000Z', 'Old weekly'),
+    ]);
+
+    expect(await ctx.service.getEligibility('member-1')).toMatchObject({
+      status: 'UPCOMING',
+      planName: 'Promo',
+      startsAt: '2099-01-01T00:00:00.000Z',
     });
   });
 

@@ -32,7 +32,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ServiceSlot } from '@fit/types';
+import { packForSession, type CreditPackSummary, type ServiceSlot } from '@fit/types';
 import {
   Button,
   DayCell,
@@ -58,7 +58,8 @@ import {
   weekWindow,
   WEEK_DAYS,
 } from './date-format';
-import { serviceSlotsQueryOptions } from '../../hooks/queries/useServices';
+import { formatMoney } from './money';
+import { packSlotsQueryOptions, serviceSlotsQueryOptions } from '../../hooks/queries/useServices';
 import { queryKeys } from '../../lib/query-keys';
 import { useI18n } from '../../providers/I18nProvider';
 
@@ -68,12 +69,17 @@ export interface SlotCalendarProps {
   serviceId: string;
   /** A slot was tapped — the detail screen opens the confirmation sheet. */
   onPickSlot: (slot: ServiceSlot) => void;
+  /**
+   * The member's own packs: given, the calendar shows the times opened for pack
+   * holders; without them, the individual ones.
+   */
+  packs?: readonly CreditPackSummary[];
   /** Pins "now" in tests. Production passes nothing. */
   now?: Date;
 }
 
 /** The week of free slots, its navigation, and the selected day's times. */
-export function SlotCalendar({ gymId, serviceId, onPickSlot, now }: SlotCalendarProps) {
+export function SlotCalendar({ gymId, serviceId, onPickSlot, packs = [], now }: SlotCalendarProps) {
   const { t, plural, locale } = useI18n();
   const queryClient = useQueryClient();
 
@@ -81,7 +87,12 @@ export function SlotCalendar({ gymId, serviceId, onPickSlot, now }: SlotCalendar
   const [pickedKey, setPickedKey] = useState<string | null>(null);
 
   const range = useMemo(() => weekWindow(week), [week]);
-  const slots = useQuery(serviceSlotsQueryOptions(gymId, { serviceId, ...range }));
+  const onPacks = packs.length > 0;
+  const slots = useQuery(
+    onPacks
+      ? packSlotsQueryOptions(gymId, { serviceId, ...range })
+      : serviceSlotsQueryOptions(gymId, { serviceId, ...range }),
+  );
 
   const days = useMemo(() => weekDays(week), [week]);
   const dayKeys = useMemo(() => days.map((day) => localDayKey(day)), [days]);
@@ -128,9 +139,13 @@ export function SlotCalendar({ gymId, serviceId, onPickSlot, now }: SlotCalendar
   const retry = useCallback(() => {
     if (gymId === null) return;
     void queryClient.invalidateQueries({
-      queryKey: queryKeys.serviceSlots(gymId, serviceId, { from: range.from, to: range.to }),
+      queryKey: queryKeys.serviceSlots(gymId, serviceId, {
+        ...(onPacks ? { pack: true } : {}),
+        from: range.from,
+        to: range.to,
+      }),
     });
-  }, [gymId, queryClient, serviceId, range.from, range.to]);
+  }, [gymId, onPacks, queryClient, serviceId, range.from, range.to]);
 
   const offline = slots.isPending && slots.fetchStatus === 'paused';
   const loading = slots.isPending && !offline && gymId !== null;
@@ -250,21 +265,28 @@ export function SlotCalendar({ gymId, serviceId, onPickSlot, now }: SlotCalendar
           style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}
           testID="slot-calendar-slots"
         >
-          {activeSlots.map((slot) => (
-            <Button
-              key={slot.id}
-              label={formatTime(locale, slot.startsAt)}
-              variant="secondary"
-              size="md"
-              // The visible label is a bare time, which on its own says nothing
-              // about what tapping does. The hint carries the verb.
-              accessibilityHint={t('services.booking.book')}
-              onPress={() => {
-                onPickSlot(slot);
-              }}
-              testID={`slot-${slot.id}`}
-            />
-          ))}
+          {activeSlots.map((slot) => {
+            const onPack = packForSession(packs, serviceId, slot.startsAt) !== undefined;
+            return (
+              <Button
+                key={slot.id}
+                label={`${formatTime(locale, slot.startsAt)} · ${
+                  onPack
+                    ? t('services.calendar.withPack')
+                    : formatMoney(slot.priceMinor, slot.currency, locale)
+                }`}
+                variant={onPack ? 'primary' : 'secondary'}
+                size="md"
+                // The visible label is a time and what pays for it, which says nothing
+                // about what tapping does. The hint carries the verb.
+                accessibilityHint={t('services.booking.book')}
+                onPress={() => {
+                  onPickSlot(slot);
+                }}
+                testID={`slot-${slot.id}`}
+              />
+            );
+          })}
         </View>
       ) : null}
     </View>

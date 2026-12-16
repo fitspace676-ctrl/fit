@@ -14,6 +14,7 @@ import {
   type PosMemberRow,
   type PosMembershipRow,
   type PosProductRow,
+  type PosPackRow,
   type PosServiceRow,
 } from '@/app/(dashboard)/pos/actions';
 import { MemberLookup } from './member-lookup';
@@ -101,10 +102,13 @@ export function PosBoard({
   intakeConfig,
   paymentMethods,
   receipt,
+  initialMember,
 }: {
   intakeConfig: MemberIntakeConfig | null;
   paymentMethods: GymPaymentMethod[];
   receipt: GymReceiptSettings;
+  /** Attached on arrival when the till was opened from this member's page. */
+  initialMember: PosMemberRow | null;
 }) {
   const addItem = usePosCart((state) => state.addItem);
   const setMember = usePosCart((state) => state.setMember);
@@ -201,6 +205,20 @@ export function PosBoard({
     [addItem],
   );
 
+  /** A pack line is keyed by its plan id; the sale gives the pack to the attached member. */
+  const onAddPack = useCallback(
+    (pack: PosPackRow) => {
+      addItem({
+        productId: pack.id,
+        packId: pack.id,
+        name: pack.name,
+        unitPrice: pack.priceAmount,
+        currency: pack.currency,
+      });
+    },
+    [addItem],
+  );
+
   const onSelectMember = useCallback(
     (member: PosMemberRow | null) => {
       setSelectedMember(member);
@@ -208,6 +226,13 @@ export function PosBoard({
     },
     [setMember],
   );
+
+  useEffect(() => {
+    if (!initialMember) return;
+    onSelectMember(initialMember);
+    // Consumed: the next sale on this till must not start with the same member.
+    window.history.replaceState(null, '', window.location.pathname);
+  }, [initialMember, onSelectMember]);
 
   const resetSale = useCallback(() => {
     clear();
@@ -242,9 +267,11 @@ export function PosBoard({
       <Card padding="none" xstyle={styles.productPane}>
         <ProductGrid
           searchRef={productSearchRef}
+          initialCatalogue={initialMember ? 'services' : 'memberships'}
           onAdd={onAdd}
           onAddMembership={onAddMembership}
           onAddService={onAddService}
+          onAddPack={onAddPack}
           onSelectMember={onSelectMember}
           selectedMemberId={selectedMember?.id ?? null}
         />

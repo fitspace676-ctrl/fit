@@ -46,7 +46,12 @@ export class AutomationFactsService {
     if (!member) return null;
     const [subscription, everSubscribed, lastCheckin, checkinCount] = await Promise.all([
       this.prisma.client.subscription.findFirst({
-        where: { gymId, memberId, status: { in: ['TRIAL', 'ACTIVE', 'PAST_DUE', 'FROZEN'] } },
+        where: {
+          gymId,
+          memberId,
+          status: { in: ['TRIAL', 'ACTIVE', 'PAST_DUE', 'FROZEN'] },
+          currentPeriodStart: { lte: now },
+        },
         orderBy: { currentPeriodEnd: 'desc' },
         select: { planId: true, status: true, currentPeriodEnd: true },
       }),

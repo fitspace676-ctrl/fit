@@ -10,12 +10,14 @@ import {
   fetchPosCategoriesAction,
   fetchPosMembersAction,
   fetchPosMembershipsAction,
+  fetchPosPacksAction,
   fetchPosServicesAction,
   searchPosProductsAction,
   type PosCategoryRow,
   type PosMemberRow,
   type PosMembershipRow,
   type PosProductRow,
+  type PosPackRow,
   type PosServiceRow,
 } from '@/app/(dashboard)/pos/actions';
 import { Badge, Card, type BadgeTone } from '@fit/ui-kit';
@@ -237,15 +239,6 @@ const styles = stylex.create({
       'light-dark(var(--color-accent), color-mix(in srgb, var(--color-accent) 14%, transparent))',
     color: 'light-dark(var(--color-on-accent), var(--color-text-primary))',
   },
-  // A membership tile has no image, so it leads with the name and carries a
-  // duration badge instead of the product tile's media block.
-  membershipTop: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: '0.5rem',
-    width: '100%',
-  },
   // Membership tiles are the till's headline goods, so they wear the brand:
   // the pale accent wash as the card, a stronger name, and the price as the
   // biggest thing on the tile. Products keep the plain tile — their image is
@@ -268,6 +261,27 @@ const styles = stylex.create({
     fontWeight: 700,
     color: 'var(--color-text-primary)',
   },
+  groupTitle: {
+    margin: 0,
+    marginBottom: '0.5rem',
+    fontSize: '0.8125rem',
+    fontWeight: 600,
+    color: 'var(--color-text-secondary)',
+  },
+  group: { marginTop: { default: '1.25rem', ':first-child': 0 } },
+  // Price and size share the tile's last line, so the name keeps the full width.
+  tileFoot: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '0.375rem',
+    width: '100%',
+    marginTop: 'auto',
+  },
+  nameFull: { WebkitLineClamp: 4, overflowWrap: 'break-word' },
+  // A name is all these tiles have to go by, so they are wider than a photo tile.
+  wideGrid: { gridTemplateColumns: 'repeat(auto-fill, minmax(min(12rem, 100%), 1fr))' },
   tileSub: { fontSize: '0.75rem', color: 'var(--color-text-secondary)' },
   // ── The members table ──────────────────────────────────────────────────────
   table: {
@@ -411,16 +425,21 @@ const TABS: ReadonlyArray<Catalogue> = ['memberships', 'products', 'services', '
  */
 export function ProductGrid({
   searchRef,
+  initialCatalogue,
   onAdd,
   onAddMembership,
   onAddService,
+  onAddPack,
   onSelectMember,
   selectedMemberId,
 }: {
   searchRef: RefObject<HTMLInputElement | null>;
+  /** The tab the till opens on. */
+  initialCatalogue: Catalogue;
   onAdd: (product: PosProductRow) => void;
   onAddMembership: (membership: PosMembershipRow) => void;
   onAddService: (service: PosServiceRow) => void;
+  onAddPack: (pack: PosPackRow) => void;
   /** Attach the sale to this member — the same handler the cart's lookup calls. */
   onSelectMember: (member: PosMemberRow) => void;
   /** Who the sale is attached to, so the table can mark them. */
@@ -429,11 +448,12 @@ export function ProductGrid({
   const t = useTranslations('admin.pos.products');
   const locationId = usePosCart((state) => state.locationId);
   const itemCount = usePosCart((state) => state.items.length);
-  const [catalogue, setCatalogue] = useState<Catalogue>('memberships');
+  const [catalogue, setCatalogue] = useState<Catalogue>(initialCatalogue);
   const [query, setQuery] = useState('');
   const [products, setProducts] = useState<PosProductRow[]>([]);
   const [memberships, setMemberships] = useState<PosMembershipRow[]>([]);
   const [services, setServices] = useState<PosServiceRow[]>([]);
+  const [packs, setPacks] = useState<PosPackRow[]>([]);
   const [categories, setCategories] = useState<PosCategoryRow[]>([]);
   const [members, setMembers] = useState<PosMemberRow[]>([]);
   /** The selected shelf — a category id, {@link UNCATEGORISED_FILTER}, or `''` for all. */
@@ -461,6 +481,11 @@ export function ProductGrid({
     void fetchPosServicesAction().then((result) => {
       if (cancelled) return;
       if (result.ok) setServices(result.data);
+      else setError(result.error);
+    });
+    void fetchPosPacksAction().then((result) => {
+      if (cancelled) return;
+      if (result.ok) setPacks(result.data);
       else setError(result.error);
     });
     return () => {
@@ -497,6 +522,13 @@ export function ProductGrid({
       ),
     [services, query],
   );
+
+  const shownPacks = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return packs.filter((pack) =>
+      `${pack.name} ${pack.staffName ?? ''}`.toLowerCase().includes(needle),
+    );
+  }, [packs, query]);
 
   // Run the search whenever the (debounced) query or the selected shelf changes,
   // including the initial empty query that populates the grid on mount.
@@ -626,7 +658,7 @@ export function ProductGrid({
                 : 'No memberships match that.'}
             </p>
           ) : (
-            <ul {...stylex.props(styles.grid)}>
+            <ul {...stylex.props(styles.grid, styles.wideGrid)}>
               {shownMemberships.map((plan) => (
                 <li key={plan.id}>
                   <button
@@ -634,14 +666,18 @@ export function ProductGrid({
                     onClick={() => onAddMembership(plan)}
                     {...stylex.props(styles.tile, styles.membershipTile)}
                   >
-                    <span {...stylex.props(styles.membershipTop)}>
-                      <span {...stylex.props(styles.tileName, styles.membershipName)}>
-                        {plan.name}
-                      </span>
-                      <span {...stylex.props(styles.durationBadge)}>{plan.durationLabel}</span>
+                    <span
+                      {...stylex.props(styles.tileName, styles.membershipName, styles.nameFull)}
+                    >
+                      {plan.name}
                     </span>
-                    <span {...stylex.props(styles.tilePrice, styles.membershipPrice)}>
-                      {formatPrice(plan.priceAmount, plan.currency)}
+                    <span {...stylex.props(styles.tileFoot)}>
+                      <span {...stylex.props(styles.tilePrice, styles.membershipPrice)}>
+                        {formatPrice(plan.priceAmount, plan.currency)}
+                      </span>
+                      <span {...stylex.props(styles.durationBadge)}>
+                        {t('days', { count: plan.durationDays })}
+                      </span>
                     </span>
                   </button>
                 </li>
@@ -651,38 +687,93 @@ export function ProductGrid({
         </div>
       ) : catalogue === 'services' ? (
         <div {...stylex.props(styles.scrollArea)}>
-          {shownServices.length === 0 ? (
+          {shownServices.length === 0 && shownPacks.length === 0 ? (
             <p {...stylex.props(styles.empty)}>
-              {services.length === 0 ? t('servicesEmpty') : t('servicesNoMatch')}
+              {services.length === 0 && packs.length === 0
+                ? t('servicesEmpty')
+                : t('servicesNoMatch')}
             </p>
-          ) : (
-            <ul {...stylex.props(styles.grid)}>
-              {shownServices.map((service) => (
-                <li key={service.id}>
-                  <button
-                    type="button"
-                    onClick={() => onAddService(service)}
-                    {...stylex.props(styles.tile, styles.membershipTile)}
-                  >
-                    <span {...stylex.props(styles.membershipTop)}>
-                      <span {...stylex.props(styles.tileName, styles.membershipName)}>
-                        {service.type === 'PERSONAL_TRAINING'
-                          ? t('ptTitle', { staff: service.staffName })
-                          : service.name}
+          ) : null}
+          {shownPacks.length > 0 ? (
+            <section {...stylex.props(styles.group)}>
+              <h3 {...stylex.props(styles.groupTitle)}>{t('packsTitle')}</h3>
+              <ul {...stylex.props(styles.grid, styles.wideGrid)}>
+                {shownPacks.map((pack) => (
+                  <li key={pack.id}>
+                    <button
+                      type="button"
+                      onClick={() => onAddPack(pack)}
+                      {...stylex.props(styles.tile, styles.membershipTile)}
+                    >
+                      <span
+                        {...stylex.props(styles.tileName, styles.membershipName, styles.nameFull)}
+                      >
+                        {pack.name}
                       </span>
-                      <span {...stylex.props(styles.durationBadge)}>
-                        {service.durationMinutes} min
+                      <span {...stylex.props(styles.tileSub)}>
+                        {[
+                          pack.staffName,
+                          pack.validityDays ? t('packDays', { count: pack.validityDays }) : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </span>
-                    </span>
-                    <span {...stylex.props(styles.tileSub)}>{service.staffName}</span>
-                    <span {...stylex.props(styles.tilePrice, styles.membershipPrice)}>
-                      {formatPrice(service.priceAmount, service.currency)}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+                      <span {...stylex.props(styles.tileFoot)}>
+                        <span {...stylex.props(styles.tilePrice, styles.membershipPrice)}>
+                          {formatPrice(pack.priceAmount, pack.currency)}
+                        </span>
+                        <span {...stylex.props(styles.durationBadge)}>
+                          {t('packSessions', { count: pack.sessionCount })}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {shownServices.length > 0 ? (
+            <section {...stylex.props(styles.group)}>
+              <h3 {...stylex.props(styles.groupTitle)}>{t('singleTitle')}</h3>
+              <ul {...stylex.props(styles.grid, styles.wideGrid)}>
+                {shownServices.map((service) => {
+                  const personal = service.type === 'PERSONAL_TRAINING';
+                  return (
+                    <li key={service.id}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onAddService(
+                            personal
+                              ? { ...service, name: t('ptTitle', { staff: service.staffName }) }
+                              : service,
+                          )
+                        }
+                        {...stylex.props(styles.tile, styles.membershipTile)}
+                      >
+                        <span
+                          {...stylex.props(styles.tileName, styles.membershipName, styles.nameFull)}
+                        >
+                          {personal ? service.staffName : service.name}
+                        </span>
+                        <span {...stylex.props(styles.tileSub)}>
+                          {personal ? t('personalSession') : service.staffName}
+                        </span>
+                        <span {...stylex.props(styles.tileFoot)}>
+                          <span {...stylex.props(styles.tilePrice, styles.membershipPrice)}>
+                            {formatPrice(service.priceAmount, service.currency)}
+                          </span>
+                          <span {...stylex.props(styles.durationBadge)}>
+                            {t('minutes', { count: service.durationMinutes })}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
         </div>
       ) : catalogue === 'products' ? (
         <div {...stylex.props(styles.scrollArea)}>

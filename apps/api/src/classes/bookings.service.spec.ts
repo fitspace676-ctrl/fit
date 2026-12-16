@@ -349,7 +349,12 @@ describe('BookingsService', () => {
           status: BookingStatus.BOOKED,
           waitlistPosition: null,
         })
-        .mockResolvedValueOnce({ id: 'bk-wl1', waitlistPosition: 1, memberId: 'gm-9' });
+        .mockResolvedValueOnce({
+          id: 'bk-wl1',
+          waitlistPosition: 1,
+          memberId: 'gm-9',
+          classInstance: { startsAt: new Date('2026-12-20T15:00:00.000Z') },
+        });
       ctx.booking.update.mockResolvedValueOnce({});
       ctx.booking.updateMany
         .mockResolvedValueOnce({ count: 1 })
@@ -668,7 +673,11 @@ describe('BookingsService', () => {
           status: BookingStatus.BOOKED,
           waitlistPosition: null,
         }) // caller's booking
-        .mockResolvedValueOnce({ id: 'bk-wl1', waitlistPosition: 1 }); // head of queue
+        .mockResolvedValueOnce({
+          id: 'bk-wl1',
+          waitlistPosition: 1,
+          classInstance: { startsAt: new Date('2026-12-20T15:00:00.000Z') },
+        }); // head of queue
       ctx.booking.update.mockResolvedValueOnce({});
       ctx.booking.updateMany
         .mockResolvedValueOnce({ count: 1 }) // claim the queue head
@@ -741,8 +750,16 @@ describe('BookingsService', () => {
           status: BookingStatus.BOOKED,
           waitlistPosition: null,
         })
-        .mockResolvedValueOnce({ id: 'bk-wl1', waitlistPosition: 1 }) // head, but lost the race
-        .mockResolvedValueOnce({ id: 'bk-wl2', waitlistPosition: 2 }); // new head after retry
+        .mockResolvedValueOnce({
+          id: 'bk-wl1',
+          waitlistPosition: 1,
+          classInstance: { startsAt: new Date('2026-12-20T15:00:00.000Z') },
+        }) // head, but lost the race
+        .mockResolvedValueOnce({
+          id: 'bk-wl2',
+          waitlistPosition: 2,
+          classInstance: { startsAt: new Date('2026-12-20T15:00:00.000Z') },
+        }); // new head after retry
       ctx.booking.update.mockResolvedValueOnce({});
       ctx.booking.updateMany
         .mockResolvedValueOnce({ count: 0 }) // bk-wl1 already promoted elsewhere

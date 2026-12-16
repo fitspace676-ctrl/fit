@@ -36,10 +36,11 @@ export type CheckInMethod = z.infer<typeof checkInMethodSchema>;
  * A member's access eligibility at check-in time, derived from their gym
  * membership standing and current subscription. `ACTIVE` may enter; `FROZEN` has
  * paused their membership; `EXPIRED` has no active membership (suspended, lapsed,
- * canceled, or never subscribed). The reception eligibility card colour-codes off
+ * canceled, or never subscribed); `UPCOMING` has only one bought for a later day.
+ * The reception eligibility card colour-codes off
  * this and staff can still record the arrival regardless.
  */
-export const eligibilityStatusSchema = z.enum(['ACTIVE', 'FROZEN', 'EXPIRED']);
+export const eligibilityStatusSchema = z.enum(['ACTIVE', 'FROZEN', 'UPCOMING', 'EXPIRED']);
 
 /** A member's access standing at check-in — {@link eligibilityStatusSchema}. */
 export type EligibilityStatus = z.infer<typeof eligibilityStatusSchema>;
@@ -57,6 +58,8 @@ export const memberEligibilitySchema = z.object({
   status: eligibilityStatusSchema,
   /** Current subscription plan name, or `null` when the member has no active plan. */
   planName: z.string().nullable(),
+  /** ISO instant the membership begins, for an `UPCOMING` one; `null` otherwise. */
+  startsAt: z.string().nullable(),
 });
 
 /** A member's access standing + plan for the reception card — {@link memberEligibilitySchema}. */

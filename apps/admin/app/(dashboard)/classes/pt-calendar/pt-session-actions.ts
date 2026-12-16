@@ -57,6 +57,9 @@ const API_ERROR_KEYS = {
   SESSION_PAST: 'sessionPast',
   MEMBER_NOT_FOUND: 'memberNotFound',
   NOT_YOUR_SERVICE: 'notYourService',
+  SESSION_NOT_STARTED: 'sessionNotStarted',
+  PACK_EMPTY: 'packEmpty',
+  PACK_REQUIRED: 'packRequired',
 } as const;
 
 /** Map a thrown API error to a short, staff-facing message. */
@@ -123,30 +126,17 @@ export async function createServiceSessionAction(
   }
 }
 
-export async function cancelServiceSessionAction(
+/** Move a slot along: cancelled, came, did not come, or back to booked. */
+export async function setServiceSessionStatusAction(
   id: string,
+  action: 'cancel' | 'complete' | 'no-show' | 'reopen',
 ): Promise<ActionResult<{ id: string }>> {
   const t = await getTranslations('admin.ptCalendar.errors');
   if (!(await requireSlotWrite())) {
     return { ok: false, error: t('notAuthorized') };
   }
   try {
-    await setServiceSessionStatus(id, 'cancel');
-    return { ok: true, data: { id } };
-  } catch (error) {
-    return { ok: false, error: toMessage(error, t) };
-  }
-}
-
-export async function completeServiceSessionAction(
-  id: string,
-): Promise<ActionResult<{ id: string }>> {
-  const t = await getTranslations('admin.ptCalendar.errors');
-  if (!(await requireSlotWrite())) {
-    return { ok: false, error: t('notAuthorized') };
-  }
-  try {
-    await setServiceSessionStatus(id, 'complete');
+    await setServiceSessionStatus(id, action);
     return { ok: true, data: { id } };
   } catch (error) {
     return { ok: false, error: toMessage(error, t) };
