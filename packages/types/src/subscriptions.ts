@@ -155,10 +155,15 @@ export const changeSubscriptionStartSchema = z.object({ startDate: membershipSta
 /** The most days a single freeze request may span (one year — a generous ceiling the schema rejects past). */
 export const MAX_FREEZE_DURATION_DAYS = 365;
 
-/** Staff-only extension, measured in whole days from the later of now and the period end. */
+/** Staff-only extension in whole days; ended periods finish at gym-local day end. */
 export const extendSubscriptionSchema = z.object({
   days: z.number().int().min(1).max(3650),
-  reason: z.string().trim().max(300).optional(),
+  reason: z
+    .string()
+    .trim()
+    .max(300)
+    .transform((value) => value || undefined)
+    .optional(),
 });
 export type ExtendSubscriptionInput = z.input<typeof extendSubscriptionSchema>;
 export type ExtendSubscriptionData = z.infer<typeof extendSubscriptionSchema>;

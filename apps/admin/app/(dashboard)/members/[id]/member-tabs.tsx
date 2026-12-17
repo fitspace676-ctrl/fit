@@ -27,7 +27,7 @@ import {
   extendMemberSubscriptionAction,
   unfreezeMemberSubscriptionAction,
 } from '../actions';
-import { addDays, zonedDayStart, zonedIsoDate } from '../../classes/schedule/week';
+import { addDays, zonedDayStart, zonedIsoDate, zonedToday } from '../../classes/schedule/week';
 import { useGymTimeZone } from '@/components/gym-timezone';
 import { createDateTimeFormat, createNumberFormat, defaultLocale } from '@fit/i18n';
 
@@ -1427,10 +1427,17 @@ function PlanFreezeControls({
   const [extendDays, setExtendDays] = useState('7');
   const [reason, setReason] = useState('');
   const extension = extendSubscriptionSchema.safeParse({ days: Number(extendDays), reason });
+  const now = new Date();
+  const periodEnd = new Date(plan.currentPeriodEnd);
   const previewEnd = extension.success
-    ? new Date(
-        Math.max(Date.now(), Date.parse(plan.currentPeriodEnd)) + extension.data.days * DAY_MS,
-      )
+    ? periodEnd > now
+      ? addDays(periodEnd, extension.data.days)
+      : new Date(
+          zonedDayStart(
+            addDays(zonedToday(now, timeZone), extension.data.days + 1),
+            timeZone,
+          ).getTime() - 1,
+        )
     : null;
   const showFreeze =
     !plan.periodEnded &&

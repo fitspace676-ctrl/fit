@@ -15,6 +15,9 @@ describe('extendSubscriptionSchema', () => {
       expect(extendSubscriptionSchema.safeParse({ days }).success).toBe(false);
     },
   );
+  it.each(['', '   '])('normalizes the blank reason %j to undefined', (reason) => {
+    expect(extendSubscriptionSchema.parse({ days: 1, reason }).reason).toBeUndefined();
+  });
   it('trims an optional reason before enforcing its length', () => {
     expect(extendSubscriptionSchema.parse({ days: 7, reason: ' Courtesy ' }).reason).toBe(
       'Courtesy',

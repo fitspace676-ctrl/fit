@@ -603,15 +603,61 @@ describe('SubscriptionFreezeService.extendForStaff', () => {
     });
   });
 
-  it('extends an active period already over from now', async () => {
+  it('extends an active period already over through the final gym-local day', async () => {
     clock();
     const { service, auditCreate } = setup({
       subscription: subscription({ currentPeriodEnd: new Date('2026-06-01T00:00:00Z') }),
     });
     await expect(service.extendForStaff('sub-1', { days: 3 })).resolves.toEqual({
-      newPeriodEnd: '2026-06-13T12:00:00.000Z',
+      newPeriodEnd: '2026-06-13T19:59:59.999Z',
       status: 'ACTIVE',
     });
+    expect(auditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ metadata: expect.objectContaining({ reason: null }) }),
+      }),
+    );
+  });
+
+  it.each([
+    { now: '2026-06-10T22:00:00Z', zone: 'Asia/Tbilisi', days: 5, end: '2026-06-16T19:59:59.999Z' },
+    { now: '2026-06-10T12:00:00Z', zone: 'Asia/Tbilisi', days: 5, end: '2026-06-15T19:59:59.999Z' },
+    {
+      now: '2026-03-07T18:00:00Z',
+      zone: 'America/New_York',
+      days: 2,
+      end: '2026-03-10T03:59:59.999Z',
+    },
+    {
+      now: '2026-10-31T18:00:00Z',
+      zone: 'America/New_York',
+      days: 2,
+      end: '2026-11-03T04:59:59.999Z',
+    },
+  ])(
+    'uses the gym calendar and ends at local midnight minus 1ms ($zone / $now)',
+    async ({ now: at, zone, days, end }) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(at));
+      const { service, gymFindFirst } = setup({
+        subscription: subscription({ currentPeriodEnd: new Date('2026-01-01T00:00:00Z') }),
+        gymSettings: { locale: { timezone: zone } },
+      });
+      await expect(service.extendForStaff('sub-1', { days })).resolves.toEqual({
+        newPeriodEnd: end,
+        status: 'ACTIVE',
+      });
+      expect(gymFindFirst).toHaveBeenCalledWith({
+        where: { id: 'gym-1' },
+        select: { settings: true },
+      });
+    },
+  );
+
+  it('audits a blank reason as null', async () => {
+    clock();
+    const { service, auditCreate } = setup();
+    await service.extendForStaff('sub-1', { days: 1, reason: '   ' });
     expect(auditCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ metadata: expect.objectContaining({ reason: null }) }),
@@ -640,7 +686,7 @@ describe('SubscriptionFreezeService.extendForStaff', () => {
       afterRace: null,
     });
     await expect(service.extendForStaff('sub-1', { days: 2 })).resolves.toEqual({
-      newPeriodEnd: '2026-06-12T12:00:00.000Z',
+      newPeriodEnd: '2026-06-12T19:59:59.999Z',
       status: 'ACTIVE',
     });
     expect(subscriptionFindFirst).toHaveBeenLastCalledWith({

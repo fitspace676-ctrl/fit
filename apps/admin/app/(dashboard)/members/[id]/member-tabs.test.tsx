@@ -225,13 +225,13 @@ describe('membership extension dialog', () => {
       status: 'ACTIVE',
       periodEnded: true,
       end: '2026-06-01T00:00:00.000Z',
-      expected: '2026-06-17T12:00:00.000Z',
+      expected: '2026-06-17T19:59:59.999Z',
     },
     {
       status: 'EXPIRED',
       periodEnded: true,
       end: '2026-06-01T00:00:00.000Z',
-      expected: '2026-06-17T12:00:00.000Z',
+      expected: '2026-06-17T19:59:59.999Z',
     },
   ])(
     'shows the computed end for $status / ended=$periodEnded',
@@ -251,6 +251,19 @@ describe('membership extension dialog', () => {
         expect(screen.queryByRole('button', { name: 'Freeze' })).not.toBeInTheDocument();
     },
   );
+
+  it('previews from the gym date when the UTC date is still yesterday', () => {
+    clock();
+    vi.setSystemTime(new Date('2026-06-10T22:00:00Z'));
+    renderMembership({
+      ...extensionPlan,
+      status: 'EXPIRED',
+      periodEnded: true,
+      currentPeriodEnd: '2026-06-01T00:00:00Z',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Extend' }));
+    expect(screen.getByText('New end date: Jun 18, 2026')).toBeInTheDocument();
+  });
 
   it('sends the entered days and reason and closes on success', async () => {
     clock();

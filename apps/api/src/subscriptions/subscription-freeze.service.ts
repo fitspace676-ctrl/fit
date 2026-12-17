@@ -29,6 +29,7 @@ import { Prisma } from '@fit/db';
 import { AutomationExecutorService } from '../automation/automation-executor.service';
 import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import { TenantContext } from '../common/tenant/tenant.context';
+import { addZonedDays, zonedDayStart, zonedIsoDate } from '../reports/zoned-time.util';
 import { isUpcoming, pushUpcoming, runningSubscriptionWhere } from './subscription-periods';
 
 /** The interactive-transaction client the extended tenant client hands to a
@@ -158,8 +159,16 @@ export class SubscriptionFreezeService {
           });
         }
       }
-      const base = subscription.currentPeriodEnd > now ? subscription.currentPeriodEnd : now;
-      const newPeriodEnd = addDays(base, input.days);
+      let newPeriodEnd: Date;
+      if (subscription.currentPeriodEnd > now) {
+        newPeriodEnd = addDays(subscription.currentPeriodEnd, input.days);
+      } else {
+        const gym = await tx.gym.findFirst({ where: { id: gymId }, select: { settings: true } });
+        const zone = gymSettingsStoredSchema.parse(gym?.settings ?? {}).locale.timezone;
+        // Give the member the whole final local day, including across daylight-saving changes.
+        const nextDay = addZonedDays(zonedIsoDate(now, zone), input.days + 1, zone);
+        newPeriodEnd = new Date(zonedDayStart(nextDay, zone).getTime() - 1);
+      }
       // The state machine has no EXPIRED -> ACTIVE event; staff explicitly grant usable days.
       const status =
         subscription.status === SubscriptionStatus.EXPIRED
@@ -181,7 +190,7 @@ export class SubscriptionFreezeService {
           metadata: {
             subscriptionId: id,
             days: input.days,
-            reason: input.reason ?? null,
+            reason: input.reason?.trim() || null,
             from: subscription.currentPeriodEnd.toISOString(),
             to: newPeriodEnd.toISOString(),
             statusFrom: subscription.status,
