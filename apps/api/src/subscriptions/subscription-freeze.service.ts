@@ -98,14 +98,14 @@ export class SubscriptionFreezeService {
    * (`POST /admin/subscriptions/:id/freeze`). Unlike {@link freeze} it does not pin
    * the subscription to the caller's own membership — a staff operator acts on the
    * member — but the tenant-scoped Prisma client still constrains `id` to the
-   * caller's gym, so a cross-tenant id is a `404`. Shares the freeze legality /
-   * allowance failure modes of {@link freeze}.
+   * caller's gym, so a cross-tenant id is a `404`. Shares freeze legality with
+   * {@link freeze}, but bypasses and does not spend the member's freeze allowance.
    */
   async freezeForStaff(
     id: string,
     input: FreezeSubscriptionData,
   ): Promise<FreezeSubscriptionResponse> {
-    return this.freezeWhere({ id }, input);
+    return this.freezeWhere({ id }, input, { staff: true });
   }
 
   /**
@@ -201,6 +201,7 @@ export class SubscriptionFreezeService {
   private async freezeWhere(
     where: Prisma.SubscriptionWhereInput,
     input: FreezeSubscriptionData,
+    options: { staff?: boolean } = {},
   ): Promise<FreezeSubscriptionResponse> {
     const { subscriptionId, response } = await this.prisma.client.$transaction(async (tx) => {
       const subscription = await tx.subscription.findFirst({
@@ -209,6 +210,7 @@ export class SubscriptionFreezeService {
           id: true,
           status: true,
           freezeDaysUsed: true,
+          member: { select: { userId: true } },
           currentPeriodStart: true,
           plan: { select: { freezeDaysPerPeriod: true } },
         },
@@ -236,52 +238,55 @@ export class SubscriptionFreezeService {
       // touching any policy.
       const nextStatus = this.transition(subscription.status, 'FREEZE');
 
-      // Gym-level freeze policy (T12.16): a single freeze must fall within the
-      // gym's configured min/max length. Both bounds are opt-in — `0` means "no
-      // limit at that end" — so an unconfigured gym imposes nothing here and the
-      // plan's own allowance (below) remains the only cap. The gym is pinned to the
-      // caller's tenant, so the policy read is always the caller's own.
-      const gym = await tx.gym.findFirst({
-        where: { id: this.tenant.gymId },
-        select: { settings: true },
-      });
-      const { minFreezeDays, maxFreezeDays } = gymSettingsStoredSchema.parse(
-        gym?.settings ?? {},
-      ).freeze;
-      if (minFreezeDays > 0 && input.durationDays < minFreezeDays) {
-        throw new UnprocessableEntityException({
-          message: `A freeze must be at least ${minFreezeDays} day(s)`,
-          code: 'BELOW_MIN_FREEZE_DAYS',
-          minFreezeDays,
-        });
-      }
-      if (maxFreezeDays > 0 && input.durationDays > maxFreezeDays) {
-        throw new UnprocessableEntityException({
-          message: `A freeze may be at most ${maxFreezeDays} day(s)`,
-          code: 'EXCEEDS_MAX_FREEZE_DAYS',
-          maxFreezeDays,
-        });
-      }
-
       const freezeDaysPerPeriod =
         subscription.plan?.freezeDaysPerPeriod ?? DEFAULT_FREEZE_DAYS_PER_PERIOD;
-      const allowance = evaluateFreezeAllowance({
-        freezeDaysPerPeriod,
-        freezeDaysUsed: subscription.freezeDaysUsed,
-        durationDays: input.durationDays,
-      });
-      if (!allowance.allowed) {
-        throw new UnprocessableEntityException({
-          message: `This freeze exceeds the plan's allowance; ${allowance.remainingDays} day(s) remain this period`,
-          code: 'EXCEEDS_FREEZE_ALLOWANCE',
-          remainingDays: allowance.remainingDays,
+      if (!options.staff) {
+        // Gym-level freeze policy (T12.16): a single freeze must fall within the
+        // gym's configured min/max length. Both bounds are opt-in — `0` means "no
+        // limit at that end" — so an unconfigured gym imposes nothing here and the
+        // plan's own allowance (below) remains the only cap. The gym is pinned to the
+        // caller's tenant, so the policy read is always the caller's own.
+        const gym = await tx.gym.findFirst({
+          where: { id: this.tenant.gymId },
+          select: { settings: true },
         });
+        const { minFreezeDays, maxFreezeDays } = gymSettingsStoredSchema.parse(
+          gym?.settings ?? {},
+        ).freeze;
+        if (minFreezeDays > 0 && input.durationDays < minFreezeDays) {
+          throw new UnprocessableEntityException({
+            message: `A freeze must be at least ${minFreezeDays} day(s)`,
+            code: 'BELOW_MIN_FREEZE_DAYS',
+            minFreezeDays,
+          });
+        }
+        if (maxFreezeDays > 0 && input.durationDays > maxFreezeDays) {
+          throw new UnprocessableEntityException({
+            message: `A freeze may be at most ${maxFreezeDays} day(s)`,
+            code: 'EXCEEDS_MAX_FREEZE_DAYS',
+            maxFreezeDays,
+          });
+        }
+
+        const allowance = evaluateFreezeAllowance({
+          freezeDaysPerPeriod,
+          freezeDaysUsed: subscription.freezeDaysUsed,
+          durationDays: input.durationDays,
+        });
+        if (!allowance.allowed) {
+          throw new UnprocessableEntityException({
+            message: `This freeze exceeds the plan's allowance; ${allowance.remainingDays} day(s) remain this period`,
+            code: 'EXCEEDS_FREEZE_ALLOWANCE',
+            remainingDays: allowance.remainingDays,
+          });
+        }
       }
 
       const startDate = new Date(input.startDate);
       const frozenUntilDate = freezeUntil(startDate, input.durationDays);
 
-      // Claim the days rather than write back `used + durationDays`
+      // Staff grants only claim the observed status, without spending member days.
+      // Member freezes claim the days rather than write back `used + durationDays`
       // (docs/adr/atomic-counters.md). The allowance check above cannot be the
       // guard: under READ COMMITTED two freeze requests both read the same
       // `freezeDaysUsed`, both find room, and the second write overwrites the
@@ -299,17 +304,36 @@ export class SubscriptionFreezeService {
         where: {
           id: subscription.id,
           status: subscription.status,
-          freezeDaysUsed: { lte: freezeDaysPerPeriod - input.durationDays },
+          ...(!options.staff
+            ? { freezeDaysUsed: { lte: freezeDaysPerPeriod - input.durationDays } }
+            : {}),
         },
         data: {
           status: nextStatus,
           frozenAt: startDate,
           frozenUntil: frozenUntilDate,
-          freezeDaysUsed: { increment: input.durationDays },
+          ...(!options.staff ? { freezeDaysUsed: { increment: input.durationDays } } : {}),
         },
       });
       if (claimed.count === 0) {
-        throw await this.freezeClaimLost(tx, subscription.id, freezeDaysPerPeriod);
+        throw await this.freezeClaimLost(tx, subscription.id, freezeDaysPerPeriod, options.staff);
+      }
+
+      if (options.staff) {
+        await tx.auditLog.create({
+          data: {
+            gymId: this.tenant.gymId,
+            actorId: this.tenant.userId!,
+            action: 'subscription.frozen_by_staff',
+            targetId: subscription.member.userId,
+            metadata: {
+              subscriptionId: subscription.id,
+              durationDays: input.durationDays,
+              frozenAt: startDate.toISOString(),
+              frozenUntil: frozenUntilDate.toISOString(),
+            },
+          },
+        });
       }
 
       return {
@@ -351,6 +375,7 @@ export class SubscriptionFreezeService {
     tx: ScopedTransactionClient,
     id: string,
     freezeDaysPerPeriod: number,
+    staff = false,
   ): Promise<HttpException> {
     const current = await tx.subscription.findFirst({
       where: { id },
@@ -375,6 +400,12 @@ export class SubscriptionFreezeService {
         });
       }
       throw error;
+    }
+    if (staff) {
+      return new ConflictException({
+        message: 'This subscription changed while it was being frozen',
+        code: 'SUBSCRIPTION_NOT_FREEZABLE',
+      });
     }
     const remainingDays = Math.max(0, freezeDaysPerPeriod - current.freezeDaysUsed);
     return new UnprocessableEntityException({

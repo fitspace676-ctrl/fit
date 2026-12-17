@@ -2056,6 +2056,8 @@
         "addCreditSoon": "Coming soon",
         "freezeModalTitle": "Freeze membership",
         "freezeModalBody": "{days} freeze days remain this period.",
+        "staffFreezeModalBody": "Choose how many days to pause the membership. Staff pauses do not use the member's freeze allowance.",
+        "staffFreezeUnavailable": "This membership cannot be paused in its current state or with your permissions.",
         "freezeDurationLabel": "Duration (days)",
         "freezeDurationHint": "The renewal date moves out by the days frozen.",
         "freezeConfirm": "Freeze",

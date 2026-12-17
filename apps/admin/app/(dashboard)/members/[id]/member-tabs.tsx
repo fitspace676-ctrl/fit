@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import * as stylex from '@stylexjs/stylex';
 import {
-  MAX_FREEZE_DURATION_DAYS,
+  staffFreezeSubscriptionSchema,
   extendSubscriptionSchema,
   MAX_START_DAYS_AHEAD,
   type CreditPackSummary,
@@ -1461,12 +1461,16 @@ function PlanFreezeControls({
   }
 
   const isFrozen = plan.status === 'FROZEN';
-  const remaining = Math.max(0, plan.freezeDaysPerPeriod - plan.freezeDaysUsed);
-  const canFreeze = canManageMembership && plan.status !== 'PAST_DUE' && remaining > 0;
+  const canFreeze = canManageMembership && plan.status === 'ACTIVE';
 
   function submitFreeze(): void {
     const durationDays = Number(days);
-    if (!Number.isInteger(durationDays) || durationDays < 1) {
+    if (
+      !staffFreezeSubscriptionSchema.safeParse({
+        startDate: new Date().toISOString(),
+        durationDays,
+      }).success
+    ) {
       toast(t('detail.freezeInvalidDuration'), { tone: 'danger', icon: 'info' });
       return;
     }
@@ -1535,7 +1539,7 @@ function PlanFreezeControls({
               icon={<Icon name="clock" {...stylex.props(styles.kitGlyph)} />}
               onClick={() => setOpen(true)}
               disabled={!canFreeze || pending}
-              title={canFreeze ? undefined : t('detail.freezeUnavailable')}
+              title={canFreeze ? undefined : t('detail.staffFreezeUnavailable')}
               label={t('detail.freeze')}
             />
           )
@@ -1609,7 +1613,7 @@ function PlanFreezeControls({
         open={open}
         onClose={() => setOpen(false)}
         title={t('detail.freezeModalTitle')}
-        description={t('detail.freezeModalBody', { days: remaining })}
+        description={t('detail.staffFreezeModalBody')}
         actions={
           <>
             <Button
@@ -1635,7 +1639,8 @@ function PlanFreezeControls({
           type="number"
           inputMode="numeric"
           min={1}
-          max={Math.min(remaining || MAX_FREEZE_DURATION_DAYS, MAX_FREEZE_DURATION_DAYS)}
+          max={3650}
+          step={1}
           value={days}
           onChange={(event) => setDays(event.target.value)}
         />

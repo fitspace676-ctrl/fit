@@ -10,10 +10,12 @@ function setup() {
   const extendForStaff = vi
     .fn()
     .mockResolvedValue({ newPeriodEnd: '2026-07-11T00:00:00.000Z', status: 'ACTIVE' });
+  const freezeForStaff = vi.fn().mockResolvedValue({ frozenUntil: '2027-07-15T00:00:00.000Z' });
   const controller = new AdminSubscriptionFreezeController({
     extendForStaff,
+    freezeForStaff,
   } as unknown as SubscriptionFreezeService);
-  return { controller, extendForStaff };
+  return { controller, extendForStaff, freezeForStaff };
 }
 
 describe('AdminSubscriptionFreezeController.extendSubscription', () => {
@@ -35,5 +37,24 @@ describe('AdminSubscriptionFreezeController.extendSubscription', () => {
       BadRequestException,
     );
     expect(extendForStaff).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminSubscriptionFreezeController staff duration schema', () => {
+  it('accepts a staff freeze above the member ceiling', async () => {
+    const { controller, freezeForStaff } = setup();
+    const input = { startDate: '2026-06-10T00:00:00.000Z', durationDays: 400 };
+    await controller.freezeSubscription('sub-1', input);
+    expect(freezeForStaff).toHaveBeenCalledWith('sub-1', input);
+  });
+  it('rejects a staff freeze above 3650 days', async () => {
+    const { controller, freezeForStaff } = setup();
+    await expect(
+      controller.freezeSubscription('sub-1', {
+        startDate: '2026-06-10T00:00:00.000Z',
+        durationDays: 3651,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(freezeForStaff).not.toHaveBeenCalled();
   });
 });

@@ -6,7 +6,7 @@ import type { MemberCurrentPlan, MemberDetail } from '@fit/types';
 import { ThemeProvider } from '@/components/theme/theme-provider';
 import { ToastProvider } from '@/components/ui';
 import { MemberTabs } from './member-tabs';
-import { extendMemberSubscriptionAction } from '../actions';
+import { extendMemberSubscriptionAction, freezeMemberSubscriptionAction } from '../actions';
 
 const gymZone = vi.hoisted(() => ({ current: 'America/Los_Angeles' }));
 vi.mock('@/components/gym-timezone', () => ({ useGymTimeZone: () => gymZone.current }));
@@ -284,5 +284,45 @@ describe('membership extension dialog', () => {
       fireEvent.change(within(dialog).getByRole('spinbutton'), { target: { value } });
       expect(within(dialog).getByRole('button', { name: 'Extend' })).toBeDisabled();
     }
+  });
+});
+
+describe('staff membership pause', () => {
+  it('enables Freeze with no member allowance left and accepts 400 days', async () => {
+    vi.mocked(freezeMemberSubscriptionAction).mockResolvedValue({
+      ok: true,
+      data: { frozenUntil: '2027-07-15T00:00:00.000Z' },
+    });
+    renderMembership({ ...extensionPlan, freezeDaysPerPeriod: 0, freezeDaysUsed: 0 });
+    const freeze = screen.getByRole('button', { name: 'Freeze' });
+    expect(freeze).toBeEnabled();
+    fireEvent.click(freeze);
+    const dialog = screen.getByRole('dialog');
+    const days = within(dialog).getByRole('spinbutton');
+    expect(days).toHaveAttribute('min', '1');
+    expect(days).toHaveAttribute('max', '3650');
+    expect(
+      within(dialog).getByText(
+        "Choose how many days to pause the membership. Staff pauses do not use the member's freeze allowance.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.change(days, { target: { value: '400' } });
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: en.admin.members.detail.freezeConfirm }),
+    );
+    await waitFor(() =>
+      expect(freezeMemberSubscriptionAction).toHaveBeenCalledWith('m-1', 'sub-1', {
+        startDate: expect.any(String),
+        durationDays: 400,
+      }),
+    );
+  });
+  it('keeps Freeze disabled without permission', () => {
+    renderMembership(extensionPlan, false);
+    expect(screen.getByRole('button', { name: 'Freeze' })).toBeDisabled();
+  });
+  it.each(['TRIAL', 'PAST_DUE'])('keeps Freeze disabled for %s', (status) => {
+    renderMembership({ ...extensionPlan, status });
+    expect(screen.getByRole('button', { name: 'Freeze' })).toBeDisabled();
   });
 });

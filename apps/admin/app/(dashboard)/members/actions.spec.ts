@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { revalidatePath } from 'next/cache';
-import { ApiError, extendMemberSubscription } from '@/lib/api';
+import { ApiError, extendMemberSubscription, freezeMemberSubscription } from '@/lib/api';
 import { getServerSession } from '@/lib/session';
-import { extendMemberSubscriptionAction } from './actions';
+import { extendMemberSubscriptionAction, freezeMemberSubscriptionAction } from './actions';
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('next-intl/server', () => ({ getTranslations: async () => (key: string) => key }));
@@ -18,6 +18,7 @@ vi.mock('@/lib/api', () => ({
     }
   },
   extendMemberSubscription: vi.fn(),
+  freezeMemberSubscription: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -76,5 +77,26 @@ describe('extendMemberSubscriptionAction', () => {
       error: message,
     });
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe('freezeMemberSubscriptionAction staff schema', () => {
+  it('accepts 400 staff pause days and refreshes the member', async () => {
+    vi.mocked(freezeMemberSubscription).mockResolvedValue({
+      frozenUntil: '2027-07-15T00:00:00.000Z',
+    });
+    const input = { startDate: '2026-06-10T00:00:00.000Z', durationDays: 400 };
+    expect(await freezeMemberSubscriptionAction('m-1', 'sub-1', input)).toMatchObject({ ok: true });
+    expect(freezeMemberSubscription).toHaveBeenCalledWith('sub-1', input);
+    expect(revalidatePath).toHaveBeenCalledWith('/members/m-1');
+  });
+  it('rejects staff durations above 3650 days', async () => {
+    expect(
+      await freezeMemberSubscriptionAction('m-1', 'sub-1', {
+        startDate: '2026-06-10T00:00:00.000Z',
+        durationDays: 3651,
+      }),
+    ).toMatchObject({ ok: false });
+    expect(freezeMemberSubscription).not.toHaveBeenCalled();
   });
 });

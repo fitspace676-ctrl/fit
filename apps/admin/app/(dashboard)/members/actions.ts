@@ -7,7 +7,7 @@ import {
   createMemberNoteSchema,
   createMemberSchema,
   changeSubscriptionStartSchema,
-  freezeSubscriptionSchema,
+  staffFreezeSubscriptionSchema,
   extendSubscriptionSchema,
   type ExtendSubscriptionInput,
   type ExtendSubscriptionResponse,
@@ -358,7 +358,7 @@ export async function freezeMemberSubscriptionAction(
   if (!(await requireMembershipManage())) {
     return { ok: false, error: t('errors.notAuthorized') };
   }
-  const parsed = freezeSubscriptionSchema.safeParse(input);
+  const parsed = staffFreezeSubscriptionSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? t('errors.invalidDetails') };
   }

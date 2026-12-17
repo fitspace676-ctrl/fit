@@ -360,36 +360,81 @@ describe('SubscriptionFreezeService.unfreeze', () => {
 });
 
 describe('SubscriptionFreezeService staff variants', () => {
-  it('freezeForStaff freezes without resolving a caller membership', async () => {
-    const { service, memberFindFirst, subscriptionUpdateMany } = setup();
-
+  it('freezeForStaff freezes without resolving a caller membership or spending allowance', async () => {
+    const { service, memberFindFirst, subscriptionUpdateMany, auditCreate } = setup();
     const result = await service.freezeForStaff('sub-1', freezeInput({ durationDays: 10 }));
-
     expect(result).toEqual({ frozenUntil: '2026-06-20T00:00:00.000Z' });
-    // Staff act on the member — no self-membership lookup — but the subscription is
-    // still tenant-scoped by the id alone (no `memberId` requirement).
     expect(memberFindFirst).not.toHaveBeenCalled();
-    expect(subscriptionUpdateMany.mock.calls[0]?.[0]?.data).toMatchObject({
-      status: SubscriptionStatus.FROZEN,
-      freezeDaysUsed: { increment: 10 },
+    expect(subscriptionUpdateMany).toHaveBeenCalledWith({
+      where: { id: 'sub-1', status: 'ACTIVE' },
+      data: {
+        status: 'FROZEN',
+        frozenAt: new Date('2026-06-10T00:00:00Z'),
+        frozenUntil: new Date('2026-06-20T00:00:00Z'),
+      },
+    });
+    expect(auditCreate).toHaveBeenCalledWith({
+      data: {
+        gymId: 'gym-1',
+        actorId: 'user-1',
+        action: 'subscription.frozen_by_staff',
+        targetId: 'member-user-1',
+        metadata: {
+          subscriptionId: 'sub-1',
+          durationDays: 10,
+          frozenAt: '2026-06-10T00:00:00.000Z',
+          frozenUntil: '2026-06-20T00:00:00.000Z',
+        },
+      },
     });
   });
 
-  it('freezeForStaff still enforces the plan allowance (422)', async () => {
-    const { service } = setup({
-      subscription: subscription({ freezeDaysUsed: 12, plan: { freezeDaysPerPeriod: 14 } }),
+  it('freezeForStaff exceeds the plan allowance without touching freezeDaysUsed', async () => {
+    const { service, subscriptionUpdateMany } = setup({
+      subscription: subscription({ freezeDaysUsed: 14, plan: { freezeDaysPerPeriod: 14 } }),
     });
-
-    const error = await rejection(
-      service.freezeForStaff('sub-1', freezeInput({ durationDays: 5 })),
-    );
-
-    expect(error).toBeInstanceOf(UnprocessableEntityException);
-    expect(error.getResponse()).toMatchObject({
-      code: 'EXCEEDS_FREEZE_ALLOWANCE',
-      remainingDays: 2,
-    });
+    await expect(
+      service.freezeForStaff('sub-1', freezeInput({ durationDays: 400 })),
+    ).resolves.toHaveProperty('frozenUntil');
+    expect(subscriptionUpdateMany.mock.calls[0]?.[0]?.where).not.toHaveProperty('freezeDaysUsed');
+    expect(subscriptionUpdateMany.mock.calls[0]?.[0]?.data).not.toHaveProperty('freezeDaysUsed');
   });
+
+  it.each([1, 400])('staff bypasses gym minimum and maximum for %i days', async (durationDays) => {
+    const { service, gymFindFirst } = setup({
+      gymSettings: { freeze: { minFreezeDays: 7, maxFreezeDays: 14 } },
+    });
+    await expect(
+      service.freezeForStaff('sub-1', freezeInput({ durationDays })),
+    ).resolves.toHaveProperty('frozenUntil');
+    expect(gymFindFirst).not.toHaveBeenCalled();
+  });
+
+  it('a staff freeze losing a race still returns ALREADY_FROZEN without audit or automation', async () => {
+    const { service, auditCreate, dispatchForGym } = setup({
+      claimCount: 0,
+      afterRace: subscription({ status: 'FROZEN' }),
+    });
+    const error = await rejection(service.freezeForStaff('sub-1', freezeInput()));
+    expect(error.getStatus()).toBe(409);
+    expect(error.getResponse()).toMatchObject({ code: 'ALREADY_FROZEN' });
+    expect(auditCreate).not.toHaveBeenCalled();
+    expect(dispatchForGym).not.toHaveBeenCalled();
+  });
+
+  it.each(['TRIAL', 'PAST_DUE', 'CANCELED', 'EXPIRED'] as const)(
+    'staff still cannot freeze %s',
+    async (status) => {
+      const { service, subscriptionUpdateMany, auditCreate } = setup({
+        subscription: subscription({ status }),
+      });
+      const error = await rejection(service.freezeForStaff('sub-1', freezeInput()));
+      expect(error.getStatus()).toBe(409);
+      expect(error.getResponse()).toMatchObject({ code: 'SUBSCRIPTION_NOT_FREEZABLE' });
+      expect(subscriptionUpdateMany).not.toHaveBeenCalled();
+      expect(auditCreate).not.toHaveBeenCalled();
+    },
+  );
 
   it('freezeForStaff 404s an unknown / cross-tenant subscription', async () => {
     const { service } = setup({ subscription: null });
@@ -474,14 +519,14 @@ describe('SubscriptionFreezeService membership_frozen (T12.5)', () => {
     expect(dispatchForGym).toHaveBeenCalledWith('gym-1', 'membership_frozen', ctx);
   });
 
-  it('fires nothing when the freeze is refused', async () => {
+  it('fires nothing when the member freeze exceeds the allowance', async () => {
     const { service, dispatchForGym } = setup({
       subscription: subscription({ freezeDaysUsed: 12, plan: { freezeDaysPerPeriod: 14 } }),
     });
 
-    await expect(
-      service.freezeForStaff('sub-1', freezeInput({ durationDays: 5 })),
-    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    await expect(service.freeze('sub-1', freezeInput({ durationDays: 5 }))).rejects.toBeInstanceOf(
+      UnprocessableEntityException,
+    );
 
     expect(dispatchForGym).not.toHaveBeenCalled();
   });

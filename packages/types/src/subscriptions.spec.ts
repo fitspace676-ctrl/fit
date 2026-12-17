@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { extendSubscriptionSchema } from './subscriptions';
+import {
+  extendSubscriptionSchema,
+  freezeSubscriptionSchema,
+  staffFreezeSubscriptionSchema,
+} from './subscriptions';
 
 describe('extendSubscriptionSchema', () => {
   it.each([1, 3650])('accepts the boundary of %i days', (days) => {
@@ -21,5 +25,30 @@ describe('extendSubscriptionSchema', () => {
     expect(
       extendSubscriptionSchema.safeParse({ days: 7, reason: ` ${'x'.repeat(300)} ` }).success,
     ).toBe(true);
+  });
+});
+
+describe('staff versus member freeze duration', () => {
+  const startDate = '2026-06-10T00:00:00.000Z';
+  it.each([1, 3650])('staff accepts %i days', (durationDays) => {
+    expect(staffFreezeSubscriptionSchema.parse({ startDate, durationDays }).durationDays).toBe(
+      durationDays,
+    );
+  });
+  it.each([0, -1, 1.5, 3651])('staff rejects %s days', (durationDays) => {
+    expect(staffFreezeSubscriptionSchema.safeParse({ startDate, durationDays }).success).toBe(
+      false,
+    );
+  });
+  it('keeps the member ceiling at 365 days and its numeric coercion', () => {
+    expect(freezeSubscriptionSchema.parse({ startDate, durationDays: '365' }).durationDays).toBe(
+      365,
+    );
+    expect(freezeSubscriptionSchema.safeParse({ startDate, durationDays: 366 }).success).toBe(
+      false,
+    );
+    expect(
+      staffFreezeSubscriptionSchema.parse({ startDate, durationDays: '366' }).durationDays,
+    ).toBe(366);
   });
 });

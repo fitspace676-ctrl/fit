@@ -183,6 +183,11 @@ export const freezeSubscriptionSchema = z.object({
     .max(MAX_FREEZE_DURATION_DAYS, `A freeze can be at most ${MAX_FREEZE_DURATION_DAYS} days`),
 });
 
+/** Staff grants do not spend the member's allowance; the input ceiling is ten years. */
+export const staffFreezeSubscriptionSchema = freezeSubscriptionSchema.extend({
+  durationDays: z.coerce.number().int().min(1).max(3650),
+});
+
 /** Validated `POST /subscriptions/:id/freeze` body — {@link freezeSubscriptionSchema}. */
 export type FreezeSubscriptionInput = z.input<typeof freezeSubscriptionSchema>;
 
