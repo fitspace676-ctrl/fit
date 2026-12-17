@@ -221,4 +221,34 @@ describe('PosPayment', () => {
     expect(input.receipt.paymentMethod).toBe('cash');
     expect(input.receipt.paymentMethodLabel).toBeUndefined();
   });
+  it('completes a sale that comes to 0.00', async () => {
+    usePosCart.getState().clear();
+    usePosCart.getState().addItem({
+      productId: 'prod_free',
+      name: 'Guest pass',
+      unitPrice: 0,
+      currency: 'GEL',
+    });
+    const user = userEvent.setup();
+    renderPayment();
+
+    await user.click(screen.getByRole('button', { name: /Gift card/ }));
+    const complete = screen.getByRole('button', { name: 'Complete sale' });
+    expect(complete).toBeEnabled();
+    await user.click(complete);
+
+    await waitFor(() => expect(recordPosSaleAction).toHaveBeenCalledTimes(1));
+    const input = recordPosSaleAction.mock.calls[0]![0] as {
+      receipt: { total: number; items: { amount: number }[] };
+    };
+    expect(input.receipt.total).toBe(0);
+    expect(input.receipt.items).toHaveLength(1);
+  });
+
+  it('cannot complete with nothing in the cart', () => {
+    usePosCart.getState().clear();
+    renderPayment();
+
+    expect(screen.getByRole('button', { name: 'Complete sale' })).toBeDisabled();
+  });
 });
