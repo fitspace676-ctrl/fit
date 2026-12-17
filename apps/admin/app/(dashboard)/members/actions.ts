@@ -7,7 +7,10 @@ import {
   createMemberNoteSchema,
   createMemberSchema,
   changeSubscriptionStartSchema,
-  freezeSubscriptionSchema,
+  staffFreezeSubscriptionSchema,
+  extendSubscriptionSchema,
+  type ExtendSubscriptionInput,
+  type ExtendSubscriptionResponse,
   roleHasPermission,
   sendMemberEmailSchema,
   updateMemberCreditPackSchema,
@@ -37,6 +40,7 @@ import {
   fetchSubscriptionPlans,
   changeSubscriptionStart,
   freezeMemberSubscription,
+  extendMemberSubscription,
   reactivateMember,
   resetMemberPasswordToPersonalId,
   restoreMember,
@@ -128,6 +132,8 @@ function toMessage(error: unknown, t: Translator): string {
     if (error.message === 'NOT_FROZEN') {
       return t('errors.notFrozen');
     }
+    if (error.message === 'SUBSCRIPTION_NOT_EXTENDABLE') return t('errors.notExtendable');
+    if (error.message === 'SUBSCRIPTION_CHANGED') return t('errors.subscriptionChanged');
     if (error.message === 'SUBSCRIPTION_NOT_FREEZABLE') {
       return t('errors.notFreezable');
     }
@@ -352,7 +358,7 @@ export async function freezeMemberSubscriptionAction(
   if (!(await requireMembershipManage())) {
     return { ok: false, error: t('errors.notAuthorized') };
   }
-  const parsed = freezeSubscriptionSchema.safeParse(input);
+  const parsed = staffFreezeSubscriptionSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? t('errors.invalidDetails') };
   }
@@ -531,6 +537,30 @@ export async function sendMemberEmailAction(
   try {
     const { sent } = await sendMemberEmail(memberId, parsed.data);
     return { ok: true, data: { sent } };
+  } catch (error) {
+    return { ok: false, error: toMessage(error, t) };
+  }
+}
+
+/** Extend an existing membership, including one whose period has already ended. */
+export async function extendMemberSubscriptionAction(
+  memberId: string,
+  subscriptionId: string,
+  input: ExtendSubscriptionInput,
+): Promise<ActionResult<ExtendSubscriptionResponse>> {
+  const t = await getTranslations('admin.members');
+  if (!(await requireMembershipManage())) {
+    return { ok: false, error: t('errors.notAuthorized') };
+  }
+  const parsed = extendSubscriptionSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: t('detail.extendInvalid') };
+  }
+  try {
+    const data = await extendMemberSubscription(subscriptionId, parsed.data);
+    revalidatePath('/members');
+    revalidatePath(`/members/${memberId}`);
+    return { ok: true, data };
   } catch (error) {
     return { ok: false, error: toMessage(error, t) };
   }

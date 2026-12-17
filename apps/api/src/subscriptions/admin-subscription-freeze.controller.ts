@@ -11,7 +11,9 @@ import {
 import { z } from 'zod';
 import {
   Permission,
-  freezeSubscriptionSchema,
+  staffFreezeSubscriptionSchema,
+  extendSubscriptionSchema,
+  type ExtendSubscriptionResponse,
   type FreezeSubscriptionResponse,
   type UnfreezeSubscriptionResponse,
 } from '@fit/types';
@@ -28,8 +30,8 @@ import { SubscriptionFreezeService } from './subscription-freeze.service';
  * (`/subscriptions/:id/freeze`): a staff operator pausing or resuming a *member's*
  * membership from the member-detail console, rather than the member acting on their
  * own. Both delegate to the one {@link SubscriptionFreezeService} so the freeze
- * legality (state machine) and per-plan allowance
- * (`422 EXCEEDS_FREEZE_ALLOWANCE`) live in a single place. It is a staff write, so
+ * legality (state machine) stays shared. Staff pauses bypass the member allowance
+ * and gym duration policy without spending member days. It is a staff write, so
  * it is gated by {@link Permission.MembershipManage} (freeze / resume a member's
  * membership) behind {@link TenantGuard} + the global
  * {@link PermissionsGuard}; the tenant-scoped Prisma client constrains the
@@ -44,7 +46,7 @@ export class AdminSubscriptionFreezeController {
    * `POST /admin/subscriptions/:id/freeze` — pause `:id` from `startDate` for
    * `durationDays`. Returns `200 { frozenUntil }`. Failure modes: `404
    * SUBSCRIPTION_NOT_FOUND`, `409 ALREADY_FROZEN`, `409 SUBSCRIPTION_NOT_FREEZABLE`,
-   * and `422 { code: 'EXCEEDS_FREEZE_ALLOWANCE', remainingDays }`.
+   * with no member allowance or gym duration-policy limit.
    */
   @Post(':id/freeze')
   @HttpCode(HttpStatus.OK)
@@ -53,7 +55,18 @@ export class AdminSubscriptionFreezeController {
     @Param('id') id: string,
     @Body() body: unknown,
   ): Promise<FreezeSubscriptionResponse> {
-    return this.freeze.freezeForStaff(id, parse(freezeSubscriptionSchema, body));
+    return this.freeze.freezeForStaff(id, parse(staffFreezeSubscriptionSchema, body));
+  }
+
+  /** Extend a membership by whole days; expired memberships become active again. */
+  @Post(':id/extend')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.MembershipManage)
+  async extendSubscription(
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<ExtendSubscriptionResponse> {
+    return this.freeze.extendForStaff(id, parse(extendSubscriptionSchema, body));
   }
 
   /**

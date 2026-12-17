@@ -19,6 +19,8 @@ import {
 } from '@fit/db';
 import {
   gymSettingsStoredSchema,
+  type ExtendSubscriptionData,
+  type ExtendSubscriptionResponse,
   type FreezeSubscriptionData,
   type FreezeSubscriptionResponse,
   type UnfreezeSubscriptionResponse,
@@ -27,7 +29,8 @@ import { Prisma } from '@fit/db';
 import { AutomationExecutorService } from '../automation/automation-executor.service';
 import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import { TenantContext } from '../common/tenant/tenant.context';
-import { isUpcoming, pushUpcoming } from './subscription-periods';
+import { addZonedDays, zonedDayStart, zonedIsoDate } from '../reports/zoned-time.util';
+import { isUpcoming, pushUpcoming, runningSubscriptionWhere } from './subscription-periods';
 
 /** The interactive-transaction client the extended tenant client hands to a
  * `$transaction` callback — the full model surface minus the session-management
@@ -96,14 +99,14 @@ export class SubscriptionFreezeService {
    * (`POST /admin/subscriptions/:id/freeze`). Unlike {@link freeze} it does not pin
    * the subscription to the caller's own membership — a staff operator acts on the
    * member — but the tenant-scoped Prisma client still constrains `id` to the
-   * caller's gym, so a cross-tenant id is a `404`. Shares the freeze legality /
-   * allowance failure modes of {@link freeze}.
+   * caller's gym, so a cross-tenant id is a `404`. Shares freeze legality with
+   * {@link freeze}, but bypasses and does not spend the member's freeze allowance.
    */
   async freezeForStaff(
     id: string,
     input: FreezeSubscriptionData,
   ): Promise<FreezeSubscriptionResponse> {
-    return this.freezeWhere({ id }, input);
+    return this.freezeWhere({ id }, input, { staff: true });
   }
 
   /**
@@ -116,6 +119,89 @@ export class SubscriptionFreezeService {
     return this.unfreezeWhere({ id });
   }
 
+  /** Grant extra usable days from the staff console, atomically with its audit entry. */
+  async extendForStaff(
+    id: string,
+    input: ExtendSubscriptionData,
+  ): Promise<ExtendSubscriptionResponse> {
+    const gymId = this.tenant.gymId;
+    return this.prisma.client.$transaction(async (tx) => {
+      const subscription = await tx.subscription.findFirst({
+        where: { id },
+        select: {
+          id: true,
+          memberId: true,
+          planId: true,
+          status: true,
+          currentPeriodEnd: true,
+          member: { select: { userId: true } },
+        },
+      });
+      if (!subscription) throw this.subscriptionNotFound();
+      if (subscription.status === SubscriptionStatus.CANCELED) {
+        throw new ConflictException({ code: 'SUBSCRIPTION_NOT_EXTENDABLE' });
+      }
+      const now = new Date();
+      if (subscription.status === SubscriptionStatus.EXPIRED && subscription.planId !== null) {
+        const held = await tx.subscription.findFirst({
+          where: {
+            id: { not: id },
+            memberId: subscription.memberId,
+            planId: subscription.planId,
+            ...runningSubscriptionWhere(now),
+          },
+          select: { id: true },
+        });
+        if (held) {
+          throw new ConflictException({
+            message: 'This member already has an active subscription to this plan',
+            code: 'ALREADY_SUBSCRIBED',
+          });
+        }
+      }
+      let newPeriodEnd: Date;
+      if (subscription.currentPeriodEnd > now) {
+        newPeriodEnd = addDays(subscription.currentPeriodEnd, input.days);
+      } else {
+        const gym = await tx.gym.findFirst({ where: { id: gymId }, select: { settings: true } });
+        const zone = gymSettingsStoredSchema.parse(gym?.settings ?? {}).locale.timezone;
+        // Give the member the whole final local day, including across daylight-saving changes.
+        const nextDay = addZonedDays(zonedIsoDate(now, zone), input.days + 1, zone);
+        newPeriodEnd = new Date(zonedDayStart(nextDay, zone).getTime() - 1);
+      }
+      // The state machine has no EXPIRED -> ACTIVE event; staff explicitly grant usable days.
+      const status =
+        subscription.status === SubscriptionStatus.EXPIRED
+          ? SubscriptionStatus.ACTIVE
+          : subscription.status;
+      const claimed = await tx.subscription.updateMany({
+        where: { id, status: subscription.status, currentPeriodEnd: subscription.currentPeriodEnd },
+        data: { currentPeriodEnd: newPeriodEnd, status },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictException({ code: 'SUBSCRIPTION_CHANGED' });
+      }
+      await tx.auditLog.create({
+        data: {
+          gymId,
+          actorId: this.tenant.userId!,
+          action: 'subscription.extended',
+          targetId: subscription.member.userId,
+          metadata: {
+            subscriptionId: id,
+            days: input.days,
+            reason: input.reason?.trim() || null,
+            from: subscription.currentPeriodEnd.toISOString(),
+            to: newPeriodEnd.toISOString(),
+            statusFrom: subscription.status,
+            statusTo: status,
+          },
+        },
+      });
+      return { newPeriodEnd: newPeriodEnd.toISOString(), status };
+    });
+  }
+
   /**
    * Core freeze transaction, parameterised by the `where` that identifies the
    * subscription: `{ id, memberId }` for a member acting on their own membership,
@@ -124,6 +210,7 @@ export class SubscriptionFreezeService {
   private async freezeWhere(
     where: Prisma.SubscriptionWhereInput,
     input: FreezeSubscriptionData,
+    options: { staff?: boolean } = {},
   ): Promise<FreezeSubscriptionResponse> {
     const { subscriptionId, response } = await this.prisma.client.$transaction(async (tx) => {
       const subscription = await tx.subscription.findFirst({
@@ -132,6 +219,7 @@ export class SubscriptionFreezeService {
           id: true,
           status: true,
           freezeDaysUsed: true,
+          member: { select: { userId: true } },
           currentPeriodStart: true,
           plan: { select: { freezeDaysPerPeriod: true } },
         },
@@ -159,52 +247,55 @@ export class SubscriptionFreezeService {
       // touching any policy.
       const nextStatus = this.transition(subscription.status, 'FREEZE');
 
-      // Gym-level freeze policy (T12.16): a single freeze must fall within the
-      // gym's configured min/max length. Both bounds are opt-in — `0` means "no
-      // limit at that end" — so an unconfigured gym imposes nothing here and the
-      // plan's own allowance (below) remains the only cap. The gym is pinned to the
-      // caller's tenant, so the policy read is always the caller's own.
-      const gym = await tx.gym.findFirst({
-        where: { id: this.tenant.gymId },
-        select: { settings: true },
-      });
-      const { minFreezeDays, maxFreezeDays } = gymSettingsStoredSchema.parse(
-        gym?.settings ?? {},
-      ).freeze;
-      if (minFreezeDays > 0 && input.durationDays < minFreezeDays) {
-        throw new UnprocessableEntityException({
-          message: `A freeze must be at least ${minFreezeDays} day(s)`,
-          code: 'BELOW_MIN_FREEZE_DAYS',
-          minFreezeDays,
-        });
-      }
-      if (maxFreezeDays > 0 && input.durationDays > maxFreezeDays) {
-        throw new UnprocessableEntityException({
-          message: `A freeze may be at most ${maxFreezeDays} day(s)`,
-          code: 'EXCEEDS_MAX_FREEZE_DAYS',
-          maxFreezeDays,
-        });
-      }
-
       const freezeDaysPerPeriod =
         subscription.plan?.freezeDaysPerPeriod ?? DEFAULT_FREEZE_DAYS_PER_PERIOD;
-      const allowance = evaluateFreezeAllowance({
-        freezeDaysPerPeriod,
-        freezeDaysUsed: subscription.freezeDaysUsed,
-        durationDays: input.durationDays,
-      });
-      if (!allowance.allowed) {
-        throw new UnprocessableEntityException({
-          message: `This freeze exceeds the plan's allowance; ${allowance.remainingDays} day(s) remain this period`,
-          code: 'EXCEEDS_FREEZE_ALLOWANCE',
-          remainingDays: allowance.remainingDays,
+      if (!options.staff) {
+        // Gym-level freeze policy (T12.16): a single freeze must fall within the
+        // gym's configured min/max length. Both bounds are opt-in — `0` means "no
+        // limit at that end" — so an unconfigured gym imposes nothing here and the
+        // plan's own allowance (below) remains the only cap. The gym is pinned to the
+        // caller's tenant, so the policy read is always the caller's own.
+        const gym = await tx.gym.findFirst({
+          where: { id: this.tenant.gymId },
+          select: { settings: true },
         });
+        const { minFreezeDays, maxFreezeDays } = gymSettingsStoredSchema.parse(
+          gym?.settings ?? {},
+        ).freeze;
+        if (minFreezeDays > 0 && input.durationDays < minFreezeDays) {
+          throw new UnprocessableEntityException({
+            message: `A freeze must be at least ${minFreezeDays} day(s)`,
+            code: 'BELOW_MIN_FREEZE_DAYS',
+            minFreezeDays,
+          });
+        }
+        if (maxFreezeDays > 0 && input.durationDays > maxFreezeDays) {
+          throw new UnprocessableEntityException({
+            message: `A freeze may be at most ${maxFreezeDays} day(s)`,
+            code: 'EXCEEDS_MAX_FREEZE_DAYS',
+            maxFreezeDays,
+          });
+        }
+
+        const allowance = evaluateFreezeAllowance({
+          freezeDaysPerPeriod,
+          freezeDaysUsed: subscription.freezeDaysUsed,
+          durationDays: input.durationDays,
+        });
+        if (!allowance.allowed) {
+          throw new UnprocessableEntityException({
+            message: `This freeze exceeds the plan's allowance; ${allowance.remainingDays} day(s) remain this period`,
+            code: 'EXCEEDS_FREEZE_ALLOWANCE',
+            remainingDays: allowance.remainingDays,
+          });
+        }
       }
 
       const startDate = new Date(input.startDate);
       const frozenUntilDate = freezeUntil(startDate, input.durationDays);
 
-      // Claim the days rather than write back `used + durationDays`
+      // Staff grants only claim the observed status, without spending member days.
+      // Member freezes claim the days rather than write back `used + durationDays`
       // (docs/adr/atomic-counters.md). The allowance check above cannot be the
       // guard: under READ COMMITTED two freeze requests both read the same
       // `freezeDaysUsed`, both find room, and the second write overwrites the
@@ -222,17 +313,36 @@ export class SubscriptionFreezeService {
         where: {
           id: subscription.id,
           status: subscription.status,
-          freezeDaysUsed: { lte: freezeDaysPerPeriod - input.durationDays },
+          ...(!options.staff
+            ? { freezeDaysUsed: { lte: freezeDaysPerPeriod - input.durationDays } }
+            : {}),
         },
         data: {
           status: nextStatus,
           frozenAt: startDate,
           frozenUntil: frozenUntilDate,
-          freezeDaysUsed: { increment: input.durationDays },
+          ...(!options.staff ? { freezeDaysUsed: { increment: input.durationDays } } : {}),
         },
       });
       if (claimed.count === 0) {
-        throw await this.freezeClaimLost(tx, subscription.id, freezeDaysPerPeriod);
+        throw await this.freezeClaimLost(tx, subscription.id, freezeDaysPerPeriod, options.staff);
+      }
+
+      if (options.staff) {
+        await tx.auditLog.create({
+          data: {
+            gymId: this.tenant.gymId,
+            actorId: this.tenant.userId!,
+            action: 'subscription.frozen_by_staff',
+            targetId: subscription.member.userId,
+            metadata: {
+              subscriptionId: subscription.id,
+              durationDays: input.durationDays,
+              frozenAt: startDate.toISOString(),
+              frozenUntil: frozenUntilDate.toISOString(),
+            },
+          },
+        });
       }
 
       return {
@@ -274,6 +384,7 @@ export class SubscriptionFreezeService {
     tx: ScopedTransactionClient,
     id: string,
     freezeDaysPerPeriod: number,
+    staff = false,
   ): Promise<HttpException> {
     const current = await tx.subscription.findFirst({
       where: { id },
@@ -298,6 +409,12 @@ export class SubscriptionFreezeService {
         });
       }
       throw error;
+    }
+    if (staff) {
+      return new ConflictException({
+        message: 'This subscription changed while it was being frozen',
+        code: 'SUBSCRIPTION_NOT_FREEZABLE',
+      });
     }
     const remainingDays = Math.max(0, freezeDaysPerPeriod - current.freezeDaysUsed);
     return new UnprocessableEntityException({

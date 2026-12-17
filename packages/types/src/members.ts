@@ -433,10 +433,11 @@ export interface MemberAttendanceWeek {
 /**
  * The member's live plan on the detail page's "Current plan" panel — richer than
  * the row's {@link MemberPlan}: it also carries the period bounds so the panel can
- * draw a days-remaining bar. `null` when the member holds no live subscription.
+ * draw a days-remaining bar. Falls back to the latest subscription when none is
+ * running, so staff can extend an ended membership. `null` when none ever existed.
  */
 export interface MemberCurrentPlan {
-  /** The live `Subscription` id (for the Freeze / Add-credit affordances). */
+  /** The `Subscription` id (for Freeze / Extend affordances, including ended plans). */
   subscriptionId: string;
   planId: string | null;
   name: string;
@@ -565,7 +566,7 @@ export interface MemberDetail extends MemberRow {
   currency: string;
   /** Total `CheckIn` count for the member (the "Total visits" KPI). */
   totalVisits: number;
-  /** The member's live plan for the "Current plan" panel, or `null`. */
+  /** The running plan, or latest ended plan; `null` if the member never subscribed. */
   currentPlan: MemberCurrentPlan | null;
   /**
    * Every membership the member holds that is still running (frozen, or live within

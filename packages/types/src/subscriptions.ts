@@ -155,6 +155,23 @@ export const changeSubscriptionStartSchema = z.object({ startDate: membershipSta
 /** The most days a single freeze request may span (one year — a generous ceiling the schema rejects past). */
 export const MAX_FREEZE_DURATION_DAYS = 365;
 
+/** Staff-only extension in whole days; ended periods finish at gym-local day end. */
+export const extendSubscriptionSchema = z.object({
+  days: z.number().int().min(1).max(3650),
+  reason: z
+    .string()
+    .trim()
+    .max(300)
+    .transform((value) => value || undefined)
+    .optional(),
+});
+export type ExtendSubscriptionInput = z.input<typeof extendSubscriptionSchema>;
+export type ExtendSubscriptionData = z.infer<typeof extendSubscriptionSchema>;
+export interface ExtendSubscriptionResponse {
+  newPeriodEnd: string;
+  status: z.infer<typeof enrolledSubscriptionStatusSchema>;
+}
+
 /**
  * Body for `POST /subscriptions/:id/freeze` — pause a membership from `startDate`
  * for `durationDays` whole days. `startDate` is an ISO-8601 instant; `durationDays`
@@ -169,6 +186,11 @@ export const freezeSubscriptionSchema = z.object({
     .int('Duration must be a whole number of days')
     .min(1, 'Duration must be at least 1 day')
     .max(MAX_FREEZE_DURATION_DAYS, `A freeze can be at most ${MAX_FREEZE_DURATION_DAYS} days`),
+});
+
+/** Staff grants do not spend the member's allowance; the input ceiling is ten years. */
+export const staffFreezeSubscriptionSchema = freezeSubscriptionSchema.extend({
+  durationDays: z.coerce.number().int().min(1).max(3650),
 });
 
 /** Validated `POST /subscriptions/:id/freeze` body — {@link freezeSubscriptionSchema}. */
