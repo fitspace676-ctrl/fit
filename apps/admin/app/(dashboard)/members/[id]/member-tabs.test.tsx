@@ -325,7 +325,7 @@ describe('staff membership pause', () => {
     );
     await waitFor(() =>
       expect(freezeMemberSubscriptionAction).toHaveBeenCalledWith('m-1', 'sub-1', {
-        startDate: expect.any(String),
+        startDate: expect.any(String) as string,
         durationDays: 400,
       }),
     );

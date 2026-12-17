@@ -27,6 +27,12 @@ interface SubscriptionRecord {
   plan: { freezeDaysPerPeriod: number } | null;
 }
 
+/** The `metadata` of the last audit row a mocked `auditLog.create` was asked to write. */
+function auditMetadata(create: { mock: { calls: unknown[][] } }): unknown {
+  const arg = create.mock.calls.at(-1)?.[0] as { data?: { metadata?: unknown } } | undefined;
+  return arg?.data?.metadata;
+}
+
 const subscription = (over?: Partial<SubscriptionRecord>): SubscriptionRecord => ({
   id: 'sub-1',
   memberId: 'member-1',
@@ -612,11 +618,7 @@ describe('SubscriptionFreezeService.extendForStaff', () => {
       newPeriodEnd: '2026-06-13T19:59:59.999Z',
       status: 'ACTIVE',
     });
-    expect(auditCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ metadata: expect.objectContaining({ reason: null }) }),
-      }),
-    );
+    expect(auditMetadata(auditCreate)).toMatchObject({ reason: null });
   });
 
   it.each([
@@ -658,11 +660,7 @@ describe('SubscriptionFreezeService.extendForStaff', () => {
     clock();
     const { service, auditCreate } = setup();
     await service.extendForStaff('sub-1', { days: 1, reason: '   ' });
-    expect(auditCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ metadata: expect.objectContaining({ reason: null }) }),
-      }),
-    );
+    expect(auditMetadata(auditCreate)).toMatchObject({ reason: null });
   });
 
   it.each(['FROZEN', 'TRIAL', 'PAST_DUE'] as const)('keeps %s status', async (status) => {
@@ -701,13 +699,7 @@ describe('SubscriptionFreezeService.extendForStaff', () => {
       },
       select: { id: true },
     });
-    expect(auditCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          metadata: expect.objectContaining({ statusFrom: 'EXPIRED', statusTo: 'ACTIVE' }),
-        }),
-      }),
-    );
+    expect(auditMetadata(auditCreate)).toMatchObject({ statusFrom: 'EXPIRED', statusTo: 'ACTIVE' });
   });
 
   it('skips the same-plan check when the expired plan was deleted', async () => {

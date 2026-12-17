@@ -5,7 +5,9 @@ import { getServerSession } from '@/lib/session';
 import { extendMemberSubscriptionAction, freezeMemberSubscriptionAction } from './actions';
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
-vi.mock('next-intl/server', () => ({ getTranslations: async () => (key: string) => key }));
+vi.mock('next-intl/server', () => ({
+  getTranslations: () => Promise.resolve((key: string) => key),
+}));
 vi.mock('@/lib/session', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/permissions-server', () => ({ getConsolePermissions: vi.fn() }));
 vi.mock('@/lib/api', () => ({

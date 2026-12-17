@@ -20,6 +20,7 @@ function setup() {
 
 describe('AdminSubscriptionFreezeController.extendSubscription', () => {
   it('requires MembershipManage on the POST extension route', () => {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- read for its route metadata, never called
     const handler = AdminSubscriptionFreezeController.prototype.extendSubscription;
     expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([Permission.MembershipManage]);
     expect(Reflect.getMetadata('path', handler)).toBe(':id/extend');
