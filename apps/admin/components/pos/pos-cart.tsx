@@ -435,6 +435,7 @@ function CartSummary({ currency, onCharge }: { currency: string; onCharge: () =>
   const subtotal = usePosCart(selectSubtotal);
   const discountTotal = usePosCart(selectDiscountTotal);
   const total = usePosCart(selectTotal);
+  const itemCount = usePosCart((state) => state.items.length);
   const cartDiscountPct = usePosCart((state) => state.cartDiscountPct);
   const setCartDiscount = usePosCart((state) => state.setCartDiscount);
 
@@ -475,7 +476,9 @@ function CartSummary({ currency, onCharge }: { currency: string; onCharge: () =>
         variant="primary"
         size="page"
         onClick={onCharge}
-        disabled={total <= 0}
+        // An empty cart cannot be charged; a cart that comes to 0.00 can (a free item,
+        // a full discount) and is recorded like any other sale.
+        disabled={itemCount === 0}
         xstyle={styles.chargeBtn}
         label={t('charge', { total: formatPrice(total, currency) })}
       />

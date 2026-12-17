@@ -704,8 +704,10 @@ export function PosPayment({
   }, [method]);
 
   const cashShort = method === 'cash' && cashTendered < total;
+  // A sale needs lines, not money: a cart that comes to 0.00 (a free item, a full
+  // discount) is still recorded, with the method the operator picks.
   const canComplete =
-    total > 0 &&
+    items.length > 0 &&
     held !== undefined &&
     (!planId || startDateValid) &&
     methodOffered &&
@@ -718,7 +720,8 @@ export function PosPayment({
     for (const step of QUICK_TENDER_STEPS) {
       suggestions.add(Math.ceil(total / step) * step);
     }
-    return [...suggestions].filter((amount) => amount >= total).sort((a, b) => a - b);
+    // Nothing to hand over on a 0.00 sale, so no "0.00" shortcut either.
+    return [...suggestions].filter((amount) => amount >= total && amount > 0).sort((a, b) => a - b);
   }, [total]);
 
   async function complete(): Promise<void> {
