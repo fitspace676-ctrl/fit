@@ -19,6 +19,8 @@ import {
 } from '@fit/db';
 import {
   gymSettingsStoredSchema,
+  type ExtendSubscriptionData,
+  type ExtendSubscriptionResponse,
   type FreezeSubscriptionData,
   type FreezeSubscriptionResponse,
   type UnfreezeSubscriptionResponse,
@@ -27,7 +29,7 @@ import { Prisma } from '@fit/db';
 import { AutomationExecutorService } from '../automation/automation-executor.service';
 import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import { TenantContext } from '../common/tenant/tenant.context';
-import { isUpcoming, pushUpcoming } from './subscription-periods';
+import { isUpcoming, pushUpcoming, runningSubscriptionWhere } from './subscription-periods';
 
 /** The interactive-transaction client the extended tenant client hands to a
  * `$transaction` callback — the full model surface minus the session-management
@@ -114,6 +116,81 @@ export class SubscriptionFreezeService {
    */
   async unfreezeForStaff(id: string): Promise<UnfreezeSubscriptionResponse> {
     return this.unfreezeWhere({ id });
+  }
+
+  /** Grant extra usable days from the staff console, atomically with its audit entry. */
+  async extendForStaff(
+    id: string,
+    input: ExtendSubscriptionData,
+  ): Promise<ExtendSubscriptionResponse> {
+    const gymId = this.tenant.gymId;
+    return this.prisma.client.$transaction(async (tx) => {
+      const subscription = await tx.subscription.findFirst({
+        where: { id },
+        select: {
+          id: true,
+          memberId: true,
+          planId: true,
+          status: true,
+          currentPeriodEnd: true,
+          member: { select: { userId: true } },
+        },
+      });
+      if (!subscription) throw this.subscriptionNotFound();
+      if (subscription.status === SubscriptionStatus.CANCELED) {
+        throw new ConflictException({ code: 'SUBSCRIPTION_NOT_EXTENDABLE' });
+      }
+      const now = new Date();
+      if (subscription.status === SubscriptionStatus.EXPIRED && subscription.planId !== null) {
+        const held = await tx.subscription.findFirst({
+          where: {
+            id: { not: id },
+            memberId: subscription.memberId,
+            planId: subscription.planId,
+            ...runningSubscriptionWhere(now),
+          },
+          select: { id: true },
+        });
+        if (held) {
+          throw new ConflictException({
+            message: 'This member already has an active subscription to this plan',
+            code: 'ALREADY_SUBSCRIBED',
+          });
+        }
+      }
+      const base = subscription.currentPeriodEnd > now ? subscription.currentPeriodEnd : now;
+      const newPeriodEnd = addDays(base, input.days);
+      // The state machine has no EXPIRED -> ACTIVE event; staff explicitly grant usable days.
+      const status =
+        subscription.status === SubscriptionStatus.EXPIRED
+          ? SubscriptionStatus.ACTIVE
+          : subscription.status;
+      const claimed = await tx.subscription.updateMany({
+        where: { id, status: subscription.status, currentPeriodEnd: subscription.currentPeriodEnd },
+        data: { currentPeriodEnd: newPeriodEnd, status },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictException({ code: 'SUBSCRIPTION_CHANGED' });
+      }
+      await tx.auditLog.create({
+        data: {
+          gymId,
+          actorId: this.tenant.userId!,
+          action: 'subscription.extended',
+          targetId: subscription.member.userId,
+          metadata: {
+            subscriptionId: id,
+            days: input.days,
+            reason: input.reason ?? null,
+            from: subscription.currentPeriodEnd.toISOString(),
+            to: newPeriodEnd.toISOString(),
+            statusFrom: subscription.status,
+            statusTo: status,
+          },
+        },
+      });
+      return { newPeriodEnd: newPeriodEnd.toISOString(), status };
+    });
   }
 
   /**

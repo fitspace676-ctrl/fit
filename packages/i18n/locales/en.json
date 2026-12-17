@@ -2141,7 +2141,15 @@
         "changeStartBody": "Pick a new day. The whole period that was bought is kept and runs from that day. Today puts the membership in force at once.",
         "startChanged": "The start date was changed.",
         "changeStartSave": "Save",
-        "changeStartShort": "Change date"
+        "changeStartShort": "Change date",
+        "extend": "Extend",
+        "extendTitle": "Extend membership",
+        "extendDays": "Number of days",
+        "extendReason": "Reason (optional)",
+        "extendNewEnd": "New end date: {date}",
+        "extendSuccess": "Membership extended until {date}",
+        "extendConfirm": "Extend",
+        "extendInvalid": "Enter a whole number of days from 1 to 3650 and a reason of at most 300 characters."
       },
       "memberTabs": {
         "overview": "Overview",
@@ -2178,6 +2186,8 @@
         "emailChanged": "Someone else just changed this email. Refresh the page and try again.",
         "alreadyStarted": "This membership has already started, so its date can no longer change.",
         "startOverlaps": "The member still holds the same membership on that day. Pick a later one.",
+        "notExtendable": "A canceled membership cannot be extended.",
+        "subscriptionChanged": "This membership changed. Refresh the page and try again.",
         "startDateInvalid": "Pick today or a later day, within one year."
       },
       "stats": {

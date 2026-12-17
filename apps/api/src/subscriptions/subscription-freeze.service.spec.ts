@@ -16,6 +16,9 @@ import type { AutomationExecutorService } from '../automation/automation-executo
 /** A subscription row as the freeze/unfreeze projections select it. */
 interface SubscriptionRecord {
   id: string;
+  memberId: string;
+  planId: string | null;
+  member: { userId: string };
   status: SubscriptionStatus;
   freezeDaysUsed: number;
   frozenAt: Date | null;
@@ -26,6 +29,9 @@ interface SubscriptionRecord {
 
 const subscription = (over?: Partial<SubscriptionRecord>): SubscriptionRecord => ({
   id: 'sub-1',
+  memberId: 'member-1',
+  planId: 'plan-1',
+  member: { userId: 'member-user-1' },
   status: SubscriptionStatus.ACTIVE,
   freezeDaysUsed: 0,
   frozenAt: null,
@@ -64,7 +70,9 @@ function setup(overrides?: {
   );
   const gymFindFirst = vi.fn(() => Promise.resolve({ settings: overrides?.gymSettings ?? null }));
 
+  const auditCreate = vi.fn(() => Promise.resolve({}));
   const client: Record<string, unknown> = {
+    auditLog: { create: auditCreate },
     gymMember: { findFirst: memberFindFirst },
     subscription: {
       findFirst: subscriptionFindFirst,
@@ -88,6 +96,7 @@ function setup(overrides?: {
   return {
     service: new SubscriptionFreezeService(prisma, tenant, automation),
     dispatchForGym,
+    auditCreate,
     memberFindFirst,
     subscriptionFindFirst,
     subscriptionUpdate,
@@ -500,5 +509,166 @@ describe('SubscriptionFreezeService membership_frozen (T12.5)', () => {
     await service.unfreezeForStaff('sub-1');
 
     expect(dispatchForGym).not.toHaveBeenCalled();
+  });
+});
+
+describe('SubscriptionFreezeService.extendForStaff', () => {
+  const now = new Date('2026-06-10T12:00:00.000Z');
+  function clock() {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+  }
+
+  it('extends an active future period from its end and audits the grant', async () => {
+    clock();
+    const { service, subscriptionFindFirst, subscriptionUpdateMany, auditCreate } = setup();
+    await expect(
+      service.extendForStaff('sub-1', { days: 10, reason: 'Courtesy' }),
+    ).resolves.toEqual({
+      newPeriodEnd: '2026-07-11T00:00:00.000Z',
+      status: 'ACTIVE',
+    });
+    expect(subscriptionFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'sub-1' } }),
+    );
+    expect(subscriptionUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'sub-1',
+        status: 'ACTIVE',
+        currentPeriodEnd: new Date('2026-07-01T00:00:00.000Z'),
+      },
+      data: { status: 'ACTIVE', currentPeriodEnd: new Date('2026-07-11T00:00:00.000Z') },
+    });
+    expect(auditCreate).toHaveBeenCalledWith({
+      data: {
+        gymId: 'gym-1',
+        actorId: 'user-1',
+        action: 'subscription.extended',
+        targetId: 'member-user-1',
+        metadata: {
+          subscriptionId: 'sub-1',
+          days: 10,
+          reason: 'Courtesy',
+          from: '2026-07-01T00:00:00.000Z',
+          to: '2026-07-11T00:00:00.000Z',
+          statusFrom: 'ACTIVE',
+          statusTo: 'ACTIVE',
+        },
+      },
+    });
+  });
+
+  it('extends an active period already over from now', async () => {
+    clock();
+    const { service, auditCreate } = setup({
+      subscription: subscription({ currentPeriodEnd: new Date('2026-06-01T00:00:00Z') }),
+    });
+    await expect(service.extendForStaff('sub-1', { days: 3 })).resolves.toEqual({
+      newPeriodEnd: '2026-06-13T12:00:00.000Z',
+      status: 'ACTIVE',
+    });
+    expect(auditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ metadata: expect.objectContaining({ reason: null }) }),
+      }),
+    );
+  });
+
+  it.each(['FROZEN', 'TRIAL', 'PAST_DUE'] as const)('keeps %s status', async (status) => {
+    clock();
+    const { service, subscriptionUpdateMany } = setup({ subscription: subscription({ status }) });
+    await expect(service.extendForStaff('sub-1', { days: 1 })).resolves.toMatchObject({ status });
+    expect(subscriptionUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { status, currentPeriodEnd: new Date('2026-07-02T00:00:00Z') },
+      }),
+    );
+  });
+
+  it('reactivates an expired subscription after checking the same-plan slot', async () => {
+    clock();
+    const { service, subscriptionFindFirst, auditCreate } = setup({
+      subscription: subscription({
+        status: 'EXPIRED',
+        currentPeriodEnd: new Date('2026-06-01T00:00:00Z'),
+      }),
+      afterRace: null,
+    });
+    await expect(service.extendForStaff('sub-1', { days: 2 })).resolves.toEqual({
+      newPeriodEnd: '2026-06-12T12:00:00.000Z',
+      status: 'ACTIVE',
+    });
+    expect(subscriptionFindFirst).toHaveBeenLastCalledWith({
+      where: {
+        id: { not: 'sub-1' },
+        memberId: 'member-1',
+        planId: 'plan-1',
+        OR: [
+          { status: 'FROZEN' },
+          { status: { in: ['TRIAL', 'ACTIVE', 'PAST_DUE'] }, currentPeriodEnd: { gte: now } },
+        ],
+      },
+      select: { id: true },
+    });
+    expect(auditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          metadata: expect.objectContaining({ statusFrom: 'EXPIRED', statusTo: 'ACTIVE' }),
+        }),
+      }),
+    );
+  });
+
+  it('skips the same-plan check when the expired plan was deleted', async () => {
+    clock();
+    const { service, subscriptionFindFirst } = setup({
+      subscription: subscription({ status: 'EXPIRED', planId: null }),
+    });
+    await expect(service.extendForStaff('sub-1', { days: 1 })).resolves.toMatchObject({
+      status: 'ACTIVE',
+    });
+    expect(subscriptionFindFirst).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    {
+      name: 'running same-plan membership',
+      row: subscription({ status: 'EXPIRED' }),
+      count: 1,
+      code: 'ALREADY_SUBSCRIBED',
+      http: 409,
+    },
+    {
+      name: 'canceled membership',
+      row: subscription({ status: 'CANCELED' }),
+      count: 1,
+      code: 'SUBSCRIPTION_NOT_EXTENDABLE',
+      http: 409,
+    },
+    {
+      name: 'unknown or cross-gym membership',
+      row: null,
+      count: 1,
+      code: 'SUBSCRIPTION_NOT_FOUND',
+      http: 404,
+    },
+    {
+      name: 'lost concurrent claim',
+      row: subscription(),
+      count: 0,
+      code: 'SUBSCRIPTION_CHANGED',
+      http: 409,
+    },
+  ])('rejects $name without an audit entry', async ({ row, count, code, http }) => {
+    clock();
+    const { service, subscriptionUpdateMany, auditCreate } = setup({
+      subscription: row,
+      claimCount: count,
+    });
+    const error = await rejection(service.extendForStaff('sub-1', { days: 1 }));
+    expect(error.getStatus()).toBe(http);
+    expect(error.getResponse()).toMatchObject({ code });
+    expect(auditCreate).not.toHaveBeenCalled();
+    if (count !== 0) expect(subscriptionUpdateMany).not.toHaveBeenCalled();
   });
 });

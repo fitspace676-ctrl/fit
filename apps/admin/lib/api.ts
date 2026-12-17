@@ -124,6 +124,8 @@ import type {
   UpdateSubscriptionPlanData,
   UpdateSubscriptionPlanResponse,
   FreezeSubscriptionData,
+  ExtendSubscriptionData,
+  ExtendSubscriptionResponse,
   EnrollSubscriptionResponse,
   FreezeSubscriptionResponse,
   UnfreezeSubscriptionResponse,
@@ -1385,6 +1387,20 @@ export async function freezeMemberSubscription(
     cache: 'no-store',
   });
   return unwrap<FreezeSubscriptionResponse>(res);
+}
+
+/** `POST /admin/subscriptions/:id/extend` — grant extra membership days. */
+export async function extendMemberSubscription(
+  id: string,
+  input: ExtendSubscriptionData,
+): Promise<ExtendSubscriptionResponse> {
+  const res = await fetch(`${apiBaseUrl()}/admin/subscriptions/${encodeURIComponent(id)}/extend`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify(input),
+    cache: 'no-store',
+  });
+  return unwrap<ExtendSubscriptionResponse>(res);
 }
 
 /** `POST /admin/subscriptions/:id/unfreeze` — resume a member's frozen subscription. */

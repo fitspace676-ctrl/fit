@@ -1,11 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { en } from '@fit/i18n';
-import type { MemberDetail } from '@fit/types';
+import type { MemberCurrentPlan, MemberDetail } from '@fit/types';
 import { ThemeProvider } from '@/components/theme/theme-provider';
 import { ToastProvider } from '@/components/ui';
 import { MemberTabs } from './member-tabs';
+import { extendMemberSubscriptionAction } from '../actions';
 
 const gymZone = vi.hoisted(() => ({ current: 'America/Los_Angeles' }));
 vi.mock('@/components/gym-timezone', () => ({ useGymTimeZone: () => gymZone.current }));
@@ -16,6 +17,7 @@ vi.mock('../actions', () => ({
   addMemberNoteAction: vi.fn(),
   freezeMemberSubscriptionAction: vi.fn(),
   unfreezeMemberSubscriptionAction: vi.fn(),
+  extendMemberSubscriptionAction: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 
@@ -150,5 +152,137 @@ describe('member dates — gym instants and recorded calendar days', () => {
     );
     fireEvent.click(screen.getByRole('tab', { name: 'Access Log' }));
     expect(screen.getByText('Jun 30, 06:30 PM')).toBeInTheDocument();
+  });
+});
+
+const extensionPlan: MemberCurrentPlan = {
+  subscriptionId: 'sub-1',
+  planId: 'plan-1',
+  name: 'Monthly',
+  status: 'ACTIVE',
+  interval: 'MONTH',
+  intervalCount: 1,
+  priceAmount: 10000,
+  currency: 'GEL',
+  currentPeriodStart: '2026-06-01T00:00:00.000Z',
+  currentPeriodEnd: '2026-07-01T00:00:00.000Z',
+  daysRemaining: 21,
+  periodEnded: false,
+  upcoming: false,
+  color: null,
+  frozenUntil: null,
+  freezeDaysPerPeriod: 7,
+  freezeDaysUsed: 0,
+};
+
+function renderMembership(plan: MemberCurrentPlan, canManageMembership = true) {
+  render(
+    <NextIntlClientProvider locale="en" messages={en}>
+      <ThemeProvider initial="light">
+        <ToastProvider>
+          <MemberTabs
+            member={memberDetail({
+              currentPlan: plan,
+              currentPlans: plan.periodEnded ? [] : [plan],
+            })}
+            canManageMembership={canManageMembership}
+            canSellCredits={false}
+            canExtendPacks={false}
+            creditPacks={[]}
+          />
+        </ToastProvider>
+      </ThemeProvider>
+    </NextIntlClientProvider>,
+  );
+  fireEvent.click(screen.getByRole('tab', { name: 'Membership' }));
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('membership extension dialog', () => {
+  function clock() {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-06-10T12:00:00.000Z'));
+    gymZone.current = 'Asia/Tbilisi';
+  }
+
+  it('shows Extend but disables it without MembershipManage', () => {
+    clock();
+    renderMembership(extensionPlan, false);
+    expect(screen.getByRole('button', { name: 'Extend' })).toBeDisabled();
+  });
+
+  it.each([
+    {
+      status: 'ACTIVE',
+      periodEnded: false,
+      end: '2026-07-01T00:00:00.000Z',
+      expected: '2026-07-08T00:00:00.000Z',
+    },
+    {
+      status: 'ACTIVE',
+      periodEnded: true,
+      end: '2026-06-01T00:00:00.000Z',
+      expected: '2026-06-17T12:00:00.000Z',
+    },
+    {
+      status: 'EXPIRED',
+      periodEnded: true,
+      end: '2026-06-01T00:00:00.000Z',
+      expected: '2026-06-17T12:00:00.000Z',
+    },
+  ])(
+    'shows the computed end for $status / ended=$periodEnded',
+    ({ status, periodEnded, end, expected }) => {
+      clock();
+      renderMembership({ ...extensionPlan, status, periodEnded, currentPeriodEnd: end });
+      fireEvent.click(screen.getByRole('button', { name: 'Extend' }));
+      const expectedDate = new Intl.DateTimeFormat('en', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        timeZone: 'Asia/Tbilisi',
+      }).format(new Date(expected));
+      expect(screen.getByText(`New end date: ${expectedDate}`)).toBeInTheDocument();
+      expect(screen.getByRole('spinbutton', { name: 'Number of days' })).toHaveValue(7);
+      if (periodEnded)
+        expect(screen.queryByRole('button', { name: 'Freeze' })).not.toBeInTheDocument();
+    },
+  );
+
+  it('sends the entered days and reason and closes on success', async () => {
+    clock();
+    vi.mocked(extendMemberSubscriptionAction).mockResolvedValue({
+      ok: true,
+      data: { newPeriodEnd: '2026-07-11T00:00:00.000Z', status: 'ACTIVE' },
+    });
+    renderMembership(extensionPlan);
+    fireEvent.click(screen.getByRole('button', { name: 'Extend' }));
+    const dialog = screen.getByRole('dialog', { name: 'Extend membership' });
+    fireEvent.change(within(dialog).getByRole('spinbutton'), { target: { value: '10' } });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Reason (optional)' }), {
+      target: { value: 'Courtesy' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Extend' }));
+    await waitFor(() =>
+      expect(extendMemberSubscriptionAction).toHaveBeenCalledWith('m-1', 'sub-1', {
+        days: 10,
+        reason: 'Courtesy',
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('keeps confirmation disabled for fractional or out-of-range days', () => {
+    clock();
+    renderMembership(extensionPlan);
+    fireEvent.click(screen.getByRole('button', { name: 'Extend' }));
+    const dialog = screen.getByRole('dialog', { name: 'Extend membership' });
+    for (const value of ['', '0', '1.5', '3651']) {
+      fireEvent.change(within(dialog).getByRole('spinbutton'), { target: { value } });
+      expect(within(dialog).getByRole('button', { name: 'Extend' })).toBeDisabled();
+    }
   });
 });

@@ -158,6 +158,9 @@ function setup(overrides?: {
   const subscriptionFindMany = vi.fn<(args: unknown) => Promise<unknown[]>>(() =>
     Promise.resolve([]),
   );
+  const subscriptionFindFirst = vi.fn<(args: unknown) => Promise<unknown>>(() =>
+    Promise.resolve(null),
+  );
   const subscriptionCreate = vi.fn<(args: unknown) => Promise<{ id: string }>>(() =>
     Promise.resolve({ id: 'sub-new' }),
   );
@@ -277,6 +280,7 @@ function setup(overrides?: {
     },
     subscription: {
       groupBy: subscriptionGroupBy,
+      findFirst: subscriptionFindFirst,
       findMany: subscriptionFindMany,
       create: subscriptionCreate,
     },
@@ -336,6 +340,7 @@ function setup(overrides?: {
   Object.assign(service, { redis: { client: { set: redisSet } } });
   return {
     service,
+    subscriptionFindFirst,
     userUpdateMany,
     auditCreate,
     refreshTokenDeleteMany,
@@ -929,6 +934,47 @@ describe('MembersService', () => {
   });
 
   describe('getMember', () => {
+    afterEach(() => vi.useRealTimers());
+    it('shows the latest expired membership only in detail, keeping roster standing inactive', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-06-10T12:00:00Z'));
+      const member = row({ subscriptions: [], _count: { subscriptions: 1, checkIns: 0 } });
+      const { service, subscriptionFindFirst } = setup({ findFirst: member, findMany: [member] });
+      subscriptionFindFirst.mockResolvedValue({
+        id: 'expired-1',
+        planId: 'plan-1',
+        status: 'EXPIRED',
+        priceAmount: 10000,
+        currency: 'GEL',
+        interval: 'MONTH',
+        intervalCount: 1,
+        currentPeriodStart: new Date('2026-05-01T00:00:00Z'),
+        currentPeriodEnd: new Date('2026-06-01T00:00:00Z'),
+        frozenUntil: null,
+        freezeDaysUsed: 0,
+        plan: { name: 'Monthly', freezeDaysPerPeriod: 7 },
+      });
+      expect(await service.getMember('gm-1')).toMatchObject({
+        currentPlans: [],
+        currentPlan: {
+          subscriptionId: 'expired-1',
+          status: 'EXPIRED',
+          periodEnded: true,
+          currentPeriodEnd: '2026-06-01T00:00:00.000Z',
+        },
+      });
+      expect(subscriptionFindFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { memberId: 'gm-1' },
+          orderBy: [{ currentPeriodEnd: 'desc' }, { createdAt: 'desc' }],
+        }),
+      );
+      expect((await service.listMembers(listMembersQuerySchema.parse({}))).data[0]).toMatchObject({
+        kind: 'INACTIVE',
+        plan: null,
+      });
+    });
+
     it('returns the detail with the projected phone and the formacore fields', async () => {
       const { service } = setup({
         findFirst: row({

@@ -12,6 +12,8 @@ import { z } from 'zod';
 import {
   Permission,
   freezeSubscriptionSchema,
+  extendSubscriptionSchema,
+  type ExtendSubscriptionResponse,
   type FreezeSubscriptionResponse,
   type UnfreezeSubscriptionResponse,
 } from '@fit/types';
@@ -54,6 +56,17 @@ export class AdminSubscriptionFreezeController {
     @Body() body: unknown,
   ): Promise<FreezeSubscriptionResponse> {
     return this.freeze.freezeForStaff(id, parse(freezeSubscriptionSchema, body));
+  }
+
+  /** Extend a membership by whole days; expired memberships become active again. */
+  @Post(':id/extend')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.MembershipManage)
+  async extendSubscription(
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<ExtendSubscriptionResponse> {
+    return this.freeze.extendForStaff(id, parse(extendSubscriptionSchema, body));
   }
 
   /**

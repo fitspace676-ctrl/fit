@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import * as stylex from '@stylexjs/stylex';
 import {
   MAX_FREEZE_DURATION_DAYS,
+  extendSubscriptionSchema,
   MAX_START_DAYS_AHEAD,
   type CreditPackSummary,
   type MemberActivity,
@@ -23,6 +24,7 @@ import {
   extendMemberCreditPackAction,
   changeMemberSubscriptionStartAction,
   freezeMemberSubscriptionAction,
+  extendMemberSubscriptionAction,
   unfreezeMemberSubscriptionAction,
 } from '../actions';
 import { addDays, zonedDayStart, zonedIsoDate } from '../../classes/schedule/week';
@@ -1211,6 +1213,7 @@ function CurrentPlanCard({
   locale: string;
 }) {
   const timeZone = useGymTimeZone();
+  const tPeriod = useTranslations('common.planPeriod');
   if (!plan) {
     return (
       <Card padding="none" xstyle={styles.cardTight}>
@@ -1228,7 +1231,6 @@ function CurrentPlanCard({
     ),
   );
   const pct = Math.max(0, Math.min(100, (plan.daysRemaining / periodDays) * 100));
-  const tPeriod = useTranslations('common.planPeriod');
   const perPeriod = plan.interval
     ? tPeriod(`per.${plan.interval}`, { count: plan.intervalCount })
     : t('detail.perInterval', { interval: t('detail.intervalPeriod') });
@@ -1294,16 +1296,15 @@ function CurrentPlanCard({
                 days left, which is more than a bare `n/m` could carry. */}
             <Meter value={pct} max={100} label={t('detail.periodProgress')} showHeader={false} />
           </div>
-
-          <PlanFreezeControls
-            plan={plan}
-            memberId={memberId}
-            canManageMembership={canManageMembership}
-            t={t}
-            locale={locale}
-          />
         </>
       )}
+      <PlanFreezeControls
+        plan={plan}
+        memberId={memberId}
+        canManageMembership={canManageMembership}
+        t={t}
+        locale={locale}
+      />
     </Card>
   );
 }
@@ -1400,12 +1401,8 @@ function ChangeStartControl({
 }
 
 /**
- * The "Current plan" freeze / resume controls (T5.7): surfaces the plan's freeze
- * allowance and lets `BillingManage` staff pause or resume the member's membership,
- * wired to the `POST /admin/subscriptions/:id/(un)freeze` endpoints via the member
- * server actions. A frozen plan shows its auto-resume date and a "Resume" action; a
- * live plan shows a "Freeze" button that opens a duration modal. Non-billing staff
- * (or a plan with no allowance) see the affordances disabled — the API re-checks.
+ * MembershipManage staff can freeze/resume running plans or extend any displayed
+ * membership. Ended plans keep Extend reachable without offering a freeze.
  */
 function PlanFreezeControls({
   plan,
@@ -1426,6 +1423,42 @@ function PlanFreezeControls({
   const [pending, startTransition] = useTransition();
   const [open, setOpen] = useState(false);
   const [days, setDays] = useState('7');
+  const [extendOpen, setExtendOpen] = useState(false);
+  const [extendDays, setExtendDays] = useState('7');
+  const [reason, setReason] = useState('');
+  const extension = extendSubscriptionSchema.safeParse({ days: Number(extendDays), reason });
+  const previewEnd = extension.success
+    ? new Date(
+        Math.max(Date.now(), Date.parse(plan.currentPeriodEnd)) + extension.data.days * DAY_MS,
+      )
+    : null;
+  const showFreeze =
+    !plan.periodEnded &&
+    !plan.upcoming &&
+    ['ACTIVE', 'TRIAL', 'PAST_DUE', 'FROZEN'].includes(plan.status);
+
+  function submitExtend(): void {
+    if (!extension.success || !canManageMembership) return;
+    startTransition(async () => {
+      const result = await extendMemberSubscriptionAction(
+        memberId,
+        plan.subscriptionId,
+        extension.data,
+      );
+      if (result.ok) {
+        setExtendOpen(false);
+        toast(
+          t('detail.extendSuccess', {
+            date: formatDate(result.data.newPeriodEnd, locale, timeZone),
+          }),
+          { tone: 'success', icon: 'check' },
+        );
+        router.refresh();
+      } else {
+        toast(result.error, { tone: 'danger', icon: 'info' });
+      }
+    });
+  }
 
   const isFrozen = plan.status === 'FROZEN';
   const remaining = Math.max(0, plan.freezeDaysPerPeriod - plan.freezeDaysUsed);
@@ -1466,42 +1499,111 @@ function PlanFreezeControls({
 
   return (
     <>
-      {isFrozen ? (
-        <p {...stylex.props(styles.frozenPill)}>
-          {t('detail.frozenUntil', { date: formatDate(plan.frozenUntil ?? '', locale, timeZone) })}
-        </p>
-      ) : (
-        <p {...stylex.props(styles.freezeNote)}>
-          {t('detail.freezeAllowance', {
-            used: plan.freezeDaysUsed,
-            total: plan.freezeDaysPerPeriod,
-          })}
-        </p>
-      )}
+      {showFreeze ? (
+        isFrozen ? (
+          <p {...stylex.props(styles.frozenPill)}>
+            {t('detail.frozenUntil', {
+              date: formatDate(plan.frozenUntil ?? '', locale, timeZone),
+            })}
+          </p>
+        ) : (
+          <p {...stylex.props(styles.freezeNote)}>
+            {t('detail.freezeAllowance', {
+              used: plan.freezeDaysUsed,
+              total: plan.freezeDaysPerPeriod,
+            })}
+          </p>
+        )
+      ) : null}
 
       <div {...stylex.props(styles.btnRow)}>
-        {isFrozen ? (
-          <Button
-            variant="secondary"
-            size="inline"
-            icon={<Icon name="spark" {...stylex.props(styles.kitGlyph)} />}
-            onClick={resume}
-            disabled={!canManageMembership}
-            loading={pending}
-            label={pending ? t('form.saving') : t('detail.resume')}
-          />
-        ) : (
-          <Button
-            variant="secondary"
-            size="inline"
-            icon={<Icon name="clock" {...stylex.props(styles.kitGlyph)} />}
-            onClick={() => setOpen(true)}
-            disabled={!canFreeze || pending}
-            title={canFreeze ? undefined : t('detail.freezeUnavailable')}
-            label={t('detail.freeze')}
-          />
-        )}
+        {showFreeze ? (
+          isFrozen ? (
+            <Button
+              variant="secondary"
+              size="inline"
+              icon={<Icon name="spark" {...stylex.props(styles.kitGlyph)} />}
+              onClick={resume}
+              disabled={!canManageMembership}
+              loading={pending}
+              label={pending ? t('form.saving') : t('detail.resume')}
+            />
+          ) : (
+            <Button
+              variant="secondary"
+              size="inline"
+              icon={<Icon name="clock" {...stylex.props(styles.kitGlyph)} />}
+              onClick={() => setOpen(true)}
+              disabled={!canFreeze || pending}
+              title={canFreeze ? undefined : t('detail.freezeUnavailable')}
+              label={t('detail.freeze')}
+            />
+          )
+        ) : null}
+        <Button
+          variant="secondary"
+          size="inline"
+          onClick={() => {
+            setExtendDays('7');
+            setReason('');
+            setExtendOpen(true);
+          }}
+          disabled={!canManageMembership || pending}
+          label={t('detail.extend')}
+        />
       </div>
+
+      <Dialog
+        open={extendOpen}
+        onClose={() => {
+          if (!pending) setExtendOpen(false);
+        }}
+        title={t('detail.extendTitle')}
+        actions={
+          <>
+            <Button
+              variant="ghost"
+              size="block"
+              onClick={() => setExtendOpen(false)}
+              disabled={pending}
+              label={t('actions.cancel')}
+            />
+            <Button
+              variant="primary"
+              size="block"
+              onClick={submitExtend}
+              disabled={!extension.success || !canManageMembership}
+              loading={pending}
+              label={t('detail.extendConfirm')}
+            />
+          </>
+        }
+      >
+        <Field
+          label={t('detail.extendDays')}
+          type="number"
+          inputMode="numeric"
+          required
+          min={1}
+          max={3650}
+          step={1}
+          value={extendDays}
+          onChange={(event) => setExtendDays(event.target.value)}
+        />
+        <Field
+          label={t('detail.extendReason')}
+          maxLength={300}
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+        />
+        {previewEnd ? (
+          <p {...stylex.props(styles.mutedText)}>
+            {t('detail.extendNewEnd', {
+              date: formatDate(previewEnd.toISOString(), locale, timeZone),
+            })}
+          </p>
+        ) : null}
+      </Dialog>
 
       <Dialog
         open={open}

@@ -1756,7 +1756,15 @@ export class MembersService {
     const db = this.prisma.client;
     const memberId = row.id;
     const now = new Date();
-    const sub = currentFirst(row.subscriptions, now)[0] ?? null;
+    // Detail-only fallback: expired memberships remain reachable for staff extensions.
+    // Keep MEMBER_SELECT / toRow unchanged so the roster's active counts do not change.
+    const sub =
+      currentFirst(row.subscriptions, now).find((s) => !periodEnded(s, now)) ??
+      (await db.subscription.findFirst({
+        where: { memberId },
+        orderBy: [{ currentPeriodEnd: 'desc' }, { createdAt: 'desc' }],
+        select: LIVE_SUBSCRIPTION_SELECT,
+      }));
     const since = new Date(Date.now() - ATTENDANCE_WEEKS * 7 * DAY_MS);
 
     const [
@@ -2004,8 +2012,14 @@ export class MembersService {
       currentPeriodStart: sub.currentPeriodStart.toISOString(),
       currentPeriodEnd: sub.currentPeriodEnd.toISOString(),
       daysRemaining,
-      periodEnded: periodEnded(sub, new Date()),
-      upcoming: isUpcoming(sub, new Date()),
+      periodEnded:
+        sub.status === SubscriptionStatus.EXPIRED ||
+        sub.status === SubscriptionStatus.CANCELED ||
+        periodEnded(sub, new Date()),
+      upcoming:
+        sub.status !== SubscriptionStatus.EXPIRED &&
+        sub.status !== SubscriptionStatus.CANCELED &&
+        isUpcoming(sub, new Date()),
       color: sub.planId ? this.planColor(sub.planId) : (PLAN_COLORS[0] ?? null),
       frozenUntil: sub.frozenUntil ? sub.frozenUntil.toISOString() : null,
       freezeDaysPerPeriod: sub.plan?.freezeDaysPerPeriod ?? DEFAULT_FREEZE_DAYS_PER_PERIOD,
