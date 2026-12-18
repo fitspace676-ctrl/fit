@@ -79,14 +79,20 @@ export interface PosMemberRow {
   status: MemberStatus;
 }
 
-/** Max products the grid shows for one search — a tablet screen of tiles. */
-const PRODUCT_RESULT_LIMIT = 24;
+/** One page of a till list, with how many pages the whole list takes. */
+export interface PosPage<T> {
+  rows: T[];
+  pageCount: number;
+}
+
+/** Products per page of the grid — a tablet screen of tiles. */
+const PRODUCT_PAGE_SIZE = 24;
 
 /** Max members the lookup shows (the contract caps partial matches at 10). */
 const MEMBER_RESULT_LIMIT = 10;
 
-/** Max rows the browsable member table shows — a screenful, scrolled, not paged. */
-const MEMBER_TABLE_LIMIT = 50;
+/** Members per page of the browsable table. */
+const MEMBER_PAGE_SIZE = 25;
 
 /** Re-assert a capability inside the action — defence in depth behind the route + API guards. */
 async function sessionHas(permission: Permission): Promise<boolean> {
@@ -125,16 +131,16 @@ function toPosMember(row: MemberRow): PosMemberRow {
  * the grid is populated before the operator types. Enforces `ProductRead`.
  *
  * `categoryId` narrows to one shelf (or {@link UNCATEGORISED_FILTER} for the
- * products filed under none); an empty string is every category. The till only
- * shows one page of tiles, so on a catalogue larger than that page the shelf is
- * how an operator reaches a product they cannot spell — the search box only helps
- * someone who already knows the name.
+ * products filed under none); an empty string is every category. The
+ * catalogue comes one `page` at a time; the pages count products, so a page with
+ * variants shows more tiles than {@link PRODUCT_PAGE_SIZE}.
  */
 export async function searchPosProductsAction(
   query: string,
   categoryId = '',
   locationId?: string,
-): Promise<ActionResult<PosProductRow[]>> {
+  page = 1,
+): Promise<ActionResult<PosPage<PosProductRow>>> {
   if (!(await sessionHas(Permission.ProductRead))) {
     return { ok: false, error: 'Not authorized' };
   }
@@ -144,11 +150,15 @@ export async function searchPosProductsAction(
       search: query.trim() || undefined,
       categoryId: categoryId.trim() || undefined,
       status: 'ACTIVE',
-      limit: PRODUCT_RESULT_LIMIT,
+      page,
+      limit: PRODUCT_PAGE_SIZE,
       sort: 'name',
       dir: 'asc',
     });
-    return { ok: true, data: result.data };
+    return {
+      ok: true,
+      data: { rows: result.data, pageCount: Math.ceil(result.total / PRODUCT_PAGE_SIZE) },
+    };
   } catch (error) {
     return { ok: false, error: toMessage(error) };
   }
@@ -225,18 +235,28 @@ export async function fetchPosMemberAction(id: string): Promise<PosMemberRow | n
  *
  * Enforces `MemberRead`.
  */
-export async function fetchPosMembersAction(query: string): Promise<ActionResult<PosMemberRow[]>> {
+export async function fetchPosMembersAction(
+  query: string,
+  page = 1,
+): Promise<ActionResult<PosPage<PosMemberRow>>> {
   if (!(await sessionHas(Permission.MemberRead))) {
     return { ok: false, error: 'Not authorized' };
   }
   try {
     const result = await fetchMembers({
       search: query.trim() || undefined,
-      limit: MEMBER_TABLE_LIMIT,
+      page,
+      limit: MEMBER_PAGE_SIZE,
       sort: 'name',
       dir: 'asc',
     });
-    return { ok: true, data: result.data.map(toPosMember) };
+    return {
+      ok: true,
+      data: {
+        rows: result.data.map(toPosMember),
+        pageCount: Math.ceil(result.total / MEMBER_PAGE_SIZE),
+      },
+    };
   } catch (error) {
     return { ok: false, error: toMessage(error) };
   }
@@ -337,8 +357,8 @@ export interface PosMembershipRow {
   durationDays: number;
 }
 
-/** Enough plans to fill the POS catalogue without paging — a gym has a handful. */
-const MEMBERSHIP_RESULT_LIMIT = 50;
+/** Every plan at once (the contract's ceiling) — a gym has a handful, filtered in memory. */
+const MEMBERSHIP_RESULT_LIMIT = 100;
 
 /** Days per renewal cadence, for the card's duration badge. */
 

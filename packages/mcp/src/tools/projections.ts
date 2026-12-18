@@ -118,6 +118,7 @@ export const slimInvoice = pick(
   'currency',
   'issuedAt',
   'dueDate',
+  'status',
 );
 export const slimInventory = pick(
   'productId',

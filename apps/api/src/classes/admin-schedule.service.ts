@@ -22,6 +22,7 @@ import { AutomationExecutorService } from '../automation/automation-executor.ser
 import { CreditPacksService } from '../billing/credit-packs.service';
 import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import { TenantContext } from '../common/tenant/tenant.context';
+import { assertNoPersonalSession } from '../common/trainer-clash';
 import { ClassOccupancyPublisher } from './class-occupancy.publisher';
 
 /**
@@ -230,6 +231,9 @@ export class AdminScheduleService {
 
     const startsAt = new Date(data.startsAt);
     const endsAt = new Date(startsAt.getTime() + type.durationMinutes * 60 * 1000);
+    if (data.trainerId) {
+      await assertNoPersonalSession(this.prisma.client, data.trainerId, [{ startsAt, endsAt }]);
+    }
 
     const created = await this.prisma.client.classInstance.create({
       data: {

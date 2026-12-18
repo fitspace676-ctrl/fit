@@ -17,6 +17,7 @@ import {
   setServiceSessionStatusAction,
 } from './pt-session-actions';
 import { SlotBookMember } from './slot-book-member';
+import { MarkPaidButton } from '../../payments/invoices/mark-paid-button';
 
 const STATUS_TONE: Record<ServiceSessionStatus, BadgeTone> = {
   OPEN: 'neutral',
@@ -79,6 +80,7 @@ export function SlotDetail({
   locale,
   timeZone,
   canWrite,
+  canMarkPaid,
   onChanged,
 }: {
   drawer: ReturnType<typeof useSlideDrawer>;
@@ -86,6 +88,8 @@ export function SlotDetail({
   locale: string;
   timeZone: string;
   canWrite: boolean;
+  /** `BillingManage` - say the session's invoice was paid. */
+  canMarkPaid: boolean;
   onChanged: () => void;
 }) {
   const t = useTranslations('admin.services.sessions');
@@ -249,6 +253,12 @@ export function SlotDetail({
                   {slot.invoice.number} · {money(slot.invoice.amount, slot.invoice.currency)} ·{' '}
                   {t(`invoiceStatus.${slot.invoice.status}`)}
                 </span>
+                {canMarkPaid &&
+                (slot.invoice.status === 'PENDING' || slot.invoice.status === 'FAILED') ? (
+                  <div>
+                    <MarkPaidButton invoice={slot.invoice} />
+                  </div>
+                ) : null}
               </div>
             ) : null}
             {slot.confirmedAt ? (

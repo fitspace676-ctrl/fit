@@ -15,8 +15,9 @@ import {
   type MemberDetail,
   type MemberNoteEntry,
 } from '@fit/types';
-import { Button, Card, Dialog, Field, Meter, TextareaField } from '@fit/ui-kit';
+import { Badge, Button, Card, Dialog, Field, Meter, TextareaField } from '@fit/ui-kit';
 import { Icon, useToast, type IconName } from '@/components/ui';
+import { MarkPaidButton } from '../../payments/invoices/mark-paid-button';
 import { adminPath } from '@/lib/base-path';
 import { useTheme } from '@/components/theme/theme-provider';
 import {
@@ -294,8 +295,12 @@ const styles = stylex.create({
   // positioned it contributes no intrinsic height — so the grid row height is driven by
   // the (taller) Recent Activity column, and this slot just stretches to match it. On
   // mobile (stacked) it's a normal block so the card flows at its natural/capped height.
+  // It keeps a floor: beside a long membership summary there may be no height left over.
   notesSlot: {
-    minHeight: 0,
+    minHeight: {
+      default: 0,
+      '@media (min-width: 1024px)': '26rem',
+    },
     position: {
       default: 'static',
       '@media (min-width: 1024px)': 'relative',
@@ -624,6 +629,13 @@ const styles = stylex.create({
     justifyContent: 'space-between',
     gap: '0.5rem',
   },
+  noteByline: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: '0.5rem',
+    minWidth: 0,
+  },
   noteAuthor: {
     margin: 0,
     fontSize: '0.8125rem',
@@ -759,6 +771,7 @@ export function MemberTabs({
   canManageMembership,
   canSellCredits,
   canExtendPacks,
+  canMarkPaid = false,
   creditPacks,
 }: {
   member: MemberDetail;
@@ -768,6 +781,8 @@ export function MemberTabs({
   canSellCredits: boolean;
   /** `PackageWrite` - move the day a pack lapses. */
   canExtendPacks: boolean;
+  /** `BillingManage` - mark an unpaid invoice paid. */
+  canMarkPaid?: boolean;
   creditPacks: CreditPackSummary[];
 }) {
   const t = useTranslations('admin.members');
@@ -814,7 +829,9 @@ export function MemberTabs({
           />
         )}
         {active === 'payments' && <PaymentsPanel member={member} t={t} locale={locale} />}
-        {active === 'invoices' && <InvoicesPanel member={member} t={t} locale={locale} />}
+        {active === 'invoices' && (
+          <InvoicesPanel member={member} canMarkPaid={canMarkPaid} t={t} locale={locale} />
+        )}
         {active === 'purchases' && <PurchasesPanel member={member} t={t} locale={locale} />}
         {active === 'access' && <AccessLogPanel member={member} t={t} locale={locale} />}
       </div>
@@ -1849,7 +1866,17 @@ function PaymentsPanel({ member, t, locale }: { member: MemberDetail; t: T; loca
 }
 
 /** Invoices — the member's numbered invoices (status + PDF download), newest first. */
-function InvoicesPanel({ member, t, locale }: { member: MemberDetail; t: T; locale: string }) {
+function InvoicesPanel({
+  member,
+  canMarkPaid,
+  t,
+  locale,
+}: {
+  member: MemberDetail;
+  canMarkPaid: boolean;
+  t: T;
+  locale: string;
+}) {
   return (
     <div {...stylex.props(styles.panelStack)}>
       <Card padding="none" xstyle={styles.card}>
@@ -1865,9 +1892,11 @@ function InvoicesPanel({ member, t, locale }: { member: MemberDetail; t: T; loca
                     {invoice.number} · {formatAmount(invoice.amount, invoice.currency)}
                   </p>
                   <p {...stylex.props(styles.rowSub)}>
-                    {formatDate(invoice.issuedAt, locale)} · {invoice.status}
+                    {formatDate(invoice.issuedAt, locale)} ·{' '}
+                    {t(`detail.invoiceStatus.${invoice.status}`)}
                   </p>
                 </div>
+                {canMarkPaid && invoice.payable ? <MarkPaidButton invoice={invoice} /> : null}
                 {/* Download proxy is a root-relative admin route handler, not a data
                     action — a plain <a> so the browser handles the file download,
                     which is also why the basePath has to be added by hand. */}
@@ -1968,6 +1997,7 @@ function NotesCard({
   const timeZone = useGymTimeZone();
   const { toast } = useToast();
   const router = useRouter();
+  const tRoles = useTranslations('admin.staff.roles');
   const [pending, startTransition] = useTransition();
   const [body, setBody] = useState('');
 
@@ -2019,7 +2049,12 @@ function NotesCard({
           {notes.map((note) => (
             <div key={note.id} {...stylex.props(styles.noteTile)}>
               <div {...stylex.props(styles.noteHead)}>
-                <p {...stylex.props(styles.noteAuthor)}>{note.author}</p>
+                <div {...stylex.props(styles.noteByline)}>
+                  <p {...stylex.props(styles.noteAuthor)}>{note.author}</p>
+                  {note.authorRole ? (
+                    <Badge tone="neutral" label={tRoles(note.authorRole)} />
+                  ) : null}
+                </div>
                 <span {...stylex.props(styles.metaMono)}>
                   {formatDateTime(note.createdAt, locale, timeZone)}
                 </span>

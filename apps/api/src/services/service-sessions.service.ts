@@ -44,6 +44,7 @@ import {
 import { TenantContext } from '../common/tenant/tenant.context';
 import { PrismaService } from '../prisma/prisma.service';
 import { atLocation } from '../common/location-filter.util';
+import { assertNoGroupClass } from '../common/trainer-clash';
 import {
   bookablePacks,
   findPayingPack,
@@ -180,7 +181,8 @@ export class ServiceSessionsService {
   /**
    * Open one slot. `endsAt` follows the service's duration and `staffId` is
    * snapshotted from the service. The staff member must be free: any OPEN or
-   * BOOKED session of theirs overlapping the new one is a `409 STAFF_BUSY`.
+   * BOOKED session of theirs overlapping the new one is a `409 STAFF_BUSY`, and a
+   * group class they teach at that time a `409 TRAINER_HAS_CLASS`.
    */
   async create(data: CreateServiceSessionData): Promise<AdminServiceSession> {
     const service = await this.prisma.client.service.findFirst({
@@ -226,6 +228,7 @@ export class ServiceSessionsService {
         code: 'STAFF_BUSY',
       });
     }
+    await assertNoGroupClass(this.prisma.client, service.staffId, { startsAt, endsAt });
 
     const created = await this.prisma.client.serviceSession.create({
       data: {
@@ -243,6 +246,10 @@ export class ServiceSessionsService {
     return this.getAdmin(created.id);
   }
 
+  /**
+   * Staff call a slot off. The unpaid invoice of a booked one is closed with it;
+   * a paid one is left for staff to refund.
+   */
   async cancel(id: string): Promise<AdminServiceSession> {
     await this.assertCanManageSlot(id);
     return this.transition(id, BUSY, ServiceSessionStatus.CANCELLED);
@@ -358,6 +365,12 @@ export class ServiceSessionsService {
       if (packId && to === ServiceSessionStatus.COMPLETED) await spendPackSession(tx, packId);
       if (packId && existing.status === ServiceSessionStatus.COMPLETED) {
         await returnPackSession(tx, packId);
+      }
+      if (to === ServiceSessionStatus.CANCELLED) {
+        await tx.invoice.updateMany({
+          where: { status: InvoiceStatus.PENDING, serviceSessions: { some: { id } } },
+          data: { status: InvoiceStatus.CANCELLED },
+        });
       }
     });
     // Cancelling a slot a member had booked tells automation (T12.5); an empty
@@ -794,7 +807,12 @@ function toMember(row: SessionRecord): MemberServiceSession {
     startsAt: row.startsAt.toISOString(),
     endsAt: row.endsAt.toISOString(),
     status: row.status,
-    invoice: row.invoice,
+    // A cancelled invoice asks nothing of the member, and installed apps do not know
+    // the status.
+    invoice:
+      row.invoice && row.invoice.status !== InvoiceStatus.CANCELLED
+        ? { ...row.invoice, status: row.invoice.status }
+        : null,
     pack: toPack(row),
   };
 }

@@ -32,7 +32,7 @@ const styles = stylex.create({
     gap: '1rem',
     gridTemplateColumns: {
       default: '1fr',
-      '@media (min-width: 1024px)': '3fr 2fr',
+      '@media (min-width: 1024px)': 'minmax(0, 3fr) minmax(0, 2fr)',
     },
   },
   productPane: {

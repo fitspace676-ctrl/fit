@@ -1179,6 +1179,19 @@ describe('ReportsService', () => {
           subscription: null,
           order: null,
         },
+        // A personal session staff called off before it was paid: past its date, not owed.
+        {
+          number: 'INV-2026-0005',
+          issuedAt: new Date('2026-08-24T00:00:00.000Z'),
+          dueDate: new Date('2026-08-26T00:00:00.000Z'),
+          amount: 5_000,
+          status: 'CANCELLED',
+          type: 'PERSONAL_TRAINING',
+          description: 'PT - Dato',
+          member: null,
+          subscription: null,
+          order: null,
+        },
       ]);
 
       const result = await service.runReport('outstanding-invoices', { range: 'mtd' });
@@ -1236,6 +1249,20 @@ describe('ReportsService', () => {
           paid: 0,
           outstanding: 2_000,
           status: 'Unpaid',
+          method: '',
+          paidAt: null,
+          location: '',
+        },
+        {
+          invoice: 'INV-2026-0005',
+          member: 'Unknown',
+          item: 'PT - Dato',
+          issuedAt: '2026-08-24',
+          dueDate: '2026-08-26',
+          amount: 5_000,
+          paid: 0,
+          outstanding: 0,
+          status: 'Cancelled',
           method: '',
           paidAt: null,
           location: '',

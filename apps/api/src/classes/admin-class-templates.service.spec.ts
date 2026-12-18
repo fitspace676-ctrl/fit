@@ -133,6 +133,8 @@ function setup(overrides?: {
       deleteMany: instanceDeleteMany,
     },
     trainer: { findFirst: trainerFindFirst },
+    // A free trainer; clashes are proven in `trainer-clash.int-spec.ts`.
+    ptSession: { findMany: vi.fn(() => Promise.resolve([])) },
     location: { findFirst: locationFindFirst },
     // The gym's zone is what a `startTime` wall clock resolves against. Pinned to
     // UTC so the instants these tests assert on are the clock times they name.

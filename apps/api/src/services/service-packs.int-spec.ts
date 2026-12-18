@@ -11,6 +11,7 @@ import { Permission } from '@fit/types';
 import type { AutomationExecutorService } from '../automation/automation-executor.service';
 import { CreditPacksService } from '../billing/credit-packs.service';
 import { mintCreditPack } from '../payments/order-fulfilment';
+import { AdminInvoicesService } from '../billing/admin-invoices.service';
 import { InvoiceService } from '../billing/invoice.service';
 import type { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import type { RequestAccessResolver } from '../common/rbac/request-access';
@@ -53,6 +54,13 @@ const sessions = new ServiceSessionsService(
   new InvoiceService(),
   automation,
   access,
+);
+const invoices = new AdminInvoicesService(
+  scoped,
+  tenant,
+  new InvoiceService(),
+  {} as ConstructorParameters<typeof AdminInvoicesService>[3],
+  {} as ConstructorParameters<typeof AdminInvoicesService>[4],
 );
 const packs = new CreditPacksService(scoped, tenant, new PromoRedemptionService(base));
 
@@ -327,6 +335,91 @@ describe('Packs of service sessions (integration)', () => {
     const id = await slot(DAY, { individual: true });
     await asMember(() => sessions.book(id));
     expect(await codeOf(asMember(() => sessions.cancelMine(id)))).toBe('SESSION_CANCEL_AT_DESK');
+  });
+
+  it('closes the unpaid invoice of a session staff cancel, and leaves a paid one', async () => {
+    const statusOf = async (id: string) =>
+      (await prisma.serviceSession.findUniqueOrThrow({ where: { id }, include: { invoice: true } }))
+        .invoice?.status;
+
+    const unpaid = await slot(DAY, { individual: true });
+    await asMember(() => sessions.book(unpaid));
+    const kept = await slot(2 * DAY, { individual: true });
+    await asMember(() => sessions.book(kept));
+    const cancelled = await asOwner(() => sessions.cancel(unpaid));
+    expect(cancelled.invoice?.status).toBe('CANCELLED');
+    expect(await statusOf(kept)).toBe('PENDING');
+    // The member is shown no invoice to pay.
+    const mine = (await asMember(() => sessions.listMine())).sessions;
+    expect(mine.find((row) => row.id === unpaid)?.invoice).toBeNull();
+
+    await prisma.invoice.updateMany({
+      where: { serviceSessions: { some: { id: kept } } },
+      data: { status: 'PAID' },
+    });
+    await asOwner(() => sessions.cancel(kept));
+    expect(await statusOf(kept)).toBe('PAID');
+  });
+
+  it('records one payment when staff mark the invoice of a session paid', async () => {
+    const id = await slot(DAY, { individual: true });
+    const booked = await asMember(() => sessions.book(id));
+    const invoiceId = booked.session.invoice!.id;
+    const pay = () => asOwner(() => invoices.payInvoice(invoiceId, { method: 'bank_transfer' }));
+
+    const results = await Promise.all([codeOf(pay()), codeOf(pay())]);
+    expect(results.sort()).toEqual(['INVOICE_NOT_PAYABLE', 'OK']);
+
+    const orders = await prisma.order.findMany({
+      include: { payment: true, items: true, invoices: true },
+    });
+    expect(orders).toHaveLength(1);
+    expect(orders[0]).toMatchObject({
+      memberId,
+      status: 'PAID',
+      total: 5000,
+      payment: { amount: 5000, status: 'CAPTURED', method: 'BANK_TRANSFER' },
+      items: [{ amount: 5000, serviceId }],
+      invoices: [{ id: invoiceId, status: 'PAID' }],
+    });
+    const mine = (await asMember(() => sessions.listMine())).sessions;
+    expect(mine[0]?.invoice?.status).toBe('PAID');
+  });
+
+  it('marks neither a cancelled invoice nor a membership one paid', async () => {
+    const id = await slot(DAY, { individual: true });
+    const booked = await asMember(() => sessions.book(id));
+    await asOwner(() => sessions.cancel(id));
+    const pay = (invoiceId: string) =>
+      codeOf(asOwner(() => invoices.payInvoice(invoiceId, { method: 'cash' })));
+    expect(await pay(booked.session.invoice!.id)).toBe('INVOICE_NOT_PAYABLE');
+
+    const subscription = await prisma.subscription.create({
+      data: {
+        gymId,
+        memberId,
+        priceAmount: 5000,
+        currency: 'GEL',
+        interval: 'MONTH',
+        currentPeriodEnd: new Date(Date.now() + 30 * DAY),
+      },
+    });
+    const renewal = await prisma.invoice.create({
+      data: {
+        gymId,
+        memberId,
+        subscriptionId: subscription.id,
+        number: 'INV-9001',
+        year: 2026,
+        seq: 9001,
+        amount: 5000,
+        currency: 'GEL',
+        status: 'FAILED',
+      },
+    });
+    expect(await pay(renewal.id)).toBe('INVOICE_NOT_PAYABLE');
+    expect(await pay('missing')).toBe('INVOICE_NOT_FOUND');
+    expect(await prisma.payment.count()).toBe(0);
   });
 
   it('never lets a service pack pay for a class', async () => {

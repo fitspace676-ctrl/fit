@@ -27,6 +27,7 @@ interface MemberRecord {
   photoUrl?: string | null;
   id: string;
   userId: string;
+  role?: string;
   status: GymMemberStatus;
   joinedAt: Date;
   deletedAt: Date | null;
@@ -1936,6 +1937,7 @@ describe('MembersService', () => {
   describe('getMember — new detail sections', () => {
     it('maps profile extras, access log, purchases, notes and tasks from the joins', async () => {
       const { service } = setup({
+        findMany: [row({ userId: 'u-1', role: 'TRAINER' })],
         findFirst: row({
           gender: 'FEMALE',
           address: '12 Rustaveli Ave',
@@ -1959,6 +1961,7 @@ describe('MembersService', () => {
         notes: [
           {
             id: 'n-1',
+            authorId: 'u-1',
             authorName: 'Admin',
             body: 'Called back',
             createdAt: new Date('2026-06-18T00:00:00.000Z'),
@@ -1996,7 +1999,7 @@ describe('MembersService', () => {
             items: [{ label: 'Protein Bar', qty: 2 }],
           },
         ],
-        notes: [{ id: 'n-1', author: 'Admin', body: 'Called back' }],
+        notes: [{ id: 'n-1', author: 'Admin', authorRole: 'TRAINER', body: 'Called back' }],
         tasks: [{ id: 't-1', title: 'Follow up', assignee: 'Front Desk', status: 'PENDING' }],
       });
     });

@@ -7,6 +7,7 @@
 // PENDING invoice for the service price. The three surfaces share these shapes.
 
 import { z } from 'zod';
+import type { InvoiceStatus } from './invoices-admin';
 import { MAX_SCHEDULE_WINDOW_DAYS } from './schedule-admin';
 import { serviceTypeSchema } from './services-admin';
 
@@ -102,7 +103,7 @@ export interface ServiceSessionInvoice {
   number: string;
   amount: number;
   currency: string;
-  status: 'PAID' | 'PENDING' | 'FAILED' | 'REFUNDED';
+  status: InvoiceStatus;
 }
 
 /**

@@ -17,6 +17,7 @@ import {
   fetchMembers,
   setServiceSessionStatus,
 } from '@/lib/api';
+import { trainerClashMessage } from '@/lib/trainer-clash';
 import type { ActionResult } from '../actions';
 import type { MemberSearchResult } from '../schedule/actions';
 
@@ -122,7 +123,7 @@ export async function createServiceSessionAction(
     const session = await createServiceSession(parsed.data);
     return { ok: true, data: { id: session.id } };
   } catch (error) {
-    return { ok: false, error: toMessage(error, t) };
+    return { ok: false, error: (await trainerClashMessage(error)) ?? toMessage(error, t) };
   }
 }
 

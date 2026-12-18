@@ -63,8 +63,7 @@ export function todayIsoDate(): string {
 /**
  * True when an invoice's stated due date has passed — the roster flags these.
  *
- * Keyed on the date alone: the roster no longer carries a settlement state, so a
- * passed deadline is the only signal available (and the only one staff asked for).
+ * Keyed on the date alone; the caller asks only about invoices still unpaid.
  * An invoice with no due date is never overdue.
  */
 export function isOverdue(dueDate: string | null): boolean {

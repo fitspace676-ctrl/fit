@@ -122,8 +122,8 @@ export const membersTools = defineTools('members', [
   },
   {
     name: 'add_member_note',
-    title: 'Add member note',
-    titleKa: 'შენიშვნის დამატება წევრზე',
+    title: 'Add member comment',
+    titleKa: 'კომენტარის დამატება წევრზე',
     description:
       "Attach a staff note to a member's profile, authored by the signed-in operator, and return the refreshed profile. Use add_member_task for follow-ups that need to be done.",
     method: 'post',

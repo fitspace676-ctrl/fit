@@ -5,12 +5,20 @@ import { getTranslations } from 'next-intl/server';
 import {
   Permission,
   createInvoiceSchema,
+  payInvoiceSchema,
   roleHasPermission,
   type AdminInvoiceRow,
   type CreateInvoiceInput,
+  type InvoicePaymentMethod,
 } from '@fit/types';
 import { getServerSession } from '@/lib/session';
-import { ApiError, createAdminInvoice, emailAdminInvoice, fetchMembers } from '@/lib/api';
+import {
+  ApiError,
+  createAdminInvoice,
+  emailAdminInvoice,
+  fetchMembers,
+  payAdminInvoice,
+} from '@/lib/api';
 
 /** Discriminated result returned to the client component — never throws across the boundary. */
 export type ActionResult<T = undefined> = { ok: true; data: T } | { ok: false; error: string };
@@ -54,6 +62,9 @@ function toMessage(error: unknown, t: ErrorT): string {
     }
     if (error.message === 'INVOICE_NOT_FOUND') {
       return t('invoiceNotFound');
+    }
+    if (error.message === 'INVOICE_NOT_PAYABLE') {
+      return t('invoiceNotPayable');
     }
     if (error.message === 'MEMBER_NOT_FOUND') {
       return t('memberNotFound');
@@ -136,6 +147,30 @@ export async function createInvoiceAction(
     const invoice = await createAdminInvoice(parsed.data);
     revalidatePath('/payments/invoices');
     return { ok: true, data: invoice };
+  } catch (error) {
+    return { ok: false, error: toMessage(error, t) };
+  }
+}
+
+/**
+ * Record that an invoice was paid outside the system. Enforces `BillingManage`. The
+ * caller refreshes the page it is on: the button sits on three of them.
+ */
+export async function payInvoiceAction(
+  id: string,
+  method: InvoicePaymentMethod,
+): Promise<ActionResult<{ number: string }>> {
+  const t = await getTranslations('admin.invoicesHub.errors');
+  if (!(await requireBillingManage())) {
+    return { ok: false, error: t('notAuthorized') };
+  }
+  const parsed = payInvoiceSchema.safeParse({ method });
+  if (!parsed.success) {
+    return { ok: false, error: t('invalidInvoiceDetails') };
+  }
+  try {
+    const invoice = await payAdminInvoice(id, parsed.data);
+    return { ok: true, data: { number: invoice.number } };
   } catch (error) {
     return { ok: false, error: toMessage(error, t) };
   }

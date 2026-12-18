@@ -370,6 +370,8 @@ enum InvoiceStatus {
   PENDING
   FAILED
   REFUNDED
+  /// What it billed was called off before it was paid: nothing is owed.
+  CANCELLED
 }
 
 /// What an {@link Invoice} was raised *for* — the billed category, surfaced as a badge

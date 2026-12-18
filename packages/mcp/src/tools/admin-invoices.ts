@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { createInvoiceSchema, listAdminInvoicesQuerySchema } from '@fit/types';
+import { createInvoiceSchema, listAdminInvoicesQuerySchema, payInvoiceSchema } from '@fit/types';
 import { listOf, slimInvoice } from './projections';
 import { defineTools } from './shared';
 
@@ -26,6 +26,18 @@ export const adminInvoicesTools = defineTools('sales', [
     path: '/admin/invoices',
     destructive: false,
     body: createInvoiceSchema,
+  },
+  {
+    name: 'mark_invoice_paid',
+    title: 'Mark invoice paid',
+    titleKa: 'ინვოისის გადახდილად მონიშვნა',
+    description:
+      'Record that an unpaid invoice was paid by bank transfer, cash or terminal; it adds a sale and charges nothing. Only after a person confirms the money arrived and it was not already sold at the till.',
+    method: 'post',
+    path: '/admin/invoices/:id/pay',
+    destructive: true,
+    params: { id: z.string().min(1) },
+    body: payInvoiceSchema,
   },
   {
     name: 'email_invoice',

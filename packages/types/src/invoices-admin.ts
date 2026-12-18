@@ -12,6 +12,7 @@
 
 import { z } from 'zod';
 import { sortDirSchema } from './members';
+import { paymentMethodSchema } from './orders';
 
 /**
  * What an invoice was raised *for* — mirrors the DB's `InvoiceType`. Distinct from
@@ -78,6 +79,24 @@ export type CreateInvoiceInput = z.input<typeof createInvoiceSchema>;
 
 /** Validated `POST /admin/invoices` body — {@link createInvoiceSchema}. */
 export type CreateInvoiceData = z.infer<typeof createInvoiceSchema>;
+
+/** Where an invoice stands - mirrors the DB's `InvoiceStatus`. */
+export type InvoiceStatus = 'PAID' | 'PENDING' | 'FAILED' | 'REFUNDED' | 'CANCELLED';
+
+/** The ways money for an invoice reaches the gym outside the payment provider. */
+export const invoicePaymentMethodSchema = paymentMethodSchema.exclude(['member_account']);
+
+/** How staff say an invoice was paid - {@link invoicePaymentMethodSchema}. */
+export type InvoicePaymentMethod = z.infer<typeof invoicePaymentMethodSchema>;
+
+/**
+ * Body for `POST /admin/invoices/:id/pay` - staff confirm they received the money
+ * (a transfer seen on the bank statement, cash at the desk). Nothing is charged.
+ */
+export const payInvoiceSchema = z.object({ method: invoicePaymentMethodSchema });
+
+/** Validated `POST /admin/invoices/:id/pay` body - {@link payInvoiceSchema}. */
+export type PayInvoiceData = z.infer<typeof payInvoiceSchema>;
 
 /** A column the admin invoice roster may be sorted by. */
 export const invoiceSortSchema = z.enum(['issuedAt', 'number', 'amount', 'dueDate']);
@@ -163,6 +182,12 @@ export interface AdminInvoiceRow {
   locationName: string | null;
   issuedAt: string;
   dueDate: string | null;
+  status: InvoiceStatus;
+  /**
+   * Whether staff may mark it paid by hand: unpaid, and raised by neither a sale nor
+   * a membership, whose own payments settle it.
+   */
+  payable: boolean;
 }
 
 /**
@@ -175,6 +200,9 @@ export interface ListAdminInvoicesResponse {
   page: number;
   limit: number;
 }
+
+/** Successful `POST /admin/invoices/:id/pay` response — the invoice, now paid. */
+export type PayInvoiceResponse = AdminInvoiceRow;
 
 /** Successful `POST /admin/invoices` response — the invoice just raised. */
 export type CreateInvoiceResponse = AdminInvoiceRow;

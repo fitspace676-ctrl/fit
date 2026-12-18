@@ -12,7 +12,7 @@
 // as a blank cell.
 
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { en, ka } from '@fit/i18n';
 import type { AdminInvoiceRow } from '@fit/types';
@@ -20,6 +20,7 @@ import { navigationMock } from '@/test/next-navigation-mock';
 import { ThemeProvider } from '@/components/theme/theme-provider';
 import { ToastProvider } from '@/components/ui';
 import { InvoicesTable } from './invoices-table';
+import { payInvoiceAction } from './actions';
 
 vi.mock('next/navigation', () => navigationMock.factory());
 
@@ -28,6 +29,7 @@ vi.mock('next/navigation', () => navigationMock.factory());
 vi.mock('./actions', () => ({
   createInvoiceAction: vi.fn(),
   emailInvoiceAction: vi.fn(),
+  payInvoiceAction: vi.fn(),
   searchMembersForInvoiceAction: vi.fn(),
 }));
 
@@ -50,6 +52,8 @@ function invoiceRow(overrides: Partial<AdminInvoiceRow> = {}): AdminInvoiceRow {
     locationName: 'Riverside',
     issuedAt: '2026-01-05T00:00:00.000Z',
     dueDate: '2026-01-20T00:00:00.000Z',
+    status: 'PENDING',
+    payable: true,
     ...overrides,
   };
 }
@@ -117,5 +121,25 @@ describe('InvoicesTable — the branch column', () => {
         name: 'ინვოისის INV-0001 გაგზავნა მისამართზე: ana@example.com',
       }),
     ).toBeDefined();
+  });
+});
+
+describe('InvoicesTable — marking an invoice paid', () => {
+  it('asks how the money came, a transfer unless told otherwise, and records it', async () => {
+    vi.mocked(payInvoiceAction).mockResolvedValue({ ok: true, data: { number: 'INV-0001' } });
+    renderRoster([invoiceRow()], false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mark invoice INV-0001 as paid' }));
+    expect(payInvoiceAction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('It is paid'));
+    await waitFor(() => expect(payInvoiceAction).toHaveBeenCalledWith('inv-1', 'bank_transfer'));
+  });
+
+  it('offers it only where there is something to pay, and calls nothing else overdue', () => {
+    renderRoster([invoiceRow({ status: 'CANCELLED', payable: false })], false);
+
+    expect(screen.getByText('Cancelled')).toBeDefined();
+    expect(screen.queryByText('Overdue')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Mark invoice/ })).toBeNull();
   });
 });

@@ -524,6 +524,7 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
     session !== null &&
     roleHasPermission(session.role, Permission.PtPackageSell) &&
     roleHasPermission(session.role, Permission.PosAccess);
+  const canMarkPaid = session !== null && roleHasPermission(session.role, Permission.BillingManage);
   const canExtendPacks =
     session !== null && roleHasPermission(session.role, Permission.PackageWrite);
   // Staff who may read a member's payments also see the credit balance. It is secondary to
@@ -678,6 +679,7 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
         canManageMembership={canManageMembership}
         canSellCredits={canSellCredits}
         canExtendPacks={canExtendPacks}
+        canMarkPaid={canMarkPaid}
         creditPacks={creditPacks}
       />
     </div>
