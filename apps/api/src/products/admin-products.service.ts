@@ -231,27 +231,34 @@ export class AdminProductsService {
     const gymId = this.tenant.gymId;
     const locationId = query.locationId ?? (await findDefaultLocationId(this.prisma.client, gymId));
     if (!locationId) {
-      return { data: [] };
+      return { data: [], total: 0 };
     }
     await this.resolveBranchScope(locationId);
-    const rows = await this.prisma.client.product.findMany({
-      // The till lists only the products the gym marks for the POS.
-      where: {
-        ...this.buildWhere({ ...query, locationId }),
-        gymId,
-        status: ProductStatus.ACTIVE,
-        visiblePos: true,
-      },
-      select: PRODUCT_SELECT,
-      orderBy: { name: 'asc' },
-      skip: (query.page - 1) * query.limit,
-      take: query.limit,
-    });
+    // The till lists only the products the gym marks for the POS.
+    const where = {
+      ...this.buildWhere({ ...query, locationId }),
+      gymId,
+      status: ProductStatus.ACTIVE,
+      visiblePos: true,
+    };
+    const [rows, total] = await Promise.all([
+      this.prisma.client.product.findMany({
+        where,
+        select: PRODUCT_SELECT,
+        // `id` breaks ties between equal names, so no product repeats or
+        // vanishes between two pages.
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+      this.prisma.client.product.count({ where }),
+    ]);
     const holdings = await this.branchHoldings(
       locationId,
       rows.map((row) => row.id),
     );
     return {
+      total,
       data: rows.flatMap((row): ListPosProductsResponse['data'] => {
         const variants = this.parseVariants(row.variants);
         const holding = holdings.get(row.id);

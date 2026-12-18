@@ -746,6 +746,11 @@ export interface PosProductRow {
   stock: number | null;
 }
 
+/**
+ * One page of the till's catalogue. `total` counts **products**, the unit `page`
+ * and `limit` step by; `data` may hold more rows, one per variant.
+ */
 export interface ListPosProductsResponse {
   data: PosProductRow[];
+  total: number;
 }

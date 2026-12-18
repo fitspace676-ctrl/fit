@@ -1505,6 +1505,13 @@
     "controller": "billing/admin-invoices.controller.ts"
   },
   {
+    "name": "mark_invoice_paid",
+    "method": "post",
+    "path": "/admin/invoices/:id/pay",
+    "activePath": null,
+    "controller": "billing/admin-invoices.controller.ts"
+  },
+  {
     "name": "email_invoice",
     "method": "post",
     "path": "/admin/invoices/:id/email",

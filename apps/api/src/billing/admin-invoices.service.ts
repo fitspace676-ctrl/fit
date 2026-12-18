@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -6,12 +7,14 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { contactEmail } from '../common/directory-identity';
-import { InvoiceStatus, Prisma } from '@fit/db';
+import { InvoiceStatus, OrderStatus, PaymentMethod, PaymentStatus, Prisma } from '@fit/db';
 import type {
   AdminInvoiceRow,
   CreateInvoiceData,
+  InvoicePaymentMethod,
   ListAdminInvoicesQuery,
   ListAdminInvoicesResponse,
+  PayInvoiceData,
   SendInvoiceEmailResponse,
 } from '@fit/types';
 import { gymSettingsStoredSchema } from '@fit/types';
@@ -21,6 +24,7 @@ import { TenantContext } from '../common/tenant/tenant.context';
 import { emailFrom, MailerService } from '../mail/mailer.service';
 import { InvoiceDocumentService } from './invoice-document.service';
 import { InvoiceService } from './invoice.service';
+import { UNPAID, isPayableByHand } from './invoice-payable';
 import { escapeHtml, renderBrandedEmail, renderEmailParagraphs } from '../mail/branded-email';
 import { resolveEmailLocale } from '../mail/email-locale';
 import { emailStrings } from '../mail/email-strings';
@@ -36,6 +40,9 @@ const ADMIN_INVOICE_SELECT = {
   currency: true,
   issuedAt: true,
   dueDate: true,
+  status: true,
+  orderId: true,
+  subscriptionId: true,
   member: { select: { user: { select: { name: true, email: true } } } },
   // The branch the invoice was raised at (Stage 5). One hop off the invoice's own
   // `locationId`, not through `member` — the column is a snapshot of the member's
@@ -61,8 +68,16 @@ function toRow(row: InvoiceRecord): AdminInvoiceRow {
     locationName: row.location?.name ?? null,
     issuedAt: row.issuedAt.toISOString(),
     dueDate: row.dueDate?.toISOString() ?? null,
+    status: row.status,
+    payable: isPayableByHand(row),
   };
 }
+
+const TO_DB_METHOD: Record<InvoicePaymentMethod, PaymentMethod> = {
+  cash: PaymentMethod.CASH,
+  card: PaymentMethod.CARD,
+  bank_transfer: PaymentMethod.BANK_TRANSFER,
+};
 
 /**
  * Read a `YYYY-MM-DD` form value as a UTC instant at the start of that day. Due dates
@@ -176,6 +191,107 @@ export class AdminInvoicesService {
     if (!row) {
       // The row was just committed on this connection; absence would mean the scoped
       // client disagrees with the write, which is a bug rather than a user error.
+      throw new NotFoundException({ message: 'Invoice not found', code: 'INVOICE_NOT_FOUND' });
+    }
+    return toRow(row);
+  }
+
+  /**
+   * Staff confirm an invoice was paid outside the system: a transfer seen on the bank
+   * statement, cash or the terminal at the desk. Nothing is charged here.
+   *
+   * The money is recorded the way the till records a sale - a PAID order with a
+   * CAPTURED payment, tied to the invoice - so it lands in the day's takings, in the
+   * reports under its method, and can be refunded from the order. Everything that
+   * counts paid invoices skips the ones with an order, so it is counted once.
+   *
+   * The invoice is claimed conditionally: two people marking it together record one
+   * payment, and the second gets `409 INVOICE_NOT_PAYABLE`.
+   */
+  async payInvoice(id: string, data: PayInvoiceData): Promise<AdminInvoiceRow> {
+    const gymId = this.tenant.gymId;
+    const actor = this.tenant.userId ?? null;
+    const [invoice, staff] = await Promise.all([
+      this.prisma.client.invoice.findFirst({
+        where: { id },
+        select: {
+          number: true,
+          description: true,
+          amount: true,
+          currency: true,
+          memberId: true,
+          locationId: true,
+          status: true,
+          orderId: true,
+          subscriptionId: true,
+          serviceSessions: { select: { serviceId: true }, take: 1 },
+        },
+      }),
+      actor
+        ? this.prisma.client.gymMember.findFirst({
+            where: { userId: actor },
+            select: { id: true },
+          })
+        : null,
+    ]);
+    if (!invoice) {
+      throw new NotFoundException({ message: 'Invoice not found', code: 'INVOICE_NOT_FOUND' });
+    }
+    const notPayable = () =>
+      new ConflictException({
+        message: 'This invoice cannot be marked as paid',
+        code: 'INVOICE_NOT_PAYABLE',
+      });
+    if (!isPayableByHand(invoice)) throw notPayable();
+
+    await this.prisma.client.$transaction(async (tx) => {
+      const claimed = await tx.invoice.updateMany({
+        where: { id, status: { in: UNPAID }, orderId: null, subscriptionId: null },
+        data: { status: InvoiceStatus.PAID },
+      });
+      if (claimed.count === 0) throw notPayable();
+      const order = await tx.order.create({
+        data: {
+          gymId,
+          memberId: invoice.memberId,
+          locationId: invoice.locationId,
+          soldById: staff?.id ?? null,
+          total: invoice.amount,
+          currency: invoice.currency,
+          status: OrderStatus.PAID,
+          items: {
+            create: {
+              label: invoice.description || invoice.number,
+              amount: invoice.amount,
+              serviceId: invoice.serviceSessions[0]?.serviceId ?? null,
+            },
+          },
+          statusEvents: { create: { status: OrderStatus.PAID, actor } },
+        },
+        select: { id: true },
+      });
+      await tx.payment.create({
+        data: {
+          gymId,
+          orderId: order.id,
+          locationId: invoice.locationId,
+          amount: invoice.amount,
+          currency: invoice.currency,
+          status: PaymentStatus.CAPTURED,
+          method: TO_DB_METHOD[data.method],
+          // Taken by the desk, like a till sale: no provider holds this money.
+          provider: 'pos',
+        },
+        select: { id: true },
+      });
+      await tx.invoice.updateMany({ where: { id }, data: { orderId: order.id } });
+    });
+
+    const row = await this.prisma.client.invoice.findFirst({
+      where: { id },
+      select: ADMIN_INVOICE_SELECT,
+    });
+    if (!row) {
       throw new NotFoundException({ message: 'Invoice not found', code: 'INVOICE_NOT_FOUND' });
     }
     return toRow(row);

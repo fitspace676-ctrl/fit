@@ -8,6 +8,7 @@ import {
   Prisma,
   startOfDayInZone,
   type ExistingInstance,
+  type InstanceRegenerationPlan,
 } from '@fit/db';
 import {
   describeRRule,
@@ -24,6 +25,7 @@ import {
 } from '@fit/types';
 import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import { TenantContext } from '../common/tenant/tenant.context';
+import { assertNoPersonalSession, type TimeSlot } from '../common/trainer-clash';
 import { assertOwnedMedia } from '../storage/media-ownership';
 
 /**
@@ -72,6 +74,25 @@ function toDateString(date: Date): string {
 /** Parse a `YYYY-MM-DD` validity bound into a UTC midnight `Date` for storage. */
 function fromDateString(date: string): Date {
   return new Date(`${date}T00:00:00.000Z`);
+}
+
+/** When a template's classes run, as {@link planInstanceRegeneration} reads it. */
+interface Recurrence {
+  rrule: string;
+  validFrom: Date;
+  validUntil: Date | null;
+  durationMinutes: number;
+  startTime: string;
+}
+
+/** What has to change so the calendar matches a recurrence, and the rows it was worked out from. */
+interface Regeneration {
+  plan: InstanceRegenerationPlan;
+  existing: (ExistingInstance & { locationId: string | null })[];
+}
+
+function slotFrom(startsAt: Date, durationMinutes: number): TimeSlot {
+  return { startsAt, endsAt: new Date(startsAt.getTime() + durationMinutes * 60 * 1000) };
 }
 
 /**
@@ -156,6 +177,28 @@ export class AdminClassTemplatesService {
     assertOwnedMedia(this.tenant.gymId, [input.imageUrl]);
     await this.assertRelations(input.trainerId, input.locationId);
 
+    const recurrence = {
+      rrule: input.rrule,
+      validFrom: fromDateString(input.validFrom),
+      validUntil: input.validUntil ? fromDateString(input.validUntil) : null,
+      durationMinutes: input.durationMinutes,
+      startTime: input.startTime,
+    };
+    // From the top of the gym's *day*, not the current instant: a class created
+    // for today at a clock time that has already passed must still materialise
+    // (it shows as an ended class), or the create silently produces nothing.
+    const regeneration =
+      input.status === ClassTemplateStatus.ACTIVE
+        ? await this.planRegeneration(null, recurrence, { fromStartOfDay: true })
+        : null;
+    if (regeneration && input.trainerId) {
+      await assertNoPersonalSession(
+        this.prisma.client,
+        input.trainerId,
+        regeneration.plan.toCreate.map((startsAt) => slotFrom(startsAt, input.durationMinutes)),
+      );
+    }
+
     const row = await this.prisma.client.classTemplate.create({
       data: {
         gymId: this.tenant.gymId,
@@ -188,22 +231,8 @@ export class AdminClassTemplatesService {
     // Materialise the horizon now rather than waiting for the nightly pass. A
     // template created in the console used to show nothing on the calendar until
     // that job next ran, which read as "the class didn't save".
-    if (row.status === ClassTemplateStatus.ACTIVE) {
-      // From the top of the gym's *day*, not the current instant: a class created
-      // for today at a clock time that has already passed must still materialise
-      // (it shows as an ended class), or the create silently produces nothing.
-      await this.regenerateInstances(
-        row.id,
-        row.locationId,
-        {
-          rrule: row.rrule,
-          validFrom: row.validFrom,
-          validUntil: row.validUntil,
-          durationMinutes: row.durationMinutes,
-          startTime: row.startTime,
-        },
-        { fromStartOfDay: true },
-      );
+    if (regeneration) {
+      await this.applyRegeneration(row.id, row.locationId, row.durationMinutes, regeneration);
     }
 
     return this.toDetail(row);
@@ -220,7 +249,11 @@ export class AdminClassTemplatesService {
     id: string,
     input: UpdateClassTemplateData,
   ): Promise<UpdateClassTemplateResponse> {
-    const { status, imageUrl: storedImageUrl } = await this.requireClassTemplate(id);
+    const {
+      status,
+      imageUrl: storedImageUrl,
+      trainerId: storedTrainerId,
+    } = await this.requireClassTemplate(id);
     // The cover is an upload under this gym's `classes/` prefix; the stored one
     // passes as is, so a class saved before this rule stays editable.
     assertOwnedMedia(this.tenant.gymId, [input.imageUrl], [storedImageUrl]);
@@ -228,6 +261,24 @@ export class AdminClassTemplatesService {
 
     const validFrom = fromDateString(input.validFrom);
     const validUntil = input.validUntil ? fromDateString(input.validUntil) : null;
+
+    const regeneration =
+      status === ClassTemplateStatus.ACTIVE
+        ? await this.planRegeneration(id, {
+            rrule: input.rrule,
+            validFrom,
+            validUntil,
+            durationMinutes: input.durationMinutes,
+            startTime: input.startTime,
+          })
+        : null;
+    if (input.trainerId) {
+      await assertNoPersonalSession(
+        this.prisma.client,
+        input.trainerId,
+        await this.newlyTaught(id, input, regeneration, input.trainerId !== storedTrainerId),
+      );
+    }
 
     await this.prisma.client.classTemplate.update({
       where: { id },
@@ -261,43 +312,61 @@ export class AdminClassTemplatesService {
     // for the next generation pass. Only ACTIVE templates materialise occurrences
     // — a PAUSED one keeps its existing instances and generates nothing, so its
     // instances are left exactly as they are (mirroring the generation job).
-    if (status === ClassTemplateStatus.ACTIVE) {
-      await this.regenerateInstances(id, input.locationId, {
-        rrule: input.rrule,
-        validFrom,
-        validUntil,
-        durationMinutes: input.durationMinutes,
-        startTime: input.startTime,
-      });
+    if (regeneration) {
+      await this.applyRegeneration(id, input.locationId, input.durationMinutes, regeneration);
     }
 
     return this.getClassTemplate(id);
   }
 
   /**
-   * Re-materialise a template's future occurrences after an edit (T5.8). Loads
-   * the future instances inside the generation horizon, diffs them against the
-   * new recurrence via {@link planInstanceRegeneration}, and applies the result:
-   * new slots are inserted as `SCHEDULED`, surviving slots have `endsAt`
-   * realigned to a changed duration, dropped slots with bookings are *detached*
-   * (preserved so members keep their seat), and dropped unbooked slots are
-   * deleted. Runs on the tenant-scoped client, so every read/write stays inside
-   * the caller's gym. Past occurrences are never touched.
+   * The occurrences an edit puts on its trainer's calendar: the ones it creates or
+   * stretches and, when the trainer changes, the ones already scheduled too. An
+   * edit that moves nothing asks about nothing, so a class that already overlaps a
+   * session can still be renamed.
    */
-  private async regenerateInstances(
+  private async newlyTaught(
     templateId: string,
-    /**
-     * The template's branch. Stamped on every occurrence this creates, and realigned
-     * onto the future occurrences it keeps — see the comment at the realign below.
-     */
-    locationId: string | null,
-    recurrence: {
-      rrule: string;
-      validFrom: Date;
-      validUntil: Date | null;
-      durationMinutes: number;
-      startTime: string;
-    },
+    input: UpdateClassTemplateData,
+    regeneration: Regeneration | null,
+    trainerChanged: boolean,
+  ): Promise<TimeSlot[]> {
+    const slots: TimeSlot[] = [];
+    const ends = new Map<string, Date>();
+    if (regeneration) {
+      const { plan, existing } = regeneration;
+      for (const startsAt of plan.toCreate) slots.push(slotFrom(startsAt, input.durationMinutes));
+      for (const { id, endsAt } of plan.toRealign) ends.set(id, endsAt);
+      for (const row of existing) {
+        const endsAt = ends.get(row.id);
+        if (endsAt && endsAt > row.endsAt) slots.push({ startsAt: row.startsAt, endsAt });
+      }
+    }
+    if (trainerChanged) {
+      const scheduled = await this.prisma.client.classInstance.findMany({
+        where: {
+          templateId,
+          trainerId: null,
+          status: InstanceStatus.SCHEDULED,
+          endsAt: { gt: new Date() },
+          id: { notIn: [...(regeneration?.plan.toDelete ?? []), ...ends.keys()] },
+        },
+        select: { startsAt: true, endsAt: true },
+      });
+      slots.push(...scheduled);
+    }
+    return slots;
+  }
+
+  /**
+   * Work out a template's future occurrences against its recurrence (T5.8) without
+   * writing anything: loads the instances inside the generation horizon and diffs
+   * them via {@link planInstanceRegeneration}. {@link applyRegeneration} writes it.
+   * `templateId` is null for a template that is not saved yet.
+   */
+  private async planRegeneration(
+    templateId: string | null,
+    recurrence: Recurrence,
     options?: {
       /**
        * Open the window at local midnight of the gym's current day instead of
@@ -307,7 +376,7 @@ export class AdminClassTemplatesService {
        */
       fromStartOfDay?: boolean;
     },
-  ): Promise<void> {
+  ): Promise<Regeneration> {
     const now = new Date();
 
     // `startTime` is a wall clock, so it only becomes an instant against the
@@ -321,21 +390,45 @@ export class AdminClassTemplatesService {
     const from = options?.fromStartOfDay ? startOfDayInZone(now, timeZone) : now;
     const windowEnd = new Date(from.getTime() + DEFAULT_WEEKS_AHEAD * 7 * 24 * 60 * 60 * 1000);
 
-    const existing: (ExistingInstance & { locationId: string | null })[] =
-      await this.prisma.client.classInstance.findMany({
-        where: { templateId, startsAt: { gte: from, lt: windowEnd } },
-        select: {
-          id: true,
-          startsAt: true,
-          endsAt: true,
-          status: true,
-          bookedCount: true,
-          detachedAt: true,
-          locationId: true,
-        },
-      });
+    const existing = templateId
+      ? await this.prisma.client.classInstance.findMany({
+          where: { templateId, startsAt: { gte: from, lt: windowEnd } },
+          select: {
+            id: true,
+            startsAt: true,
+            endsAt: true,
+            status: true,
+            bookedCount: true,
+            detachedAt: true,
+            locationId: true,
+          },
+        })
+      : [];
 
-    const plan = planInstanceRegeneration({ ...recurrence, timeZone, existing, now: from });
+    return {
+      plan: planInstanceRegeneration({ ...recurrence, timeZone, existing, now: from }),
+      existing,
+    };
+  }
+
+  /**
+   * Write what {@link planRegeneration} worked out: new slots are inserted as
+   * `SCHEDULED`, surviving slots have `endsAt` realigned to a changed duration,
+   * dropped slots with bookings are *detached* (preserved so members keep their
+   * seat), and dropped unbooked slots are deleted. Runs on the tenant-scoped client,
+   * so every write stays inside the caller's gym. Past occurrences are never touched.
+   */
+  private async applyRegeneration(
+    templateId: string,
+    /**
+     * The template's branch. Stamped on every occurrence this creates, and realigned
+     * onto the future occurrences it keeps — see the comment at the realign below.
+     */
+    locationId: string | null,
+    durationMinutes: number,
+    { plan, existing }: Regeneration,
+  ): Promise<void> {
+    const now = new Date();
 
     // The occurrences that stay attached follow the template to its branch. A row
     // stamped with the old branch would otherwise sit there on its own column and
@@ -373,8 +466,7 @@ export class AdminClassTemplatesService {
           // On the row itself, not only through the template: the read side's
           // `OR template.locationId` fallback is for rows that predate the column.
           locationId,
-          startsAt,
-          endsAt: new Date(startsAt.getTime() + recurrence.durationMinutes * 60 * 1000),
+          ...slotFrom(startsAt, durationMinutes),
           status: InstanceStatus.SCHEDULED,
         })),
       });
@@ -451,12 +543,15 @@ export class AdminClassTemplatesService {
    * CLASS_TEMPLATE_NOT_FOUND`. The scoped `where` constrains `gymId`, so a
    * cross-tenant id never matches — the guard for every write.
    */
-  private async requireClassTemplate(
-    id: string,
-  ): Promise<{ id: string; status: ClassTemplateStatus; imageUrl: string | null }> {
+  private async requireClassTemplate(id: string): Promise<{
+    id: string;
+    status: ClassTemplateStatus;
+    imageUrl: string | null;
+    trainerId: string | null;
+  }> {
     const template = await this.prisma.client.classTemplate.findFirst({
       where: { id },
-      select: { id: true, status: true, imageUrl: true },
+      select: { id: true, status: true, imageUrl: true, trainerId: true },
     });
     if (!template) {
       throw this.notFound();

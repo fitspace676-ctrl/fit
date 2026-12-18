@@ -155,6 +155,7 @@ export function PtCalendarBoard({
   categories,
   categoryId,
   canWrite,
+  canMarkPaid = false,
   canAdd = canWrite,
   showTrainerFilter = true,
   timeZone,
@@ -184,6 +185,8 @@ export function PtCalendarBoard({
   categoryId: string;
   /** Cancel / complete / book — the full `PtSessionManage` capability. */
   canWrite: boolean;
+  /** `BillingManage` - mark a session's invoice paid. */
+  canMarkPaid?: boolean;
   /** Open new slots — `PtSessionManage`, or a coach on their own services. */
   canAdd?: boolean;
   /** The trainer dropdown — managers pick a coach; a coach only toggles "My PT". */
@@ -409,6 +412,7 @@ export function PtCalendarBoard({
           canWrite ||
           (ownStaffId !== null && selectedSlot !== null && selectedSlot.staffId === ownStaffId)
         }
+        canMarkPaid={canMarkPaid}
         onChanged={() => router.refresh()}
       />
     </CalendarBoard>

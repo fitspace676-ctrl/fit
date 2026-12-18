@@ -69,10 +69,12 @@ import {
   requiredIntakeFields,
   resolveMemberKind,
 } from '@fit/types';
+import { staffRoleSchema, type StaffRole } from '@fit/types';
 import type { ExportMembersQuery, GymLanguage, MemberIntakeField } from '@fit/types';
 import { buildMembersWorkbook, type MemberExportLang } from './members-export';
 import { AutomationExecutorService } from '../automation/automation-executor.service';
 import { atLocation } from '../common/location-filter.util';
+import { isPayableByHand } from '../billing/invoice-payable';
 import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import { TenantContext } from '../common/tenant/tenant.context';
 import { GymMemberIntakeService } from '../gyms/gym-member-intake.service';
@@ -1055,6 +1057,17 @@ export class MembersService {
     return this.getMember(id);
   }
 
+  /** The gym role each of these users holds today, for those who work here. */
+  private async staffRoles(userIds: (string | null)[]): Promise<Map<string, StaffRole>> {
+    const ids = [...new Set(userIds.filter((id): id is string => !!id))];
+    if (ids.length === 0) return new Map();
+    const staff = await this.prisma.client.gymMember.findMany({
+      where: { userId: { in: ids }, role: { in: staffRoleSchema.options } },
+      select: { userId: true, role: true },
+    });
+    return new Map(staff.map((s) => [s.userId, s.role as StaffRole]));
+  }
+
   /** Log a follow-up task against a member (T4.x). 404s a bad id; returns the detail. */
   async addTask(id: string, input: CreateMemberTaskInput): Promise<GetMemberResponse> {
     await this.requireMember(id);
@@ -1844,6 +1857,8 @@ export class MembersService {
           currency: true,
           status: true,
           issuedAt: true,
+          orderId: true,
+          subscriptionId: true,
         },
       }),
       // Recent check-ins feeding the activity timeline.
@@ -1885,7 +1900,7 @@ export class MembersService {
       db.memberNote.findMany({
         where: { memberId },
         orderBy: { createdAt: 'desc' },
-        select: { id: true, authorName: true, body: true, createdAt: true },
+        select: { id: true, authorId: true, authorName: true, body: true, createdAt: true },
       }),
       // Notes & Tasks tab — follow-up tasks, newest first.
       db.memberTask.findMany({
@@ -1931,6 +1946,7 @@ export class MembersService {
       amount: i.amount,
       currency: i.currency,
       status: i.status,
+      payable: isPayableByHand(i),
       issuedAt: i.issuedAt.toISOString(),
     }));
     const wirePurchases: MemberPurchase[] = purchases.map((o) => ({
@@ -1948,9 +1964,11 @@ export class MembersService {
       method: c.method,
       location: c.locationId ?? null,
     }));
+    const authorRoles = await this.staffRoles(notes.map((n) => n.authorId));
     const wireNotes: MemberNoteEntry[] = notes.map((n) => ({
       id: n.id,
       author: n.authorName,
+      authorRole: (n.authorId && authorRoles.get(n.authorId)) || null,
       body: n.body,
       createdAt: n.createdAt.toISOString(),
     }));

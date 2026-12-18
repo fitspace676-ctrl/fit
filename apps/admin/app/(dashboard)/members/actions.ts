@@ -457,7 +457,7 @@ export async function addMemberNoteAction(
   input: CreateMemberNoteInput,
 ): Promise<ActionResult<{ id: string }>> {
   const t = await getTranslations('admin.members');
-  if (!(await requireMemberWrite())) {
+  if (!(await sessionHas(Permission.MemberRead))) {
     return { ok: false, error: t('errors.notAuthorized') };
   }
   const parsed = createMemberNoteSchema.safeParse(input);

@@ -154,6 +154,7 @@ function setup(overrides?: {
   );
   const shiftSlotDeleteMany = vi.fn((_args: unknown) => Promise.resolve({ count: 0 }));
 
+  const invoiceUpdateMany = vi.fn((_args: unknown) => Promise.resolve({ count: 1 }));
   const classUpdateMany = vi.fn(() => Promise.resolve({ count: 1 }));
   const classInstanceFindMany = vi.fn((_args: unknown) =>
     Promise.resolve(overrides?.futureClasses ?? []),
@@ -167,6 +168,7 @@ function setup(overrides?: {
       count: vi.fn(() => Promise.resolve(overrides?.serviceCount ?? 0)),
       updateMany: vi.fn(() => Promise.resolve({ count: 1 })),
     },
+    invoice: { updateMany: invoiceUpdateMany },
     serviceSession: {
       count: vi.fn(() => Promise.resolve(0)),
       updateMany: vi.fn(() => Promise.resolve({ count: 1 })),
@@ -256,6 +258,7 @@ function setup(overrides?: {
     gymMemberFindFirst,
     gymMemberCount,
     gymMemberUpdate,
+    invoiceUpdateMany,
     gymMemberDelete,
     inviteDeleteMany,
     inviteCreate,
@@ -1154,6 +1157,14 @@ describe('StaffService', () => {
       expect(ctx.notify.mock.calls[0]?.[0]).toMatchObject({
         userId: 'u-client',
         dedupeKey: 'coach-removed:pt:ss-1',
+      });
+      // Nothing is owed for a session that will not happen.
+      expect(ctx.invoiceUpdateMany).toHaveBeenCalledWith({
+        where: {
+          status: 'PENDING',
+          serviceSessions: { some: expect.objectContaining({ staffId: 'gm-1' }) as unknown },
+        },
+        data: { status: 'CANCELLED' },
       });
     });
 

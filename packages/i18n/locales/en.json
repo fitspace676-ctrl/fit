@@ -1236,6 +1236,12 @@
           "members": "Members"
         },
         "servicesEmpty": "No active services to sell yet.",
+        "pager": {
+          "label": "Pages",
+          "page": "Page {page} of {pageCount}",
+          "previous": "Previous",
+          "next": "Next"
+        },
         "servicesNoMatch": "No services match that.",
         "ptTitle": "Personal session: {staff}",
         "membersOwing": "Owes {amount}",
@@ -1835,6 +1841,10 @@
         "packRequired": "This member has no live pack with this trainer, or no free session left on it."
       }
     },
+    "trainerClash": {
+      "hasClass": "The trainer teaches a group class at that time: {when}.",
+      "hasSession": "The trainer has a personal session at that time: {when}. Pick another time or cancel it first."
+    },
     "members": {
       "list": {
         "title": "Members",
@@ -2028,9 +2038,16 @@
         "noBookings": "No bookings yet.",
         "noPayments": "No payments yet.",
         "noInvoices": "No invoices yet.",
+        "invoiceStatus": {
+          "PAID": "Paid",
+          "PENDING": "Unpaid",
+          "FAILED": "Failed",
+          "REFUNDED": "Refunded",
+          "CANCELLED": "Cancelled"
+        },
         "download": "Download",
         "downloadInvoice": "Download invoice PDF",
-        "noNotes": "No notes yet.",
+        "noNotes": "No comments yet.",
         "subStarted": "Started {date}",
         "subRenews": " · renews {date}",
         "recentActivity": "Recent activity",
@@ -2099,10 +2116,10 @@
         "accessLog": "Access log",
         "noAccessLog": "No check-ins yet.",
         "checkIn": "Check-in",
-        "staffNotes": "Staff notes",
-        "addNotePlaceholder": "Add a note about this member…",
-        "addNote": "Add note",
-        "noteAdded": "Note added",
+        "staffNotes": "Comments",
+        "addNotePlaceholder": "Add a comment about this member…",
+        "addNote": "Add comment",
+        "noteAdded": "Comment added",
         "tasks": "Tasks",
         "taskTitlePlaceholder": "Task title",
         "taskAssigneePlaceholder": "Assign to (optional)",
@@ -2589,7 +2606,7 @@
         "OWNER": "full access to every part of the gym",
         "MANAGER": "manage members, schedule, staff and billing",
         "RECEPTIONIST": "check members in and run the POS",
-        "TRAINER": "manage their classes and member notes"
+        "TRAINER": "manage their classes and comment on members"
       },
       "invites": {
         "caption": "Pending invitations",
@@ -4609,6 +4626,29 @@
         "SERVICE": "Service",
         "OTHER": "Other"
       },
+      "statuses": {
+        "PAID": "Paid",
+        "PENDING": "Unpaid",
+        "FAILED": "Failed",
+        "REFUNDED": "Refunded",
+        "CANCELLED": "Cancelled"
+      },
+      "markPaid": {
+        "button": "Mark as paid",
+        "buttonAria": "Mark invoice {number} as paid",
+        "title": "Has this invoice been paid?",
+        "how": "How was it paid?",
+        "methods": {
+          "bank_transfer": "Bank transfer",
+          "cash": "Cash",
+          "card": "Card (terminal)"
+        },
+        "hint": "Make sure the money has arrived first. It is added to today’s revenue. If you already sold this at the POS, do not mark it, or the sum is counted twice.",
+        "cancel": "Cancel",
+        "confirm": "It is paid",
+        "saving": "Saving…",
+        "done": "Invoice {number} is paid"
+      },
       "filters": {
         "searchPlaceholder": "Search invoice #, description or member…",
         "searchAria": "Search invoices",
@@ -4661,6 +4701,7 @@
           "issued": "Issued",
           "due": "Due",
           "amount": "Amount",
+          "status": "Status",
           "actions": "Actions"
         },
         "overdue": "overdue",
@@ -4677,6 +4718,7 @@
         "emailNotConfigured": "Outbound email is not set up for this gym yet, so the invoice could not be sent.",
         "noRecipient": "This invoice has no member with an email address, so there is nobody to send it to.",
         "invoiceNotFound": "That invoice no longer exists.",
+        "invoiceNotPayable": "This invoice cannot be marked as paid: it is already paid or cancelled, or it belongs to a sale or a membership.",
         "memberNotFound": "That member no longer exists.",
         "notAuthorized": "Not authorized",
         "invalidInvoiceDetails": "Invalid invoice details",
@@ -4816,7 +4858,8 @@
           "PAID": "Paid",
           "PENDING": "Unpaid",
           "FAILED": "Failed",
-          "REFUNDED": "Refunded"
+          "REFUNDED": "Refunded",
+          "CANCELLED": "Cancelled"
         },
         "book": {
           "title": "Book a member",

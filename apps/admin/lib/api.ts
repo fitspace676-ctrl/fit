@@ -197,6 +197,8 @@ import type {
   CashReconciliationReport,
   ListAdminInvoicesQuery,
   ListAdminInvoicesResponse,
+  PayInvoiceData,
+  PayInvoiceResponse,
   CreateInvoiceData,
   CreateInvoiceResponse,
   SendInvoiceEmailResponse,
@@ -2996,6 +2998,20 @@ export async function createAdminInvoice(input: CreateInvoiceData): Promise<Crea
     cache: 'no-store',
   });
   return unwrap<CreateInvoiceResponse>(res);
+}
+
+/** `POST /admin/invoices/:id/pay` — record that an invoice was paid. Gated `BillingManage`. */
+export async function payAdminInvoice(
+  id: string,
+  input: PayInvoiceData,
+): Promise<PayInvoiceResponse> {
+  const res = await fetch(`${apiBaseUrl()}/admin/invoices/${encodeURIComponent(id)}/pay`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify(input),
+    cache: 'no-store',
+  });
+  return unwrap<PayInvoiceResponse>(res);
 }
 
 /**

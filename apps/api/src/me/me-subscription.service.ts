@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import {
   DEFAULT_FREEZE_DAYS_PER_PERIOD,
+  InvoiceStatus,
   LIVE_SUBSCRIPTION_STATUSES,
   Prisma,
   isLiveStatus,
@@ -380,7 +381,9 @@ export class MeSubscriptionService {
    */
   private async listInvoices(memberId: string): Promise<MeInvoice[]> {
     const rows = await this.prisma.client.invoice.findMany({
-      where: { memberId },
+      // A cancelled invoice asks nothing of the member, and installed apps do not
+      // know the status.
+      where: { memberId, status: { not: InvoiceStatus.CANCELLED } },
       orderBy: { createdAt: 'desc' },
       take: INVOICE_HISTORY_LIMIT,
       select: ME_INVOICE_SELECT,
@@ -427,7 +430,7 @@ function toMeInvoice(row: MeInvoiceRecord): MeInvoice {
     amount: row.amount,
     currency: row.currency,
     // The Prisma `InvoiceStatus` enum shares its member-relevant values with the wire
-    // schema, so the settlement state passes straight through.
-    status: row.status,
+    // schema; CANCELLED, the one it lacks, is never read here (see `listInvoices`).
+    status: row.status as MeInvoice['status'],
   };
 }

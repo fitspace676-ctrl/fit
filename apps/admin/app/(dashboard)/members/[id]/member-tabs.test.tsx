@@ -339,3 +339,34 @@ describe('staff membership pause', () => {
     expect(screen.getByRole('button', { name: 'Freeze' })).toBeDisabled();
   });
 });
+
+describe('member comments', () => {
+  it('names each author and their role, and only the name once they have left', () => {
+    renderProfileTab(
+      memberDetail({
+        notes: [
+          {
+            id: 'n-2',
+            author: 'Sandro K.',
+            authorRole: 'TRAINER',
+            body: 'Sore knee',
+            createdAt: '2026-12-18T10:00:00.000Z',
+          },
+          {
+            id: 'n-1',
+            author: 'Former Colleague',
+            authorRole: null,
+            body: 'Called back',
+            createdAt: '2026-12-17T10:00:00.000Z',
+          },
+        ],
+      }),
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+
+    expect(screen.getByText('Sandro K.').parentElement?.textContent).toBe('Sandro K.Trainer');
+    expect(screen.getByText('Former Colleague').parentElement?.textContent).toBe(
+      'Former Colleague',
+    );
+  });
+});

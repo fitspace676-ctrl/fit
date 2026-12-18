@@ -93,6 +93,7 @@ function setup(
   });
   const tx = {
     serviceSession: { updateMany: sessionUpdateMany, update: sessionUpdate },
+    invoice: { updateMany: vi.fn(() => Promise.resolve({ count: 1 })) },
     // No pack for the service: every booking here is invoiced. Packs are proven
     // against a real database in `service-packs.int-spec.ts`.
     creditPack: { findMany: vi.fn(() => Promise.resolve([])) },
@@ -136,6 +137,8 @@ function setup(
     gymMember: {
       findFirst: vi.fn(() => Promise.resolve(over.memberExists === false ? null : { id: 'gm-9' })),
     },
+    // A trainer with no group class; the clash is proven in `trainer-clash.int-spec.ts`.
+    classInstance: { findFirst: vi.fn(() => Promise.resolve(null)) },
     location: { findFirst: locationFindFirst },
     locationStaff: { findMany: locationStaffFindMany },
     $transaction: vi.fn((fn: (tx: unknown) => Promise<unknown>) => fn(tx)),

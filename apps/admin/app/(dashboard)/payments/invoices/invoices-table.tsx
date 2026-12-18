@@ -2,13 +2,14 @@
 
 import { useState, useTransition } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { georgianInvoiceDescription, type AdminInvoiceRow } from '@fit/types';
-import { Card } from '@fit/ui-kit';
+import { georgianInvoiceDescription, type AdminInvoiceRow, type InvoiceStatus } from '@fit/types';
+import { Badge, Card, type BadgeTone } from '@fit/ui-kit';
 import { Icon, useToast } from '@/components/ui';
 import { adminPath } from '@/lib/base-path';
 import { formatPrice } from '../format';
 import { formatInvoiceDate, invoiceTypeLabel, isOverdue } from './format';
 import { emailInvoiceAction } from './actions';
+import { MarkPaidButton } from './mark-paid-button';
 
 /** Header cell styling, shared by every column. */
 const TH_CLASS =
@@ -16,6 +17,14 @@ const TH_CLASS =
 
 /** Body cell styling. */
 const TD_CLASS = 'px-4 py-3 text-sm text-ink-700 dark:text-ink-200';
+
+const STATUS_TONE: Record<InvoiceStatus, BadgeTone> = {
+  PAID: 'positive',
+  PENDING: 'pending',
+  FAILED: 'danger',
+  REFUNDED: 'neutral',
+  CANCELLED: 'neutral',
+};
 
 /**
  * Shared styling for the row's three actions, so they read as one control group.
@@ -101,6 +110,7 @@ export function InvoicesTable({
           <thead>
             <tr className="border-b border-ink-200 dark:border-white/10">
               <th className={TH_CLASS}>{t('table.columns.number')}</th>
+              <th className={TH_CLASS}>{t('table.columns.status')}</th>
               <th className={TH_CLASS}>{t('table.columns.member')}</th>
               {showBranch ? <th className={TH_CLASS}>{t('table.columns.branch')}</th> : null}
               <th className={TH_CLASS}>{t('table.columns.type')}</th>
@@ -112,7 +122,8 @@ export function InvoicesTable({
           </thead>
           <tbody>
             {invoices.map((invoice) => {
-              const overdue = isOverdue(invoice.dueDate);
+              const unpaid = invoice.status === 'PENDING' || invoice.status === 'FAILED';
+              const overdue = unpaid && isOverdue(invoice.dueDate);
               return (
                 <tr
                   key={invoice.id}
@@ -120,6 +131,15 @@ export function InvoicesTable({
                 >
                   <td className={`${TD_CLASS} whitespace-nowrap font-mono tabular-nums`}>
                     {invoice.number}
+                  </td>
+                  <td className={`${TD_CLASS} whitespace-nowrap`}>
+                    <div className="flex flex-col items-start gap-1.5">
+                      <Badge
+                        tone={STATUS_TONE[invoice.status]}
+                        label={t(`statuses.${invoice.status}`)}
+                      />
+                      {canManage && invoice.payable ? <MarkPaidButton invoice={invoice} /> : null}
+                    </div>
                   </td>
                   <td className={TD_CLASS}>
                     <div className="font-medium text-ink-900 dark:text-white">

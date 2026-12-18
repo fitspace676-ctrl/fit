@@ -1950,6 +1950,8 @@ export class ReportsService {
       if (invoice.status === InvoiceStatus.PAID) status = s.values.invoiceStatuses.paid ?? 'Paid';
       else if (invoice.status === InvoiceStatus.REFUNDED) {
         status = s.values.invoiceStatuses.refunded ?? 'Refunded';
+      } else if (invoice.status === InvoiceStatus.CANCELLED) {
+        status = s.values.invoiceStatuses.cancelled ?? 'Cancelled';
       } else if (
         invoice.status === InvoiceStatus.FAILED ||
         (invoice.dueDate && invoice.dueDate < now)
@@ -1982,7 +1984,10 @@ export class ReportsService {
         dueDate: invoice.dueDate ? isoDate(invoice.dueDate, win.zone) : null,
         amount: invoice.amount,
         paid,
-        outstanding: invoice.status === InvoiceStatus.REFUNDED ? 0 : invoice.amount - paid,
+        outstanding:
+          invoice.status === InvoiceStatus.REFUNDED || invoice.status === InvoiceStatus.CANCELLED
+            ? 0
+            : invoice.amount - paid,
         status,
         method,
         paidAt: paidAt ? isoDate(paidAt, win.zone) : null,
@@ -2627,7 +2632,7 @@ export class ReportsService {
             select: { firstName: true, lastName: true, user: { select: { name: true } } },
           },
           service: { select: { name: true } },
-          invoice: { select: { amount: true } },
+          invoice: { select: { amount: true, status: true } },
           location: { select: { name: true } },
         },
         take: DETAIL_ROW_LIMIT,
@@ -2654,7 +2659,10 @@ export class ReportsService {
           location: session.location?.name ?? '',
           status: s.values.sessionStatuses[session.status] ?? session.status,
           duration: minutes(session.startsAt, session.endsAt),
-          value: session.invoice?.amount ?? null,
+          value:
+            session.invoice && session.invoice.status !== InvoiceStatus.CANCELLED
+              ? session.invoice.amount
+              : null,
         },
       })),
       ...scheduled.map((session) => ({
@@ -2789,7 +2797,8 @@ export class ReportsService {
           startsAt: { gte: win.start, lt: win.end },
           ...atLocation(locationId),
           service: { type: ServiceType.PERSONAL_TRAINING },
-          invoice: { isNot: null },
+          // A session called off before it was paid is no sale.
+          invoice: { is: { status: { not: InvoiceStatus.CANCELLED } } },
         },
         select: {
           startsAt: true,

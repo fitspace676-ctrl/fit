@@ -108,7 +108,16 @@ function setup(over?: {
       Promise.resolve(over?.classType === undefined ? { id: 'ct-1' } : over.classType),
     ),
   };
-  const client = { ptSession, trainer, classType, location, locationStaff } as unknown;
+  // A free trainer; clashes are proven in `trainer-clash.int-spec.ts`.
+  const client = {
+    ptSession,
+    trainer,
+    classType,
+    location,
+    locationStaff,
+    classInstance: { findFirst: vi.fn(() => Promise.resolve(null)) },
+    serviceSession: { findMany: vi.fn(() => Promise.resolve([])) },
+  } as unknown;
   const prisma = { client } as unknown as TenantPrismaService;
   return {
     service: new PtSessionsService(

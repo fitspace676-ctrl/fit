@@ -22,6 +22,7 @@ import {
 } from '@/app/(dashboard)/pos/actions';
 import { Badge, Card, type BadgeTone } from '@fit/ui-kit';
 import { Icon } from '@/components/ui';
+import { ListPager } from './list-pager';
 
 /** Debounce (ms) before a keystroke fires a new product search. */
 const SEARCH_DEBOUNCE_MS = 200;
@@ -97,6 +98,13 @@ const styles = stylex.create({
     flexShrink: 1,
     flexBasis: '0%',
     overflowY: 'auto',
+  },
+  // The delay keeps a quick load (every cart change reloads the stock) from flickering.
+  loading: {
+    opacity: 0.5,
+    transitionProperty: 'opacity',
+    transitionDuration: '150ms',
+    transitionDelay: '200ms',
   },
   empty: {
     margin: 0,
@@ -411,8 +419,9 @@ const TABS: ReadonlyArray<Catalogue> = ['memberships', 'products', 'services', '
  *
  * Products are searched server-side, debounced, and reload as the operator types,
  * narrowed to whichever shelf is selected. The shelf row is what makes a large
- * catalogue usable at the counter: the grid only shows one page of tiles, and an
- * operator who cannot spell what the customer is holding has nothing to type.
+ * catalogue usable at the counter: an operator who cannot spell what the customer
+ * is holding has nothing to type. Products and members come a page at a time, with
+ * a pager under the list; a new search, shelf or tab starts again from page one.
  * Memberships are a handful of rows, so they load once and filter in memory — a
  * round-trip per keystroke would be wasted on a list that fits on screen.
  *
@@ -458,6 +467,9 @@ export function ProductGrid({
   const [members, setMembers] = useState<PosMemberRow[]>([]);
   /** The selected shelf — a category id, {@link UNCATEGORISED_FILTER}, or `''` for all. */
   const [categoryId, setCategoryId] = useState('');
+  const [page, setPage] = useState(1);
+  const [productPages, setProductPages] = useState(1);
+  const [memberPages, setMemberPages] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -530,27 +542,34 @@ export function ProductGrid({
     );
   }, [packs, query]);
 
-  // Run the search whenever the (debounced) query or the selected shelf changes,
-  // including the initial empty query that populates the grid on mount.
+  // Run the search whenever the (debounced) query, the selected shelf or the page
+  // changes, including the initial empty query that populates the grid on mount.
+  // `page` belongs to whichever list is showing, so the members' page is not ours.
+  const productPage = catalogue === 'products' ? page : 1;
   useEffect(() => {
     let cancelled = false;
     startTransition(async () => {
-      const result = await searchPosProductsAction(query, categoryId, locationId);
+      const result = await searchPosProductsAction(query, categoryId, locationId, productPage);
       if (cancelled) {
         return;
       }
       if (result.ok) {
-        setProducts(result.data);
+        setProducts(result.data.rows);
+        setProductPages(result.data.pageCount);
         setError(null);
+        // The list got shorter than the page being read (another branch, a product
+        // taken off sale): step back to its last page instead of showing nothing.
+        if (productPage > Math.max(result.data.pageCount, 1)) setPage(result.data.pageCount || 1);
       } else {
         setProducts([]);
+        setProductPages(1);
         setError(result.error);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [query, categoryId, locationId, itemCount]);
+  }, [query, categoryId, locationId, itemCount, productPage]);
 
   // The roster is only fetched while its tab is open — a till that spends the day
   // on Products has no reason to carry a member list it is not showing. It then
@@ -561,28 +580,33 @@ export function ProductGrid({
     }
     let cancelled = false;
     startTransition(async () => {
-      const result = await fetchPosMembersAction(query);
+      const result = await fetchPosMembersAction(query, page);
       if (cancelled) {
         return;
       }
       if (result.ok) {
-        setMembers(result.data);
+        setMembers(result.data.rows);
+        setMemberPages(result.data.pageCount);
         setError(null);
       } else {
         setMembers([]);
+        setMemberPages(1);
         setError(result.error);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [catalogue, query]);
+  }, [catalogue, query, page]);
 
   function onSearchChange(value: string): void {
     if (debounceRef.current) {
       clearTimeout(debounceRef.current);
     }
-    debounceRef.current = setTimeout(() => setQuery(value), SEARCH_DEBOUNCE_MS);
+    debounceRef.current = setTimeout(() => {
+      setQuery(value);
+      setPage(1);
+    }, SEARCH_DEBOUNCE_MS);
   }
 
   return (
@@ -612,7 +636,10 @@ export function ProductGrid({
             type="button"
             role="tab"
             aria-selected={catalogue === tab}
-            onClick={() => setCatalogue(tab)}
+            onClick={() => {
+              setCatalogue(tab);
+              setPage(1);
+            }}
             {...stylex.props(styles.tab, catalogue === tab && styles.tabActive)}
           >
             {t(`tabs.${tab}`)}
@@ -633,7 +660,10 @@ export function ProductGrid({
               key={shelf.id || 'all'}
               type="button"
               aria-pressed={categoryId === shelf.id}
-              onClick={() => setCategoryId(shelf.id)}
+              onClick={() => {
+                setCategoryId(shelf.id);
+                setPage(1);
+              }}
               {...stylex.props(styles.shelf, categoryId === shelf.id && styles.shelfActive)}
             >
               {shelf.name}
@@ -776,7 +806,12 @@ export function ProductGrid({
           ) : null}
         </div>
       ) : catalogue === 'products' ? (
-        <div {...stylex.props(styles.scrollArea)}>
+        // Keyed by page so each one opens at its top, not where the last was left.
+        <div
+          key={`products-${page}`}
+          aria-busy={isPending}
+          {...stylex.props(styles.scrollArea, isPending && styles.loading)}
+        >
           {products.length === 0 && !isPending && !error ? (
             // "Nothing matches what you typed" would be a lie when nothing was
             // typed and the shelf is simply empty of active products.
@@ -818,7 +853,11 @@ export function ProductGrid({
           )}
         </div>
       ) : (
-        <div {...stylex.props(styles.scrollArea)}>
+        <div
+          key={`members-${page}`}
+          aria-busy={isPending}
+          {...stylex.props(styles.scrollArea, isPending && styles.loading)}
+        >
           {members.length === 0 && !isPending && !error ? (
             <p {...stylex.props(styles.empty)}>{t('membersEmpty')}</p>
           ) : (
@@ -899,6 +938,12 @@ export function ProductGrid({
           )}
         </div>
       )}
+
+      {catalogue === 'products' ? (
+        <ListPager page={page} pageCount={productPages} onPage={setPage} />
+      ) : catalogue === 'members' ? (
+        <ListPager page={page} pageCount={memberPages} onPage={setPage} />
+      ) : null}
     </div>
   );
 }

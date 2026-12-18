@@ -151,6 +151,20 @@ describe('MeSubscriptionService billing history (integration)', () => {
       },
     });
 
+    // Called off before it was paid: the member is not shown it.
+    await prisma.invoice.create({
+      data: {
+        gymId,
+        memberId,
+        number: '2026-0002',
+        year: 2026,
+        seq: 2,
+        amount: 7000,
+        currency: 'USD',
+        status: InvoiceStatus.CANCELLED,
+      },
+    });
+
     const result = await asTenant(member(gymId, userId), () => service.getMySubscription());
     expect(result.subscription).toMatchObject({ status: 'ACTIVE', priceAmount: 5000 });
     expect(result.invoices).toHaveLength(1);

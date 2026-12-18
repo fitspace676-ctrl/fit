@@ -18,6 +18,7 @@ import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import { TenantContext } from '../common/tenant/tenant.context';
 import { atLocation } from '../common/location-filter.util';
 import { assertFullOrOwn } from '../common/rbac/own-scope';
+import { assertNoGroupClass, assertNoPersonalSession } from '../common/trainer-clash';
 import {
   REQUEST_ACCESS_RESOLVER,
   sharedRequestAccessResolver,
@@ -100,6 +101,10 @@ export class PtSessionsService {
 
     const startsAt = new Date(data.startsAt);
     const endsAt = new Date(startsAt.getTime() + data.durationMinutes * 60 * 1000);
+    if (trainer.staffId) {
+      await assertNoGroupClass(this.prisma.client, trainer.staffId, { startsAt, endsAt });
+    }
+    await assertNoPersonalSession(this.prisma.client, data.trainerId, [{ startsAt, endsAt }]);
     const locationId = await this.resolveLocation(data.locationId, trainer.staffId);
 
     const created = await this.prisma.client.ptSession.create({

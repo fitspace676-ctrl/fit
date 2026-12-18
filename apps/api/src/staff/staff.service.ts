@@ -823,6 +823,12 @@ export class StaffService {
             });
           }
         }
+        // Nobody is owed for a session that will not happen: close the unpaid invoices
+        // first, while the slots still match.
+        await tx.invoice.updateMany({
+          where: { status: 'PENDING', serviceSessions: { some: futureSlots } },
+          data: { status: 'CANCELLED' },
+        });
         await tx.serviceSession.updateMany({ where: futureSlots, data: { status: 'CANCELLED' } });
         await tx.shiftSlot.deleteMany({ where: { staffId: memberId } });
         await tx.locationStaff.deleteMany({ where: { staffId: memberId } });

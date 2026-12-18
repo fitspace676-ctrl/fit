@@ -1227,6 +1227,23 @@ describe('POS sellable positions', () => {
     );
   });
 
+  it('pages by product, in a stable order, and counts the same products it lists', async () => {
+    const ctx = setup({ findMany: [row()], count: 30 });
+    const result = await ctx.service.listPosProducts(
+      query({ locationId: 'loc-1', page: 2, limit: 24 }),
+    );
+    // Two sizes on the page, yet the count is of products, not of sizes.
+    expect(result.data).toHaveLength(2);
+    expect(result.total).toBe(30);
+    const args = ctx.findMany.mock.calls[0]![0];
+    expect(args).toMatchObject({
+      skip: 24,
+      take: 24,
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+    expect(ctx.count.mock.calls[0]![0].where).toEqual(args.where);
+  });
+
   it('does not substitute gym-wide stock for an empty branch', async () => {
     const ctx = setup({ findMany: [row()] });
     const { data } = await ctx.service.listPosProducts(query({ locationId: 'loc-1' }));

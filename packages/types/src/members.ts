@@ -16,6 +16,7 @@
 // change is needed when they land.
 
 import { z } from 'zod';
+import type { StaffRole } from './staff';
 
 /**
  * A member's standing within the gym, mirroring the Prisma `GymMemberStatus`
@@ -398,8 +399,10 @@ export interface MemberInvoice {
   /** Amount in minor currency units (tetri). */
   amount: number;
   currency: string;
-  /** Settlement state — `PAID` / `PENDING` / `FAILED` / `REFUNDED`. */
+  /** Settlement state — `PAID` / `PENDING` / `FAILED` / `REFUNDED` / `CANCELLED`. */
   status: string;
+  /** Whether staff may mark it paid by hand, see `AdminInvoiceRow.payable`. */
+  payable: boolean;
   /** ISO instant the invoice was raised. */
   issuedAt: string;
 }
@@ -481,6 +484,8 @@ export interface MemberNoteEntry {
   id: string;
   /** Display name of the staff member who wrote the note. */
   author: string;
+  /** The author's current role at the gym, or `null` once they no longer work there. */
+  authorRole: StaffRole | null;
   /** The note body. */
   body: string;
   /** ISO instant the note was created. */

@@ -22,6 +22,7 @@ import {
   updateClassTemplate,
   type SignedUploadResponse,
 } from '@/lib/api';
+import { trainerClashMessage } from '@/lib/trainer-clash';
 
 /** Discriminated result returned to the client component — never throws across the boundary. */
 export type ActionResult<T = undefined> = { ok: true; data: T } | { ok: false; error: string };
@@ -94,7 +95,7 @@ export async function createClassTemplateAction(
     revalidatePath('/classes');
     return { ok: true, data: { id: template.id } };
   } catch (error) {
-    return { ok: false, error: toMessage(error, t) };
+    return { ok: false, error: (await trainerClashMessage(error)) ?? toMessage(error, t) };
   }
 }
 
@@ -120,7 +121,7 @@ export async function updateClassTemplateAction(
     revalidatePath(`/classes/${id}`);
     return { ok: true, data: { id } };
   } catch (error) {
-    return { ok: false, error: toMessage(error, t) };
+    return { ok: false, error: (await trainerClashMessage(error)) ?? toMessage(error, t) };
   }
 }
 

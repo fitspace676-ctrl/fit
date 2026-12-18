@@ -262,6 +262,7 @@ export default async function PtCalendarPage({
         categories={categories}
         categoryId={categoryId}
         canWrite={canWrite}
+        canMarkPaid={permissions.grants.includes(Permission.BillingManage)}
         canAdd={canWrite || services.length > 0}
         showTrainerFilter={canWrite}
         timeZone={timeZone}

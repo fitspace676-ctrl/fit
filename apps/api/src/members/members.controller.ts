@@ -220,11 +220,12 @@ export class MembersController {
   /**
    * `POST /members/:id/notes` — add a staff note to a member (T4.x). The author is
    * resolved from the session server-side. `404`s an unknown / cross-tenant id.
-   * Returns the fresh member detail.
+   * Returns the fresh member detail. Everyone who can open the member may comment,
+   * trainers included; they hold no `MemberWrite`.
    */
   @Post(':id/notes')
   @HttpCode(HttpStatus.CREATED)
-  @RequirePermissions(Permission.MemberWrite)
+  @RequirePermissions(Permission.MemberRead)
   async addNote(@Param('id') id: string, @Body() body: unknown): Promise<GetMemberResponse> {
     return this.members.addNote(id, parse(createMemberNoteSchema, body));
   }

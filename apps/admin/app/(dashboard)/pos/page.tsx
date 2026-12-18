@@ -65,9 +65,13 @@ const styles = stylex.create({
     fontSize: '0.875rem',
     color: 'var(--color-error)',
   },
+  // Beside each other, the catalogue and the cart fill exactly what the shell leaves
+  // (its 4rem top bar and 1.5rem page padding), so the list's pager and the cart's
+  // pay button are on screen without scrolling the page.
   page: {
     display: 'flex',
-    height: '100vh',
+    height: { default: '100vh', '@media (min-width: 1024px)': 'calc(100dvh - 7.25rem)' },
+    minHeight: { default: 0, '@media (min-width: 1024px)': '36rem' },
     flexDirection: 'column',
     gap: '1rem',
     padding: '1rem',

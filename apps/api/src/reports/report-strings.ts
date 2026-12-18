@@ -232,6 +232,7 @@ const EN: ReportStrings = {
       overdue: 'Overdue',
       upcoming: 'Upcoming',
       refunded: 'Refunded',
+      cancelled: 'Cancelled',
     },
     invoiceTypes: {
       MEMBERSHIP: 'Membership',
@@ -1135,6 +1136,7 @@ const KA: ReportStrings = {
       overdue: 'ვადაგადაცილებული',
       upcoming: 'მოსალოდნელი',
       refunded: 'დაბრუნებული',
+      cancelled: 'გაუქმებული',
     },
     invoiceTypes: {
       MEMBERSHIP: 'წევრობა',

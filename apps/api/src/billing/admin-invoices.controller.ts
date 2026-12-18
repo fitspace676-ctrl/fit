@@ -15,8 +15,10 @@ import {
   Permission,
   createInvoiceSchema,
   listAdminInvoicesQuerySchema,
+  payInvoiceSchema,
   type CreateInvoiceResponse,
   type ListAdminInvoicesResponse,
+  type PayInvoiceResponse,
   type SendInvoiceEmailResponse,
 } from '@fit/types';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
@@ -67,6 +69,18 @@ export class AdminInvoicesController {
   @RequirePermissions(Permission.BillingManage)
   async create(@Body() body: unknown): Promise<CreateInvoiceResponse> {
     return this.invoices.createInvoice(parse(createInvoiceSchema, body));
+  }
+
+  /**
+   * `POST /admin/invoices/:id/pay` — record that an unpaid invoice was paid outside
+   * the system (a bank transfer, cash, the terminal). `404`s an unknown id; a paid,
+   * cancelled, sale's or membership's invoice is a `409 INVOICE_NOT_PAYABLE`.
+   */
+  @Post(':id/pay')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.BillingManage)
+  async pay(@Param('id') id: string, @Body() body: unknown): Promise<PayInvoiceResponse> {
+    return this.invoices.payInvoice(id, parse(payInvoiceSchema, body));
   }
 
   /**
