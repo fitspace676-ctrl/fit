@@ -22,7 +22,7 @@ import {
 } from '@/app/(dashboard)/pos/actions';
 import { Badge, Card, type BadgeTone } from '@fit/ui-kit';
 import { Icon } from '@/components/ui';
-import { ListPager } from './list-pager';
+import { ListPager } from '@/components/list-pager';
 
 /** Debounce (ms) before a keystroke fires a new product search. */
 const SEARCH_DEBOUNCE_MS = 200;

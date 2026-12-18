@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { isPlaceholderEmail } from '../common/directory-identity';
 import {
   REPORT_DEFINITIONS,
@@ -11,6 +11,7 @@ import {
 } from '@fit/types';
 import { tenantOrigin } from '@fit/utils';
 import { emailFrom, MailerService } from '../mail/mailer.service';
+import type { MessageLogContext } from '../mail/message-log.service';
 import { env } from '../config/env';
 import { buildConsoleUrl, buildMemberUrl } from '../common/console-url';
 import {
@@ -79,6 +80,9 @@ export interface DailySummary {
   locale?: EmailLocale;
 }
 
+/** The gym account a mail is for, so it shows in that person's message history. */
+export type AccountMailRecipient = Pick<MessageLogContext, 'gymId' | 'userId'>;
+
 /**
  * Sends transactional email via Resend's REST API (no SDK dependency — a single
  * `fetch` keeps the surface small and trivially mockable in tests).
@@ -92,7 +96,12 @@ export interface DailySummary {
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
-  private readonly mailer = new MailerService();
+  private readonly mailer: MailerService;
+
+  // Optional so the hand-built specs keep a bare transport; `MailModule` provides it.
+  constructor(@Optional() mailer?: MailerService) {
+    this.mailer = mailer ?? new MailerService();
+  }
 
   /** True when a Resend API key is configured and mail will actually be sent. */
   get isConfigured(): boolean {
@@ -116,6 +125,7 @@ export class EmailService {
     locale: EmailLocale = DEFAULT_EMAIL_LOCALE,
     gymSlug?: string | null,
     gymName?: string | null,
+    recipient?: AccountMailRecipient,
   ): Promise<void> {
     const url = buildVerificationUrl(token, gymSlug);
     if (!this.isConfigured) {
@@ -129,6 +139,7 @@ export class EmailService {
       buildVerificationEmail(url, name, locale, gymName),
       'verification',
       gymName,
+      recipient && { ...recipient, kind: 'ACCOUNT', secret: true },
     );
   }
 
@@ -154,6 +165,7 @@ export class EmailService {
     gymSlug?: string | null,
     gymName?: string | null,
     audience: 'staff' | 'member' = 'member',
+    recipient?: AccountMailRecipient,
   ): Promise<void> {
     const url =
       audience === 'staff'
@@ -170,6 +182,7 @@ export class EmailService {
       buildPasswordResetEmail(url, name, locale, gymName),
       'password-reset',
       gymName,
+      recipient && { ...recipient, kind: 'ACCOUNT', secret: true },
     );
   }
 
@@ -303,9 +316,16 @@ export class EmailService {
     gymName?: string,
     gymContact?: GymBusinessSettings,
     locale: EmailLocale = DEFAULT_EMAIL_LOCALE,
+    recipient?: AccountMailRecipient,
   ): Promise<boolean> {
     const message = buildReceiptEmail(receipt, gymName, gymContact, locale);
-    return this.deliver(to, message, 'receipt', gymName);
+    return this.deliver(
+      to,
+      message,
+      'receipt',
+      gymName,
+      recipient && { ...recipient, kind: 'BILLING' },
+    );
   }
 
   /**
@@ -369,6 +389,7 @@ export class EmailService {
     message: { subject: string; html: string; text: string },
     context: string,
     senderName?: string | null,
+    log?: MessageLogContext,
   ): Promise<boolean> {
     // A login-less person's synthetic address is not a mailbox: never hand it to Resend.
     if (isPlaceholderEmail(to)) {
@@ -386,6 +407,7 @@ export class EmailService {
       to,
       ...message,
       from: emailFrom(senderName ?? 'FormaCore'),
+      ...(log ? { log } : {}),
     });
     return result.sent;
   }

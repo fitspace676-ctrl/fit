@@ -478,6 +478,7 @@ describe('AuthService', () => {
         expect.any(String),
         'iron',
         'Iron Gym',
+        { gymId: 'gym-1', userId: 'user-1' },
       );
       expect(ctx.issueTokenPair).not.toHaveBeenCalled();
     });
@@ -767,6 +768,7 @@ describe('AuthService', () => {
         'iron',
         // The gym, not the platform, is who the mail is from.
         'Iron Gym',
+        { gymId: 'gym-1', userId: 'user-1' },
       );
     });
 
@@ -787,6 +789,7 @@ describe('AuthService', () => {
         'en',
         'downtown',
         'Downtown Strength',
+        { gymId: 'gym-2', userId: 'user-1' },
       );
     });
   });
@@ -1036,6 +1039,8 @@ describe('AuthService', () => {
         null,
         null,
         'member',
+        // No gym account, so no gym's member history to file it in.
+        undefined,
       );
     });
 
@@ -1055,6 +1060,7 @@ describe('AuthService', () => {
         'downtown',
         'Downtown',
         'member',
+        { gymId: 'gym-downtown', userId: 'user-dm' },
       );
     });
 
@@ -1078,6 +1084,7 @@ describe('AuthService', () => {
         'downtown',
         'Downtown',
         'staff',
+        { gymId: 'gym-downtown', userId: 'user-ds' },
       );
     });
 
@@ -1107,6 +1114,7 @@ describe('AuthService', () => {
         'riverside',
         'Riverside',
         'member',
+        { gymId: 'gym-riverside', userId: 'user-rm' },
       );
     });
 

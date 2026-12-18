@@ -43,7 +43,7 @@ const ADMIN_INVOICE_SELECT = {
   status: true,
   orderId: true,
   subscriptionId: true,
-  member: { select: { user: { select: { name: true, email: true } } } },
+  member: { select: { userId: true, user: { select: { name: true, email: true } } } },
   // The branch the invoice was raised at (Stage 5). One hop off the invoice's own
   // `locationId`, not through `member` — the column is a snapshot of the member's
   // home branch at issue time, so reading the member's CURRENT branch here would
@@ -366,6 +366,11 @@ export class AdminInvoicesService {
       text: body,
       html,
       attachments: [{ filename: `invoice-${pdf.number}.pdf`, content: pdf.buffer }],
+      ...(invoice.member
+        ? {
+            log: { gymId: this.tenant.gymId, userId: invoice.member.userId, kind: 'BILLING' },
+          }
+        : {}),
     });
 
     this.logger.debug(`Invoice ${invoice.number} emailed to ${to}`);

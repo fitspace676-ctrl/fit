@@ -76,6 +76,8 @@ import type {
   ListAdminTrainersResponse,
   ListTrainerClientsResponse,
   ListMembersQuery,
+  ListMemberMessagesQuery,
+  ListMemberMessagesResponse,
   ListMembersResponse,
   ListAdminProductsQuery,
   ListAdminProductsResponse,
@@ -394,6 +396,22 @@ export async function fetchMembers(
     cache: 'no-store',
   });
   return unwrap<ListMembersResponse>(res);
+}
+
+/** `GET /members/:id/messages` - one page of what the gym sent this member. */
+export async function fetchMemberMessages(
+  id: string,
+  query: Partial<ListMemberMessagesQuery>,
+): Promise<ListMemberMessagesResponse> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined) params.set(key, String(value));
+  }
+  const res = await fetch(
+    `${apiBaseUrl()}/members/${encodeURIComponent(id)}/messages?${params.toString()}`,
+    { headers: await authHeaders(), cache: 'no-store' },
+  );
+  return unwrap<ListMemberMessagesResponse>(res);
 }
 
 /**

@@ -22,6 +22,8 @@ import {
   type FreezeSubscriptionInput,
   type MemberDetail,
   type MemberEmailHolder,
+  type ListMemberMessagesQuery,
+  type ListMemberMessagesResponse,
   type SendMemberEmailInput,
   type UpdateMemberInput,
 } from '@fit/types';
@@ -36,6 +38,7 @@ import {
   createMemberNote,
   deactivateMember,
   fetchAutomationTemplates,
+  fetchMemberMessages,
   fetchMessageTemplates,
   fetchSubscriptionPlans,
   changeSubscriptionStart,
@@ -392,6 +395,22 @@ export async function changeMemberSubscriptionStartAction(
     return { ok: true, data: undefined };
   } catch (error) {
     return { ok: false, error: toMessage(error, t) };
+  }
+}
+
+/** One page of a member's message history. Reads need what the API asks for. */
+export async function fetchMemberMessagesAction(
+  memberId: string,
+  query: Partial<ListMemberMessagesQuery>,
+): Promise<ActionResult<ListMemberMessagesResponse>> {
+  const t = await getTranslations('admin.members.messages');
+  if (!consoleCan(await getConsolePermissions(), Permission.MemberPaymentRead)) {
+    return { ok: false, error: t('notAuthorized') };
+  }
+  try {
+    return { ok: true, data: await fetchMemberMessages(memberId, query) };
+  } catch {
+    return { ok: false, error: t('loadFailed') };
   }
 }
 

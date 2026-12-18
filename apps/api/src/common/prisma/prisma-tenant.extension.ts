@@ -199,6 +199,8 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   // handlers that read them back.
   'Notification',
   'NotificationPreference',
+  // Written by the transports on the unscoped client; read on the member's page.
+  'MessageLog',
   'LoyaltyProgram',
   'LoyaltyLedgerEntry',
   'LoyaltyReward',

@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { isPlaceholderEmail } from '../common/directory-identity';
 import { env } from '../config/env';
+import { MessageLogService, type MessageLogContext } from './message-log.service';
 
 /** Keep the verified mailbox, changing only its display name. */
 export function emailFrom(senderName = 'FormaCore'): string {
@@ -41,6 +42,8 @@ export interface MailMessage {
   replyTo?: string;
   /** Files to attach. Omit (or pass an empty list) for a plain message. */
   attachments?: MailAttachment[];
+  /** Set when the mail is to a gym's member, so it shows in their history. */
+  log?: MessageLogContext;
 }
 
 /** The outcome of a {@link MailerService.send}. */
@@ -69,6 +72,9 @@ export interface MailSendResult {
 @Injectable()
 export class MailerService {
   private readonly logger = new Logger(MailerService.name);
+
+  // Optional so the hand-built specs need no log; `MailModule` provides it.
+  constructor(@Optional() private readonly messages?: MessageLogService) {}
 
   /** True when a Resend API key is configured and mail will actually be sent. */
   get isConfigured(): boolean {
@@ -127,12 +133,26 @@ export class MailerService {
 
       const payload = (await response.json().catch(() => null)) as { id?: string } | null;
       this.logger.debug(`Mail dispatched to ${message.to}: ${message.subject}`);
+      await this.log(message, 'SENT');
       return { sent: true, id: payload?.id ?? null };
     } catch (error) {
       this.logger.error(
         `Email to ${message.to} failed: ${error instanceof Error ? error.message : String(error)}`,
       );
+      await this.log(message, 'FAILED');
       throw error;
     }
+  }
+
+  private async log(message: MailMessage, status: 'SENT' | 'FAILED'): Promise<void> {
+    if (!message.log) return;
+    await this.messages?.record({
+      ...message.log,
+      channel: 'EMAIL',
+      status,
+      recipient: message.to,
+      subject: message.subject,
+      body: message.text,
+    });
   }
 }

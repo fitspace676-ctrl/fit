@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { NotificationCategory, NotificationChannel, Prisma } from '@fit/db';
+import { NotificationCategory, NotificationChannel, Prisma, type MessageKind } from '@fit/db';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   NOTIFICATION_CHANNEL_REGISTRY,
@@ -38,6 +38,9 @@ export interface SendNotificationInput {
   /** Optional idempotency key. A second send with the same `(userId, dedupeKey)`
    * is skipped rather than delivered twice — e.g. a reminder job that reruns. */
   dedupeKey?: string | null;
+  /** What the message history files it under, when the category does not say it
+   * (an automation rule's push is a `SYSTEM` notification). */
+  kind?: MessageKind;
 }
 
 /** The result of a {@link NotificationService.send}. */
@@ -156,6 +159,7 @@ function toDeliveryInput(input: SendNotificationInput) {
     body: input.body,
     href: input.href ?? null,
     dedupeKey: input.dedupeKey ?? null,
+    ...(input.kind ? { kind: input.kind } : {}),
   };
 }
 

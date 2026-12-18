@@ -501,6 +501,7 @@ export class AuthService {
         locale ?? resolveEmailLocale(gymLanguage),
         gym.slug,
         gym.name,
+        { gymId: gym.id, userId },
       );
     } catch (error) {
       this.logger.error(
@@ -680,6 +681,7 @@ export class AuthService {
         // the platform, is who the mail is from.
         gym.slug,
         gym.name,
+        { gymId: gym.id, userId },
       );
     } catch (error) {
       this.logger.error(
@@ -1171,6 +1173,7 @@ export class AuthService {
           target.gymSlug,
           target.gymName,
           target.audience,
+          target.gymId ? { gymId: target.gymId, userId: target.userId } : undefined,
         );
       } catch (error) {
         this.logger.error(
@@ -1325,6 +1328,7 @@ export class AuthService {
             ? `${gym.name}: პაროლის აღდგენის კოდი ${code}. ვადა: 10 წთ.`
             : `${gym.name}: password reset code ${code}. Valid for 10 min.`,
         kind: 'informational',
+        log: { userId: account.id, kind: 'ACCOUNT', secret: true },
       });
       if (result.status !== 'sent') {
         // The caller is told nothing either way, so this line is the only trace of

@@ -22,6 +22,7 @@ import {
   createMemberSchema,
   createMemberTaskSchema,
   exportMembersQuerySchema,
+  listMemberMessagesQuerySchema,
   listMembersQuerySchema,
   sendMemberEmailSchema,
   updateMemberSchema,
@@ -29,6 +30,7 @@ import {
   type BulkExportMembersResponse,
   type CreateMemberResponse,
   type GetMemberResponse,
+  type ListMemberMessagesResponse,
   type ListMembersResponse,
   type SendMemberEmailResponse,
   setMemberKindSchema,
@@ -228,6 +230,21 @@ export class MembersController {
   @RequirePermissions(Permission.MemberRead)
   async addNote(@Param('id') id: string, @Body() body: unknown): Promise<GetMemberResponse> {
     return this.members.addNote(id, parse(createMemberNoteSchema, body));
+  }
+
+  /**
+   * `GET /members/:id/messages` - every SMS, email, push and in-app message the gym
+   * sent this member, newest first. Gated like their payments, not like the roster:
+   * the messages quote debts and prices, which a trainer does not see.
+   */
+  @Get(':id/messages')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.MemberRead, Permission.MemberPaymentRead)
+  async messages(
+    @Param('id') id: string,
+    @Query() query: unknown,
+  ): Promise<ListMemberMessagesResponse> {
+    return this.members.listMessages(id, parse(listMemberMessagesQuerySchema, query));
   }
 
   /**

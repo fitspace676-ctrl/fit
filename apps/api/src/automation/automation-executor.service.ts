@@ -601,6 +601,7 @@ export class AutomationExecutorService {
         to: target?.phone,
         content: body,
         kind: 'informational',
+        ...(target?.userId ? { log: { userId: target.userId, kind: 'AUTOMATION' } } : {}),
       });
       if (result.status === 'sent')
         return { status: AutomationRunStatus.SUCCESS, detail: 'SMS sent' };
@@ -650,6 +651,7 @@ export class AutomationExecutorService {
       subject,
       html,
       text: body,
+      ...(target.userId ? { log: { gymId, userId: target.userId, kind: 'AUTOMATION' } } : {}),
     });
 
     // An unconfigured transport is a skip, not a failure — a dev machine with no
@@ -688,6 +690,7 @@ export class AutomationExecutorService {
       gymId,
       userId,
       category: NotificationCategory.SYSTEM,
+      kind: 'AUTOMATION',
       title,
       body,
       channels: [NotificationChannel.PUSH, NotificationChannel.IN_APP],

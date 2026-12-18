@@ -20,6 +20,7 @@ function setup({
     pushToken: { deleteMany: vi.fn() },
     cart: { deleteMany: vi.fn() },
     notificationPreference: { deleteMany: vi.fn() },
+    messageLog: { deleteMany: vi.fn() },
     subscription: { updateMany: vi.fn() },
   };
   const transaction = vi.fn(async (fn: (client: typeof tx) => Promise<void>) => fn(tx));
@@ -54,6 +55,7 @@ describe('MeAccountService', () => {
       tx.pushToken,
       tx.cart,
       tx.notificationPreference,
+      tx.messageLog,
     ]) {
       expect(model.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
     }

@@ -697,6 +697,7 @@ export class MarketingService {
             to: member.user.phone,
             content: body,
             kind: 'advertising',
+            log: { userId: member.userId, kind: 'CAMPAIGN' },
           });
           if (result.status === 'sent') sentCount += 1;
           else if (result.status === 'skipped' && result.reason === 'invalid_phone')
@@ -716,6 +717,7 @@ export class MarketingService {
             heading: escapeHtml(subject),
             contentHtml: renderEmailParagraphs(body),
           }),
+          log: { gymId: this.tenant.gymId, userId: member.userId, kind: 'CAMPAIGN' },
         });
         if (result.sent) sentCount += 1;
         else failedCount += 1;

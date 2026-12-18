@@ -19,10 +19,10 @@ const styles = stylex.create({
 });
 
 /**
- * The till lists' pager. It counts pages rather than rows, because a page of
- * products shows one tile per size and a row range would not match the tiles.
- * Held in state, not the URL: a till's place in a list is not worth a link, and
- * navigating would interrupt the sale. Renders nothing for a single page.
+ * The pager of a list held in state rather than the URL: the till's products and
+ * members, where navigating would interrupt the sale, and a member's messages. It
+ * counts pages, not rows, because a page of products shows one tile per size and a
+ * row range would not match the tiles. Renders nothing for a single page.
  */
 export function ListPager({
   page,
@@ -33,7 +33,7 @@ export function ListPager({
   pageCount: number;
   onPage: (page: number) => void;
 }) {
-  const t = useTranslations('admin.pos.products.pager');
+  const t = useTranslations('admin.listPager');
   if (!(pageCount > 1)) return null;
 
   return (

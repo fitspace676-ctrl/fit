@@ -489,6 +489,7 @@ model Gym {
   invoiceSequences        InvoiceSequence[]
   notifications           Notification[]
   notificationPreferences NotificationPreference[]
+  messageLogs             MessageLog[]
   leads                   Lead[]
   opportunities           Opportunity[]
   crmActivities           CrmActivity[]
@@ -565,6 +566,7 @@ model User {
   carts                   Cart[]
   notifications           Notification[]
   notificationPreferences NotificationPreference[]
+  messageLogs             MessageLog[]
   assignedLeads           Lead[]                   @relation("LeadAssignedTo")
   assignedOpportunities   Opportunity[]            @relation("OpportunityAssignedTo")
   crmActivities           CrmActivity[]
@@ -700,6 +702,61 @@ model Notification {
   @@index([gymId, userId, createdAt])
   @@index([gymId, userId, readAt])
   @@map("notifications")
+}
+
+/// How a logged message reached the person - see {@link MessageLog}.
+enum MessageChannel {
+  SMS
+  EMAIL
+  PUSH
+  IN_APP
+}
+
+/// What a logged message was about. `ACCOUNT` is sign-in mail and codes,
+/// `DIRECT` a message a staff member wrote to this one person.
+enum MessageKind {
+  ACCOUNT
+  BOOKING
+  BILLING
+  SYSTEM
+  AUTOMATION
+  CAMPAIGN
+  DIRECT
+}
+
+/// `SENT` is "the provider accepted it", not "the person read it".
+enum MessageStatus {
+  SENT
+  FAILED
+}
+
+/// One message the gym sent one person, on one channel: the communication history
+/// on the member's page. Written by the transports themselves (SMS, mail, push and
+/// the in-app inbox), so a new kind of message is logged by naming its recipient.
+/// Keyed by `(gymId, userId)` like {@link Notification}. Attempts that never left
+/// (channel not set up, no address, no device, muted) are not messages and leave
+/// no row. Append-only; goes with the person or the gym.
+model MessageLog {
+  id        String         @id @default(cuid())
+  gymId     String
+  userId    String
+  channel   MessageChannel
+  kind      MessageKind
+  status    MessageStatus
+  /// Where it went: the address or number at the time. Null for push and in-app.
+  recipient String?
+  /// Mail subject or notification title; null for an SMS.
+  subject   String?
+  /// The text as sent. Null when it carried a code or a sign-in link, which must
+  /// not be readable by staff.
+  body      String?
+  createdAt DateTime       @default(now())
+
+  gym  Gym  @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([gymId, userId, createdAt])
+  @@map("message_logs")
 }
 
 /// A member's per-category, per-channel notification opt-out (Phase 8, T8.1).
