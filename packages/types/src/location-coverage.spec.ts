@@ -35,6 +35,7 @@ const LOCATION_EXEMPT: Record<string, string> = {
   listPackSlotsQuerySchema:
     "the caller's own pack on one service: every time it can pay for, at whichever branch",
   listMemberBookingsQuerySchema: "the member's own bookings, wherever they train",
+  listMemberMessagesQuerySchema: 'what the gym sent one member; a message belongs to no branch',
   listTrainerReviewsQuerySchema:
     'a Review has no branch; a rating is a property of the trainer (register: staff rating)',
   listAdminTrainerReviewsQuerySchema:

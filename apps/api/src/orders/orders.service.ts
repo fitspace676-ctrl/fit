@@ -15,6 +15,7 @@ import {
   PaymentMethod as DbPaymentMethod,
   PaymentStatus,
   Prisma,
+  Role,
   StockMovementReason,
 } from '@fit/db';
 import {
@@ -133,6 +134,16 @@ export class OrdersService {
       throw new BadRequestException('This gym does not email receipts — check Settings → Receipts');
     }
 
+    // The till types an address, not a member: it is theirs if it is on their account.
+    const member = await this.prisma.client.gymMember.findFirst({
+      where: {
+        role: Role.MEMBER,
+        deletedAt: null,
+        user: { email: { equals: input.email, mode: 'insensitive' } },
+      },
+      select: { userId: true },
+    });
+
     const delivered = await this.email.sendReceiptEmail(
       input.email,
       input.receipt,
@@ -141,6 +152,7 @@ export class OrdersService {
       // printed under the sale so the buyer can reach the gym about it.
       gymPublicContact(gym?.settings),
       resolveEmailLocale(locale.language),
+      member ? { gymId: this.tenant.gymId, userId: member.userId } : undefined,
     );
 
     return { delivered };

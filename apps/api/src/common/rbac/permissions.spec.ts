@@ -57,7 +57,7 @@ describe('roleHasPermission', () => {
     );
   });
 
-  it('gives RECEPTIONIST the front desk and the product catalogue, but no refunds or reports', () => {
+  it('gives RECEPTIONIST the front desk, the products and the session packs, but no refunds or reports', () => {
     holds(
       Role.RECEPTIONIST,
       Permission.MemberRead,
@@ -85,6 +85,8 @@ describe('roleHasPermission', () => {
       Permission.ClassAttendance,
       Permission.ClassWaitlist,
       Permission.PtSessionManage,
+      Permission.PackageRead,
+      Permission.PackageWrite,
       Permission.PtPackageSell,
       Permission.StaffScheduleRead,
     );

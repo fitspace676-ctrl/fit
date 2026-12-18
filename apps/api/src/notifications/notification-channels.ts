@@ -1,11 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { NotificationChannel } from '@fit/db';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { NotificationChannel, type MessageKind } from '@fit/db';
 import { gymSettingsStoredSchema } from '@fit/types';
 import { tenantOrigin } from '@fit/utils';
 import { env } from '../config/env';
 import { buildMemberUrl } from '../common/console-url';
 import { PrismaService } from '../prisma/prisma.service';
 import { emailFrom, MailerService } from '../mail/mailer.service';
+import { MessageLogService } from '../mail/message-log.service';
 import { NotificationDispatchService } from './notification-dispatch.service';
 import type { DispatchNotificationInput } from './notification-dispatch.service';
 import { buildNotificationEmail, resolveEmailLocale } from './notification-email';
@@ -18,7 +19,10 @@ import type { ExpoPushTicket } from './expo-push.service';
  * adapter after it has resolved preferences and dedupe — the same shape the
  * in-app dispatcher already accepts, so a channel is a thin transport over it.
  */
-export type ChannelDeliveryInput = DispatchNotificationInput;
+export type ChannelDeliveryInput = DispatchNotificationInput & {
+  /** What the message history files it under; the category when absent. */
+  kind?: MessageKind;
+};
 
 /** The outcome of one channel attempting delivery of one notification. */
 export interface ChannelDeliveryResult {
@@ -65,10 +69,23 @@ export interface NotificationChannelAdapter {
 export class InAppNotificationChannel implements NotificationChannelAdapter {
   readonly channel = NotificationChannel.IN_APP;
 
-  constructor(private readonly dispatch: NotificationDispatchService) {}
+  constructor(
+    private readonly dispatch: NotificationDispatchService,
+    @Optional() private readonly messages?: MessageLogService,
+  ) {}
 
   async deliver(input: ChannelDeliveryInput): Promise<ChannelDeliveryResult> {
-    const { id } = await this.dispatch.dispatch(input);
+    const { kind, ...notification } = input;
+    const { id } = await this.dispatch.dispatch(notification);
+    await this.messages?.record({
+      gymId: input.gymId,
+      userId: input.userId,
+      kind: kind ?? input.category,
+      channel: 'IN_APP',
+      status: 'SENT',
+      subject: input.title,
+      body: input.body,
+    });
     return { channel: this.channel, ref: id };
   }
 }
@@ -153,6 +170,7 @@ export class EmailNotificationChannel implements NotificationChannelAdapter {
       subject: email.subject,
       html: email.html,
       text: email.text,
+      log: { gymId: input.gymId, userId: input.userId, kind: input.kind ?? input.category },
     });
     return { channel: this.channel, ref: id };
   }
@@ -207,6 +225,7 @@ export class PushNotificationChannel implements NotificationChannelAdapter {
   constructor(
     private readonly prisma: PrismaService,
     private readonly push: ExpoPushService,
+    @Optional() private readonly messages?: MessageLogService,
   ) {}
 
   async deliver(input: ChannelDeliveryInput): Promise<ChannelDeliveryResult> {
@@ -238,7 +257,23 @@ export class PushNotificationChannel implements NotificationChannelAdapter {
       data,
     }));
 
-    const { tickets } = await this.push.send(messages);
+    const log = (status: 'SENT' | 'FAILED') =>
+      this.messages?.record({
+        gymId: input.gymId,
+        userId: input.userId,
+        kind: input.kind ?? input.category,
+        channel: 'PUSH',
+        status,
+        subject: input.title,
+        body: input.body,
+      });
+    let tickets: ExpoPushTicket[];
+    try {
+      ({ tickets } = await this.push.send(messages));
+    } catch (error) {
+      await log('FAILED');
+      throw error;
+    }
 
     // Expo returns tickets 1:1 (and in order) with the messages posted, so a
     // ticket's index maps back to the token it was sent to. Prune the ones Expo
@@ -247,6 +282,8 @@ export class PushNotificationChannel implements NotificationChannelAdapter {
 
     // A batch delivery has no single id; reference the first accepted ticket.
     const firstOk = tickets.find((t) => t.status === 'ok' && t.id);
+    // One line per notification, not per device: it reached them if any device took it.
+    await log(tickets.some((t) => t.status === 'ok') ? 'SENT' : 'FAILED');
     return { channel: this.channel, ref: firstOk?.id ?? null };
   }
 

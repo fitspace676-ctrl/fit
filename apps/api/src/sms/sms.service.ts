@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { SenderClient } from '../integrations/sender/sender-client';
+import { MessageLogService, type MessageLogContext } from '../mail/message-log.service';
 import { normalizeGeorgianMobile } from './normalize-phone';
 
 export type SmsResult =
@@ -13,6 +14,8 @@ export class SmsService {
   constructor(
     private readonly integrations: IntegrationsService,
     private readonly sender: SenderClient,
+    // Optional so the hand-built specs need no log; `MailModule` provides it.
+    @Optional() private readonly messages?: MessageLogService,
   ) {}
 
   async isEnabled(gymId: string): Promise<boolean> {
@@ -25,6 +28,8 @@ export class SmsService {
       to: string | null | undefined;
       content: string;
       kind: 'informational' | 'advertising';
+      /** The account the number belongs to, so the message shows in their history. */
+      log?: Omit<MessageLogContext, 'gymId'>;
     },
   ): Promise<SmsResult> {
     const key = await this.integrations.getActiveSenderKey(gymId);
@@ -38,6 +43,16 @@ export class SmsService {
       content,
       smsno: input.kind === 'advertising' ? 1 : 2,
     });
+    if (input.log) {
+      await this.messages?.record({
+        ...input.log,
+        gymId,
+        channel: 'SMS',
+        status: result.ok ? 'SENT' : 'FAILED',
+        recipient: destination,
+        body: content,
+      });
+    }
     return result.ok
       ? { status: 'sent', messageId: result.messageId }
       : { status: 'failed', reason: result.reason };

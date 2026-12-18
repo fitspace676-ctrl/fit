@@ -448,6 +448,7 @@ describe('MarketingService.sendCampaign', () => {
           Promise.resolve(
             Array.from({ length: members }, (_, i) => ({
               id: `m-${i}`,
+              userId: `user-${i + 1}`,
               status: 'ACTIVE',
               joinedAt: new Date(),
               dateOfBirth: null,
@@ -549,6 +550,7 @@ describe('MarketingService.sendCampaign', () => {
       to: null,
       content: 'Hi Nino',
       kind: 'advertising',
+      log: { userId: 'user-1', kind: 'CAMPAIGN' },
     });
     expect(mailer.send).not.toHaveBeenCalled();
   });

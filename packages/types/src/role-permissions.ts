@@ -997,8 +997,8 @@ export const PERMISSION_MATRIX_SECTIONS: readonly PermissionMatrixSection[] = [
       },
       {
         // A member's own PT credits, and selling them more. Separate from the plan
-        // catalogue above: a receptionist sells PT packages without being able to
-        // change what a PT package is.
+        // catalogue above, so a gym can let a role sell PT packages without being
+        // able to change what a PT package is.
         resource: 'ptPackages',
         labelKey: 'permissions.resources.ptPackages',
         label: 'PT packages & credits',

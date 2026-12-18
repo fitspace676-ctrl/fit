@@ -529,6 +529,7 @@ describe('AutomationExecutorService — push and task delivery', () => {
       gymId: 'gym-1',
       userId: 'user-1',
       category: 'SYSTEM',
+      kind: 'AUTOMATION',
       title: 'Hi Nino',
       body: 'Welcome, Nino!',
       channels: ['PUSH', 'IN_APP'],
@@ -1247,6 +1248,7 @@ describe('Automation SMS delivery', () => {
       to: '+995599123456',
       content: 'Hi Nino',
       kind: 'informational',
+      log: { userId: 'user-1', kind: 'AUTOMATION' },
     });
     expect(runCreate.mock.calls[0]?.[0]?.data).toMatchObject({ status, detail });
   });

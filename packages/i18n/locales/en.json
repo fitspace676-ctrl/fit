@@ -1236,12 +1236,6 @@
           "members": "Members"
         },
         "servicesEmpty": "No active services to sell yet.",
-        "pager": {
-          "label": "Pages",
-          "page": "Page {page} of {pageCount}",
-          "previous": "Previous",
-          "next": "Next"
-        },
         "servicesNoMatch": "No services match that.",
         "ptTitle": "Personal session: {staff}",
         "membersOwing": "Owes {amount}",
@@ -2181,7 +2175,8 @@
         "membership": "Membership",
         "purchases": "Purchases",
         "access": "Access Log",
-        "notesTasks": "Notes & Tasks"
+        "notesTasks": "Notes & Tasks",
+        "messages": "Messages"
       },
       "errors": {
         "loadMembers": "Could not load members ({status}): {message}",
@@ -2251,6 +2246,41 @@
         "joined": "Joined from {from} to {to}",
         "clear": "Show all members",
         "count": "· {count, plural, one {# member} other {# members}}"
+      },
+      "messages": {
+        "title": "Message history",
+        "hint": "Everything the gym has sent this member.",
+        "channelLabel": "Channel",
+        "all": "All",
+        "period": "Period",
+        "allTime": "All time",
+        "lastDays": "Last {days} days",
+        "empty": "No messages yet.",
+        "noMatch": "No messages match this filter.",
+        "loading": "Loading…",
+        "hidden": "The text is not kept because it carried a code or a sign-in link.",
+        "notAuthorized": "You are not allowed to see this.",
+        "loadFailed": "The history could not be loaded. Please try again.",
+        "channels": {
+          "SMS": "SMS",
+          "EMAIL": "Email",
+          "PUSH": "Push",
+          "IN_APP": "In app"
+        },
+        "kinds": {
+          "ACCOUNT": "Account",
+          "BOOKING": "Booking",
+          "BILLING": "Billing",
+          "SYSTEM": "System",
+          "AUTOMATION": "Automation",
+          "CAMPAIGN": "Campaign",
+          "DIRECT": "Personal email"
+        },
+        "more": "Show all",
+        "less": "Show less",
+        "statuses": {
+          "FAILED": "Not sent"
+        }
       }
     },
     "trainers": {
@@ -5876,6 +5906,12 @@
           "delete": "Delete person"
         }
       }
+    },
+    "listPager": {
+      "label": "Pages",
+      "page": "Page {page} of {pageCount}",
+      "previous": "Previous",
+      "next": "Next"
     }
   },
   "auth": {

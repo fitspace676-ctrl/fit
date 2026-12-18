@@ -57,8 +57,8 @@ export class AdminCreditPacksController {
 
   /**
    * `PATCH /admin/members/:id/credit-packs/:packId` - move the day the member's
-   * pack lapses. Gated like editing the packs themselves, not like selling them:
-   * a free extension is the gym's decision, not the till's.
+   * pack lapses. Gated like editing the packs themselves, not like selling them,
+   * so a gym can let a role sell packs without letting it extend them for free.
    */
   @Patch('members/:id/credit-packs/:packId')
   @HttpCode(HttpStatus.OK)

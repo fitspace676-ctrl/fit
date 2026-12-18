@@ -36,6 +36,8 @@ import type {
   CreateMemberResponse,
   CreateMemberTaskInput,
   GetMemberResponse,
+  ListMemberMessagesQuery,
+  ListMemberMessagesResponse,
   ListMembersQuery,
   MemberListFocus,
   ListMembersResponse,
@@ -611,6 +613,13 @@ export class MembersService {
           to: email,
           from: emailFrom(gymName),
           ...buildMemberWelcomeEmail(buildPasswordResetUrl(token, gym?.slug), gymName, locale),
+          // The mail carries a set-your-password link.
+          log: {
+            gymId: this.tenant.gymId,
+            userId: created.userId,
+            kind: 'ACCOUNT',
+            secret: true,
+          },
         });
         if (!result.sent)
           this.logger.warn(
@@ -1181,6 +1190,53 @@ export class MembersService {
     return this.getMember(id);
   }
 
+  /** One page of what the gym sent this member, across every channel, newest first. */
+  async listMessages(
+    id: string,
+    query: ListMemberMessagesQuery,
+  ): Promise<ListMemberMessagesResponse> {
+    // A trashed member's page still opens, so their history does too.
+    const member = await this.prisma.client.gymMember.findFirst({
+      where: { id, role: Role.MEMBER },
+      select: { userId: true },
+    });
+    if (!member) {
+      throw new NotFoundException({ message: 'Member not found', code: 'MEMBER_NOT_FOUND' });
+    }
+    const where: Prisma.MessageLogWhereInput = {
+      gymId: this.tenant.gymId,
+      userId: member.userId,
+      ...(query.channel ? { channel: query.channel } : {}),
+      ...(query.days ? { createdAt: { gte: new Date(Date.now() - query.days * 86_400_000) } } : {}),
+    };
+    const [rows, total] = await Promise.all([
+      this.prisma.client.messageLog.findMany({
+        where,
+        select: {
+          id: true,
+          channel: true,
+          kind: true,
+          status: true,
+          recipient: true,
+          subject: true,
+          body: true,
+          createdAt: true,
+        },
+        // A push and its in-app twin share a moment; `id` keeps the pages stable.
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+      this.prisma.client.messageLog.count({ where }),
+    ]);
+    return {
+      data: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })),
+      total,
+      page: query.page,
+      limit: query.limit,
+    };
+  }
+
   /**
    * Send a one-off staff email to a member. Resolves the live member + recipient
    * address, runs a final merge-field interpolation pass over the (already
@@ -1196,6 +1252,7 @@ export class MembersService {
       where: { id, role: Role.MEMBER, deletedAt: null },
       select: {
         id: true,
+        userId: true,
         status: true,
         joinedAt: true,
         dateOfBirth: true,
@@ -1261,6 +1318,7 @@ export class MembersService {
       subject,
       html,
       text: body,
+      log: { gymId: this.tenant.gymId, userId: member.userId, kind: 'DIRECT' },
     });
     if (!sent) {
       throw new ServiceUnavailableException({

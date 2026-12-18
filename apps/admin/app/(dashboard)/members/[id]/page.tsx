@@ -680,6 +680,7 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
         canSellCredits={canSellCredits}
         canExtendPacks={canExtendPacks}
         canMarkPaid={canMarkPaid}
+        canReadMessages={canReadBilling}
         creditPacks={creditPacks}
       />
     </div>

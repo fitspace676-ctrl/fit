@@ -306,6 +306,7 @@ describe('OrdersService.sendReceipt', () => {
         website: null,
       },
       'en',
+      undefined,
     );
   });
 
@@ -325,6 +326,7 @@ describe('OrdersService.sendReceipt', () => {
         website: null,
       },
       'en',
+      undefined,
     );
   });
 
@@ -353,7 +355,17 @@ describe('OrdersService.sendReceipt', () => {
         website: 'downtown.example',
       },
       'en',
+      undefined,
     );
+  });
+
+  it("files the receipt in the member's history when the address is theirs", async () => {
+    const { service, sendReceiptEmail } = setup({ staff: { userId: 'user-7' } as never });
+    await service.sendReceipt(input);
+    expect(sendReceiptEmail.mock.calls[0]?.[5 as never]).toEqual({
+      gymId: 'gym-1',
+      userId: 'user-7',
+    });
   });
 
   it('reports delivered:false when email delivery is unconfigured', async () => {

@@ -53,6 +53,7 @@ export class MeAccountService {
         await tx.pushToken.deleteMany({ where: { userId } });
         await tx.cart.deleteMany({ where: { userId } });
         await tx.notificationPreference.deleteMany({ where: { userId } });
+        await tx.messageLog.deleteMany({ where: { userId } });
         // The billing worker already honours this flag at the paid period's end.
         await tx.subscription.updateMany({
           where: { member: { userId }, status: { in: ['ACTIVE', 'TRIAL', 'PAST_DUE', 'FROZEN'] } },

@@ -28,6 +28,7 @@ import {
   extendMemberSubscriptionAction,
   unfreezeMemberSubscriptionAction,
 } from '../actions';
+import { MessagesPanel } from './messages-panel';
 import { addDays, zonedDayStart, zonedIsoDate, zonedToday } from '../../classes/schedule/week';
 import { useGymTimeZone } from '@/components/gym-timezone';
 import { createDateTimeFormat, createNumberFormat, defaultLocale } from '@fit/i18n';
@@ -36,8 +37,8 @@ import { createDateTimeFormat, createNumberFormat, defaultLocale } from '@fit/i1
 type T = ReturnType<typeof useTranslations>;
 
 /**
- * The detail page's tab keys — the reference's seven-tab member experience, ported
- * onto our data. Labels come from `memberTabs.<key>`.
+ * The detail page's tab keys — the reference's member experience, ported onto our
+ * data, plus the message history. Labels come from `memberTabs.<key>`.
  */
 const TABS = [
   'overview',
@@ -47,6 +48,7 @@ const TABS = [
   'invoices',
   'purchases',
   'access',
+  'messages',
 ] as const;
 type Tab = (typeof TABS)[number];
 
@@ -772,6 +774,7 @@ export function MemberTabs({
   canSellCredits,
   canExtendPacks,
   canMarkPaid = false,
+  canReadMessages = false,
   creditPacks,
 }: {
   member: MemberDetail;
@@ -783,6 +786,8 @@ export function MemberTabs({
   canExtendPacks: boolean;
   /** `BillingManage` - mark an unpaid invoice paid. */
   canMarkPaid?: boolean;
+  /** `MemberPaymentRead` - the messages quote debts and prices. */
+  canReadMessages?: boolean;
   creditPacks: CreditPackSummary[];
 }) {
   const t = useTranslations('admin.members');
@@ -793,7 +798,7 @@ export function MemberTabs({
   return (
     <div {...stylex.props(styles.wrap)}>
       <div role="tablist" {...stylex.props(styles.tablist)}>
-        {TABS.map((tab) => {
+        {TABS.filter((tab) => tab !== 'messages' || canReadMessages).map((tab) => {
           const isActive = tab === active;
           return (
             <button
@@ -834,6 +839,7 @@ export function MemberTabs({
         )}
         {active === 'purchases' && <PurchasesPanel member={member} t={t} locale={locale} />}
         {active === 'access' && <AccessLogPanel member={member} t={t} locale={locale} />}
+        {active === 'messages' && <MessagesPanel memberId={member.id} />}
       </div>
     </div>
   );
