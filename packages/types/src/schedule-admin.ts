@@ -233,3 +233,14 @@ export type AdminBookMemberData = z.infer<typeof adminBookMemberSchema>;
  * exactly like the cancel and promote actions.
  */
 export type BookMemberOntoClassResponse = AdminClassInstanceDetail;
+
+/**
+ * `GET /admin/schedule/my-trainer` — who the caller is on the coaching roster.
+ * `trainerId` is their coach profile (what classes are assigned to) and `staffId`
+ * the staff record behind it (what service slots are assigned to). Both are `null`
+ * for staff with no coach profile.
+ */
+export interface MyScheduleTrainerResponse {
+  trainerId: string | null;
+  staffId: string | null;
+}

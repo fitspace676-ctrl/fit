@@ -45,6 +45,7 @@ import { TenantContext } from '../common/tenant/tenant.context';
 import { PrismaService } from '../prisma/prisma.service';
 import { atLocation } from '../common/location-filter.util';
 import { assertNoGroupClass } from '../common/trainer-clash';
+import { ServiceSessionNotices } from './service-session-notices';
 import {
   bookablePacks,
   findPayingPack,
@@ -118,6 +119,7 @@ export class ServiceSessionsService {
     @Optional()
     @Inject(REQUEST_ACCESS_RESOLVER)
     private readonly access: RequestAccessResolver = sharedRequestAccessResolver(),
+    @Optional() private readonly notices?: ServiceSessionNotices,
   ) {}
 
   // ── Admin ────────────────────────────────────────────────────────────────
@@ -484,6 +486,8 @@ export class ServiceSessionsService {
   async book(id: string): Promise<BookServiceSessionResult> {
     const memberId = await this.requireCallerMembership();
     await this.claim(id, memberId);
+    // The coach hears about a booking the member made; not awaited, never fatal.
+    void this.notices?.notifyCoach('booked', id, memberId);
     const row = await this.prisma.client.serviceSession.findFirst({
       where: { id },
       select: SESSION_SELECT,
@@ -551,6 +555,7 @@ export class ServiceSessionsService {
       });
     });
     this.dispatch(AutomationTriggerType.pt_session_cancelled, id, { cancelled_by: 'member' });
+    void this.notices?.notifyCoach('cancelled', id, memberId);
     const row = await this.prisma.client.serviceSession.findFirst({
       where: { id },
       select: SESSION_SELECT,
