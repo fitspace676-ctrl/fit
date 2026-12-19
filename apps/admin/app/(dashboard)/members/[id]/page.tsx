@@ -32,6 +32,7 @@ import { BookingBlockAction } from './booking-block-action';
 import { MemberActions } from './member-actions';
 import { MemberTabs } from './member-tabs';
 import { EmailMemberDrawer } from './email-member-drawer';
+import { SmsMemberDrawer } from './sms-member-drawer';
 import { createDateTimeFormat, createNumberFormat, defaultLocale } from '@fit/i18n';
 
 /** Translator for the `admin.members` namespace (from `getTranslations`). */
@@ -95,6 +96,7 @@ const styles = stylex.create({
     justifyContent: 'space-between',
     gap: '0.75rem',
   },
+  contact: { display: 'flex', gap: '0.5rem' },
   breadcrumb: {
     display: 'flex',
     alignItems: 'center',
@@ -551,12 +553,20 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
           <span {...stylex.props(styles.crumbCurrent)}>{member.name}</span>
         </nav>
         {canWrite ? (
-          <EmailMemberDrawer
-            memberId={member.id}
-            memberName={member.name}
-            memberEmail={member.email}
-            mergeValues={emailMergeValues(member, locale, timeZone)}
-          />
+          <div {...stylex.props(styles.contact)}>
+            <SmsMemberDrawer
+              memberId={member.id}
+              memberName={member.name}
+              memberPhone={member.phone}
+              canReadMessages={canReadBilling}
+            />
+            <EmailMemberDrawer
+              memberId={member.id}
+              memberName={member.name}
+              memberEmail={member.email}
+              mergeValues={emailMergeValues(member, locale, timeZone)}
+            />
+          </div>
         ) : null}
       </div>
 

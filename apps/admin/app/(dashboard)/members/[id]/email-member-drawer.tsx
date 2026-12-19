@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { interpolateMergeFields, type EmailTemplateOption, type MergeValues } from '@fit/types';
 import { Button, Drawer, Field, TextareaField } from '@fit/ui-kit';
 import { Icon, useToast } from '@/components/ui';
+import { announceMessageSent } from './messages-panel';
 import { listEmailTemplatesAction, sendMemberEmailAction } from '../actions';
 
 const styles = stylex.create({
@@ -219,6 +220,7 @@ export function EmailMemberDrawer({
       });
       if (result.ok) {
         toast(t('email.toastSent', { name: memberName }), { tone: 'success', icon: 'check' });
+        announceMessageSent();
         handleClose();
       } else {
         toast(result.error, { tone: 'danger', icon: 'info' });

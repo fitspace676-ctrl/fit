@@ -13,6 +13,7 @@ import {
   type ExtendSubscriptionResponse,
   roleHasPermission,
   sendMemberEmailSchema,
+  sendMemberSmsSchema,
   updateMemberCreditPackSchema,
   updateMemberSchema,
   type BulkExportMembersInput,
@@ -25,6 +26,7 @@ import {
   type ListMemberMessagesQuery,
   type ListMemberMessagesResponse,
   type SendMemberEmailInput,
+  type SendMemberSmsInput,
   type UpdateMemberInput,
 } from '@fit/types';
 import { consoleCan } from '@/lib/console-permissions';
@@ -48,6 +50,7 @@ import {
   resetMemberPasswordToPersonalId,
   restoreMember,
   sendMemberEmail,
+  sendMemberSms,
   trashMember,
   unfreezeMemberSubscription,
   updateMember,
@@ -174,6 +177,10 @@ function toMessage(error: unknown, t: Translator): string {
     if (error.message === 'EMAIL_SEND_FAILED') {
       return t('email.sendFailed');
     }
+    if (error.message === 'SMS_NOT_CONFIGURED') return t('sms.notConfigured');
+    if (error.message === 'MEMBER_PHONE_INVALID') return t('sms.invalidPhone');
+    if (error.message === 'SMS_UNCONFIRMED') return t('sms.unconfirmed');
+    if (error.message === 'SMS_SEND_FAILED') return t('sms.sendFailed');
     return t('errors.requestFailed', { status: error.status, message: error.message });
   }
   return error instanceof Error ? error.message : t('errors.unexpected');
@@ -556,6 +563,27 @@ export async function sendMemberEmailAction(
   try {
     const { sent } = await sendMemberEmail(memberId, parsed.data);
     return { ok: true, data: { sent } };
+  } catch (error) {
+    return { ok: false, error: toMessage(error, t) };
+  }
+}
+
+/** Text a member. `MemberWrite`, like the email beside it. */
+export async function sendMemberSmsAction(
+  memberId: string,
+  input: SendMemberSmsInput,
+): Promise<ActionResult> {
+  const t = await getTranslations('admin.members');
+  if (!(await requireMemberWrite())) {
+    return { ok: false, error: t('errors.notAuthorized') };
+  }
+  const parsed = sendMemberSmsSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: t('errors.invalidDetails') };
+  }
+  try {
+    await sendMemberSms(memberId, parsed.data);
+    return { ok: true, data: undefined };
   } catch (error) {
     return { ok: false, error: toMessage(error, t) };
   }

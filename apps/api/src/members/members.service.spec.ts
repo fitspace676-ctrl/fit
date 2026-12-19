@@ -11,6 +11,7 @@ import type {
 } from '@fit/types';
 import * as argon2 from 'argon2';
 import { MembersService } from './members.service';
+import type { SmsResult } from '../sms/sms.service';
 import type { AutomationExecutorService } from '../automation/automation-executor.service';
 import type { GymMemberIntakeService } from '../gyms/gym-member-intake.service';
 import type { LoyaltyPointsService } from '../loyalty/loyalty-points.service';
@@ -338,8 +339,12 @@ function setup(overrides?: {
 
   const service = new MembersService(prisma, tenant, automation, loyalty, mailer, intake);
   const redisSet = vi.fn(() => Promise.resolve('OK'));
-  Object.assign(service, { redis: { client: { set: redisSet } } });
+  const smsSend = vi.fn<(gymId: string, input: unknown) => Promise<SmsResult>>(() =>
+    Promise.resolve({ status: 'sent', messageId: 'sms-1' }),
+  );
+  Object.assign(service, { redis: { client: { set: redisSet } }, sms: { send: smsSend } });
   return {
+    smsSend,
     service,
     subscriptionFindFirst,
     userUpdateMany,
@@ -2248,6 +2253,50 @@ describe('MembersService.sendMemberEmail', () => {
       service.sendMemberEmail('gm-1', { subject: 'Hi', body: 'There' }),
     ).rejects.toMatchObject({ response: { code: 'EMAIL_NOT_CONFIGURED' } });
     expect(mailerSend).not.toHaveBeenCalled();
+  });
+});
+
+describe('MembersService.sendMemberSms', () => {
+  const member = (phone: string | null = '+995 555 10 20 30') => {
+    const found = row({ user: { name: 'Davit', email: 'davit@example.com', phone } });
+    found.user.credentials = [{ name: 'Local Davit', phone }];
+    return found;
+  };
+
+  it("texts the number on file here, filled in for the member, and files it as staff's own", async () => {
+    const { service, smsSend } = setup({ findFirst: member() });
+    await expect(
+      service.sendMemberSms('gm-1', { body: 'Hi {{member_full_name}}' }),
+    ).resolves.toEqual({ sent: true });
+    expect(smsSend).toHaveBeenCalledWith('gym-1', {
+      to: '+995 555 10 20 30',
+      content: 'Hi Local Davit',
+      kind: 'informational',
+      log: { userId: member().userId, kind: 'DIRECT' },
+    });
+  });
+
+  it.each([
+    [{ status: 'skipped', reason: 'not_configured' }, 503, 'SMS_NOT_CONFIGURED'],
+    [{ status: 'skipped', reason: 'invalid_phone' }, 422, 'MEMBER_PHONE_INVALID'],
+    [{ status: 'failed', reason: 'rejected' }, 422, 'SMS_SEND_FAILED'],
+    // Not "failed": the text may have arrived, so staff must not simply resend.
+    [{ status: 'failed', reason: 'unreachable' }, 503, 'SMS_UNCONFIRMED'],
+  ] as const)('never reports %o as sent', async (result, status, code) => {
+    const { service, smsSend } = setup({ findFirst: member() });
+    smsSend.mockResolvedValue(result);
+    await expect(service.sendMemberSms('gm-1', { body: 'Hi' })).rejects.toMatchObject({
+      status,
+      response: { code },
+    });
+  });
+
+  it('404s an unknown member and sends nothing', async () => {
+    const { service, smsSend } = setup({ findFirst: null });
+    await expect(service.sendMemberSms('missing', { body: 'Hi' })).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(smsSend).not.toHaveBeenCalled();
   });
 });
 
