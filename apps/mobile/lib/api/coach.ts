@@ -199,12 +199,18 @@ export async function getCoachAvailability(
 
 /** Members matching `search`, by name. The gym's roster within the coach's branch. */
 export async function searchMembers(
-  params: { search: string; limit: number },
+  params: { search: string; limit: number; page?: number },
   options: FetchOptions = {},
 ): Promise<ListMembersResponse> {
   return apiJson<ListMembersResponse>(coachPath(COACH_ENDPOINTS.searchMembers), {
     method: COACH_ENDPOINTS.searchMembers.method,
-    query: { search: params.search, limit: params.limit, sort: 'name', dir: 'asc' },
+    query: {
+      search: params.search,
+      limit: params.limit,
+      page: params.page,
+      sort: 'name',
+      dir: 'asc',
+    },
     signal: options.signal,
   });
 }

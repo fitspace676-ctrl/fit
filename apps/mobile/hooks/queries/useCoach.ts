@@ -190,19 +190,24 @@ export function useCoachAvailability(trainerId: string | null) {
 export function memberSearchQueryOptions(
   gymId: string | null,
   search: string,
+  page = 1,
 ): UseQueryOptions<ListMembersResponse> {
   const scope = gymScope(gymId);
   const term = search.trim();
   return {
-    queryKey: coachKeys.memberSearch(scope.gymId, term),
-    queryFn: ({ signal }) => searchMembers({ search: term, limit: MEMBER_SEARCH_LIMIT }, { signal }),
+    queryKey:
+      page === 1
+        ? coachKeys.memberSearch(scope.gymId, term)
+        : [...coachKeys.memberSearch(scope.gymId, term), page],
+    queryFn: ({ signal }) =>
+      searchMembers({ search: term, limit: MEMBER_SEARCH_LIMIT, page }, { signal }),
     // One or two letters match most of a roster; the list is not worth reading.
     enabled: scope.enabled && term.length >= MEMBER_SEARCH_MIN,
   };
 }
 
-export function useMemberSearch(search: string) {
-  return useQuery(memberSearchQueryOptions(useGymId(), search));
+export function useMemberSearch(search: string, page = 1) {
+  return useQuery(memberSearchQueryOptions(useGymId(), search, page));
 }
 
 export function coachMemberQueryOptions(

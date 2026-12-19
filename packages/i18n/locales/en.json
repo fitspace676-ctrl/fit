@@ -7880,7 +7880,7 @@
     },
     "clients": {
       "title": "Clients",
-      "mineTitle": "My clients",
+      "mineTitle": "My PT clients",
       "mineEmpty": "Members who book a session with you appear here.",
       "sessions": "{count} sessions",
       "sessionsOne": "{count} session",
@@ -7891,7 +7891,11 @@
       "resultsTitle": "Members",
       "hint": "Type at least 2 letters to search the gym's members.",
       "empty": "No members match.",
-      "open": "Open {name}"
+      "open": "Open {name}",
+      "loading": "Loading…",
+      "noNext": "No upcoming session",
+      "previous": "Previous results",
+      "nextPage": "Next results"
     },
     "member": {
       "title": "Member",
@@ -7933,6 +7937,24 @@
         "saved": "Note saved",
         "error": "Could not save the note. Try again.",
         "by": "{author}, {date}"
+      },
+      "noEmail": "No email",
+      "linkError": "Could not open this contact. Please try again.",
+      "recentBookings": "Recent classes",
+      "status": {
+        "active": "Active",
+        "invited": "Invited",
+        "suspended": "Suspended",
+        "frozen": "Paused",
+        "cancelled": "Cancelled",
+        "expired": "Expired",
+        "trial": "Trial",
+        "booked": "Booked",
+        "attended": "Attended",
+        "completed": "Completed",
+        "noShow": "No-show",
+        "waitlisted": "Waitlisted",
+        "unknown": "Status unavailable"
       }
     },
     "profile": {
