@@ -130,6 +130,7 @@ export class SubscriptionFreezeService {
         where: { id },
         select: {
           id: true,
+          gymId: true,
           memberId: true,
           planId: true,
           status: true,
@@ -181,6 +182,21 @@ export class SubscriptionFreezeService {
       if (claimed.count === 0) {
         throw new ConflictException({ code: 'SUBSCRIPTION_CHANGED' });
       }
+      // A membership bought to follow this one starts where this one ended; move it
+      // with the new end, as a resume and a renewal do, so the two do not overlap
+      // and the member keeps the days they were given.
+      await pushUpcoming(
+        tx,
+        {
+          id,
+          gymId: subscription.gymId,
+          memberId: subscription.memberId,
+          planId: subscription.planId,
+          from: subscription.currentPeriodEnd,
+          end: newPeriodEnd,
+        },
+        now,
+      );
       await tx.auditLog.create({
         data: {
           gymId,

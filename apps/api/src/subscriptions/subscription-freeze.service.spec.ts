@@ -55,6 +55,13 @@ function setup(overrides?: {
   claimCount?: number;
   /** What the row looks like on the re-read after a claim that did not land. */
   afterRace?: SubscriptionRecord | null;
+  /** Memberships bought to follow this one (none by default). */
+  upcoming?: {
+    id: string;
+    planId: string | null;
+    currentPeriodStart: Date;
+    currentPeriodEnd: Date;
+  }[];
 }) {
   const memberFindFirst = vi.fn(() =>
     Promise.resolve(overrides?.member === undefined ? { id: 'member-1' } : overrides.member),
@@ -84,8 +91,8 @@ function setup(overrides?: {
       findFirst: subscriptionFindFirst,
       update: subscriptionUpdate,
       updateMany: subscriptionUpdateMany,
-      // Nothing bought to follow it.
-      findMany: vi.fn(() => Promise.resolve([])),
+      // Nothing bought to follow it, unless a test says so.
+      findMany: vi.fn(() => Promise.resolve(overrides?.upcoming ?? [])),
     },
     gym: { findFirst: gymFindFirst },
     // Interactive transaction: run the callback against the same scoped client.
@@ -569,6 +576,30 @@ describe('SubscriptionFreezeService.extendForStaff', () => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
   }
+
+  it('moves a membership bought to follow this one by the days given', async () => {
+    clock();
+    const { service, subscriptionUpdateMany } = setup({
+      upcoming: [
+        {
+          id: 'sub-next',
+          planId: 'plan-other',
+          currentPeriodStart: new Date('2026-07-01T00:00:00.000Z'),
+          currentPeriodEnd: new Date('2026-07-31T00:00:00.000Z'),
+        },
+      ],
+    });
+
+    await service.extendForStaff('sub-1', { days: 10 });
+
+    expect(subscriptionUpdateMany).toHaveBeenLastCalledWith({
+      where: { id: 'sub-next' },
+      data: {
+        currentPeriodStart: new Date('2026-07-11T00:00:00.000Z'),
+        currentPeriodEnd: new Date('2026-08-10T00:00:00.000Z'),
+      },
+    });
+  });
 
   it('extends an active future period from its end and audits the grant', async () => {
     clock();
