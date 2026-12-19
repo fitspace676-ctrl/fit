@@ -1,4 +1,6 @@
 #!/usr/bin/env tsx
+// Mobile ENDPOINTS and COACH_ENDPOINTS now share lib/api/endpoints.ts;
+// check-mobile-endpoints checks each against this manifest with its own role.
 /**
  * Builds a manifest of every HTTP route `apps/api` exposes, as
  * `{ method, path, auth }`, by walking the TypeScript AST of every

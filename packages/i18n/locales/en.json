@@ -7692,7 +7692,9 @@
       "notLinkedBody": "Your account is not linked to a coach profile. Ask the owner or a manager to add you under Trainers.",
       "minutes": "{count} min",
       "you": "You",
-      "close": "Close"
+      "close": "Close",
+      "offlineTitle": "You are offline",
+      "offlineBody": "Reconnect to refresh your schedule or save changes."
     },
     "today": {
       "title": "Today",
@@ -7724,7 +7726,8 @@
       "phase": {
         "now": "Now",
         "next": "Next"
-      }
+      },
+      "greeting": "Hello, {name}"
     },
     "schedule": {
       "title": "Schedule",
@@ -7895,7 +7898,8 @@
       "loading": "Loading…",
       "noNext": "No upcoming session",
       "previous": "Previous results",
-      "nextPage": "Next results"
+      "nextPage": "Next results",
+      "sessionsOther": "{count} sessions"
     },
     "member": {
       "title": "Member",
@@ -8003,7 +8007,15 @@
           "rateLimited": "Too many attempts. Wait a little and try again.",
           "generic": "Could not change the password. Try again."
         }
-      }
+      },
+      "language": "Language",
+      "selected": "Selected",
+      "phone": "Phone",
+      "save": "Save",
+      "saved": "Profile saved",
+      "notificationsEmpty": "No notifications yet.",
+      "notificationReadError": "Could not mark this read. Try again.",
+      "unread": "Unread"
     },
     "staffNotice": {
       "title": "This app is for members and coaches",

@@ -86,7 +86,7 @@ interface Target {
 
 const TARGETS: readonly Target[] = [
   { file: 'apps/mobile/lib/api/endpoints.ts', constName: 'ENDPOINTS', role: 'MEMBER' },
-  { file: 'apps/mobile/lib/api/coach-endpoints.ts', constName: 'COACH_ENDPOINTS', role: 'TRAINER' },
+  { file: 'apps/mobile/lib/api/endpoints.ts', constName: 'COACH_ENDPOINTS', role: 'TRAINER' },
 ];
 
 /** `--file <path>` checks one table (the member one, unless `--const`/`--role` say otherwise). */
@@ -520,7 +520,10 @@ function check(target: Target): boolean {
           ? shape('roles', route.auth.roles ?? [])
           : route.auth.kind === 'any-permissions'
             ? shape('any', route.auth.permissionValues ?? [])
-            : shape('all', route.auth.kind === 'permissions' ? (route.auth.permissionValues ?? []) : []);
+            : shape(
+                'all',
+                route.auth.kind === 'permissions' ? (route.auth.permissionValues ?? []) : [],
+              );
       if (declaredShape !== actualShape) {
         mismatched.push({
           entry,

@@ -21,23 +21,15 @@ import type {
 } from '@fit/types';
 
 import { apiJson } from '../http/api-client';
-import { COACH_ENDPOINTS, type CoachEndpointSpec } from './coach-endpoints';
+import { COACH_ENDPOINTS as ENDPOINTS, endpointPath, type CoachEndpointSpec } from './endpoints';
 import type { FetchOptions } from './endpoints';
 
-const PLACEHOLDER = /:([A-Za-z0-9_]+)/g;
-
-/** Fill a coach route's `:name` placeholders. Refuses a missing one, as `endpointPath` does. */
+/** Shared encoding and missing-parameter checks for staff routes. */
 export function coachPath(
   endpoint: CoachEndpointSpec,
   params: Readonly<Record<string, string>> = {},
 ): string {
-  return endpoint.path.replace(PLACEHOLDER, (_match, name: string) => {
-    const value = params[name];
-    if (value === undefined || value.trim() === '') {
-      throw new Error(`Missing path parameter "${name}" for ${endpoint.method} ${endpoint.path}`);
-    }
-    return encodeURIComponent(value);
-  });
+  return endpointPath(endpoint, params);
 }
 
 /** A `from`/`to` pair of ISO instants. Both schedule lists cap it at 62 days. */
@@ -57,15 +49,15 @@ export interface MyPermissions {
 // ── Who the coach is ───────────────────────────────────────────────────────
 
 export async function getMyCoach(options: FetchOptions = {}): Promise<MyScheduleTrainerResponse> {
-  return apiJson<MyScheduleTrainerResponse>(coachPath(COACH_ENDPOINTS.getMyCoach), {
-    method: COACH_ENDPOINTS.getMyCoach.method,
+  return apiJson<MyScheduleTrainerResponse>(coachPath(ENDPOINTS.getMyCoach), {
+    method: ENDPOINTS.getMyCoach.method,
     signal: options.signal,
   });
 }
 
 export async function getMyPermissions(options: FetchOptions = {}): Promise<MyPermissions> {
-  return apiJson<MyPermissions>(coachPath(COACH_ENDPOINTS.getMyPermissions), {
-    method: COACH_ENDPOINTS.getMyPermissions.method,
+  return apiJson<MyPermissions>(coachPath(ENDPOINTS.getMyPermissions), {
+    method: ENDPOINTS.getMyPermissions.method,
     signal: options.signal,
   });
 }
@@ -77,8 +69,8 @@ export async function listSchedule(
   params: CoachWindow & { trainerId?: string | undefined },
   options: FetchOptions = {},
 ): Promise<{ instances: AdminScheduleInstance[] }> {
-  return apiJson<{ instances: AdminScheduleInstance[] }>(coachPath(COACH_ENDPOINTS.listSchedule), {
-    method: COACH_ENDPOINTS.listSchedule.method,
+  return apiJson<{ instances: AdminScheduleInstance[] }>(coachPath(ENDPOINTS.listSchedule), {
+    method: ENDPOINTS.listSchedule.method,
     query: { from: params.from, to: params.to, trainerId: params.trainerId },
     signal: options.signal,
   });
@@ -89,8 +81,8 @@ export async function getClassInstance(
   options: FetchOptions = {},
 ): Promise<AdminClassInstanceDetail> {
   return apiJson<AdminClassInstanceDetail>(
-    coachPath(COACH_ENDPOINTS.getClassInstance, { id: params.id }),
-    { method: COACH_ENDPOINTS.getClassInstance.method, signal: options.signal },
+    coachPath(ENDPOINTS.getClassInstance, { id: params.id }),
+    { method: ENDPOINTS.getClassInstance.method, signal: options.signal },
   );
 }
 
@@ -99,8 +91,8 @@ export async function markAttendance(
   input: { id: string; entries: readonly { bookingId: string; status: AttendanceStatus }[] },
   options: FetchOptions = {},
 ): Promise<unknown> {
-  return apiJson<unknown>(coachPath(COACH_ENDPOINTS.markAttendance, { id: input.id }), {
-    method: COACH_ENDPOINTS.markAttendance.method,
+  return apiJson<unknown>(coachPath(ENDPOINTS.markAttendance, { id: input.id }), {
+    method: ENDPOINTS.markAttendance.method,
     json: { entries: input.entries },
     signal: options.signal,
   });
@@ -113,8 +105,8 @@ export async function listSlots(
   params: CoachWindow & { staffId?: string | undefined },
   options: FetchOptions = {},
 ): Promise<{ sessions: AdminServiceSession[] }> {
-  return apiJson<{ sessions: AdminServiceSession[] }>(coachPath(COACH_ENDPOINTS.listSlots), {
-    method: COACH_ENDPOINTS.listSlots.method,
+  return apiJson<{ sessions: AdminServiceSession[] }>(coachPath(ENDPOINTS.listSlots), {
+    method: ENDPOINTS.listSlots.method,
     query: { from: params.from, to: params.to, staffId: params.staffId },
     signal: options.signal,
   });
@@ -123,8 +115,8 @@ export async function listSlots(
 export async function listOwnServices(
   options: FetchOptions = {},
 ): Promise<{ services: AdminOwnService[] }> {
-  return apiJson<{ services: AdminOwnService[] }>(coachPath(COACH_ENDPOINTS.listOwnServices), {
-    method: COACH_ENDPOINTS.listOwnServices.method,
+  return apiJson<{ services: AdminOwnService[] }>(coachPath(ENDPOINTS.listOwnServices), {
+    method: ENDPOINTS.listOwnServices.method,
     signal: options.signal,
   });
 }
@@ -133,8 +125,8 @@ export async function openSlot(
   input: CreateServiceSessionInput,
   options: FetchOptions = {},
 ): Promise<AdminServiceSession> {
-  return apiJson<AdminServiceSession>(coachPath(COACH_ENDPOINTS.openSlot), {
-    method: COACH_ENDPOINTS.openSlot.method,
+  return apiJson<AdminServiceSession>(coachPath(ENDPOINTS.openSlot), {
+    method: ENDPOINTS.openSlot.method,
     json: input,
     signal: options.signal,
   });
@@ -144,22 +136,19 @@ export async function bookSlotForMember(
   input: { id: string; memberId: string },
   options: FetchOptions = {},
 ): Promise<AdminServiceSession> {
-  return apiJson<AdminServiceSession>(
-    coachPath(COACH_ENDPOINTS.bookSlotForMember, { id: input.id }),
-    {
-      method: COACH_ENDPOINTS.bookSlotForMember.method,
-      json: { memberId: input.memberId },
-      signal: options.signal,
-    },
-  );
+  return apiJson<AdminServiceSession>(coachPath(ENDPOINTS.bookSlotForMember, { id: input.id }), {
+    method: ENDPOINTS.bookSlotForMember.method,
+    json: { memberId: input.memberId },
+    signal: options.signal,
+  });
 }
 
 /** The four status changes a coach makes to a slot, by the route that makes each. */
 export const SLOT_ACTIONS = {
-  cancel: COACH_ENDPOINTS.cancelSlot,
-  complete: COACH_ENDPOINTS.completeSlot,
-  noShow: COACH_ENDPOINTS.markSlotNoShow,
-  reopen: COACH_ENDPOINTS.reopenSlot,
+  cancel: ENDPOINTS.cancelSlot,
+  complete: ENDPOINTS.completeSlot,
+  noShow: ENDPOINTS.markSlotNoShow,
+  reopen: ENDPOINTS.reopenSlot,
 } as const;
 
 export type SlotAction = keyof typeof SLOT_ACTIONS;
@@ -182,8 +171,8 @@ export async function listCoachClients(
   options: FetchOptions = {},
 ): Promise<ListTrainerClientsResponse> {
   return apiJson<ListTrainerClientsResponse>(
-    coachPath(COACH_ENDPOINTS.listCoachClients, { id: params.trainerId }),
-    { method: COACH_ENDPOINTS.listCoachClients.method, signal: options.signal },
+    coachPath(ENDPOINTS.listCoachClients, { id: params.trainerId }),
+    { method: ENDPOINTS.listCoachClients.method, signal: options.signal },
   );
 }
 
@@ -192,8 +181,8 @@ export async function getCoachAvailability(
   options: FetchOptions = {},
 ): Promise<TrainerAvailabilityResponse> {
   return apiJson<TrainerAvailabilityResponse>(
-    coachPath(COACH_ENDPOINTS.getCoachAvailability, { id: params.trainerId }),
-    { method: COACH_ENDPOINTS.getCoachAvailability.method, signal: options.signal },
+    coachPath(ENDPOINTS.getCoachAvailability, { id: params.trainerId }),
+    { method: ENDPOINTS.getCoachAvailability.method, signal: options.signal },
   );
 }
 
@@ -202,8 +191,8 @@ export async function searchMembers(
   params: { search: string; limit: number; page?: number },
   options: FetchOptions = {},
 ): Promise<ListMembersResponse> {
-  return apiJson<ListMembersResponse>(coachPath(COACH_ENDPOINTS.searchMembers), {
-    method: COACH_ENDPOINTS.searchMembers.method,
+  return apiJson<ListMembersResponse>(coachPath(ENDPOINTS.searchMembers), {
+    method: ENDPOINTS.searchMembers.method,
     query: {
       search: params.search,
       limit: params.limit,
@@ -219,8 +208,8 @@ export async function getMember(
   params: { id: string },
   options: FetchOptions = {},
 ): Promise<GetMemberResponse> {
-  return apiJson<GetMemberResponse>(coachPath(COACH_ENDPOINTS.getMember, { id: params.id }), {
-    method: COACH_ENDPOINTS.getMember.method,
+  return apiJson<GetMemberResponse>(coachPath(ENDPOINTS.getMember, { id: params.id }), {
+    method: ENDPOINTS.getMember.method,
     signal: options.signal,
   });
 }
@@ -230,8 +219,8 @@ export async function addMemberNote(
   input: { id: string; body: string },
   options: FetchOptions = {},
 ): Promise<GetMemberResponse> {
-  return apiJson<GetMemberResponse>(coachPath(COACH_ENDPOINTS.addMemberNote, { id: input.id }), {
-    method: COACH_ENDPOINTS.addMemberNote.method,
+  return apiJson<GetMemberResponse>(coachPath(ENDPOINTS.addMemberNote, { id: input.id }), {
+    method: ENDPOINTS.addMemberNote.method,
     json: { body: input.body },
     signal: options.signal,
   });
@@ -247,8 +236,8 @@ export async function changeMyPassword(
   input: { currentPassword: string; password: string; refreshToken: string },
   options: FetchOptions = {},
 ): Promise<{ success: true }> {
-  return apiJson<{ success: true }>(coachPath(COACH_ENDPOINTS.changeMyPassword), {
-    method: COACH_ENDPOINTS.changeMyPassword.method,
+  return apiJson<{ success: true }>(coachPath(ENDPOINTS.changeMyPassword), {
+    method: ENDPOINTS.changeMyPassword.method,
     json: input,
     signal: options.signal,
   });

@@ -150,8 +150,9 @@ describe('the member slice', () => {
     // A membership bought for a later day (`member.membership.startsOn`, `.nextBought` and
     // `.plan.start*` / `.heldUntil` / `.scheduledTitle` / `.errStartDate`, 9 keys): → 1315.
     // + the start choice (`.plan.startWhen`, `.plan.startChoice.*`), − `.startAfter`: → 1318.
-    expect(enKeys).toHaveLength(1318);
-    expect(kaKeys).toHaveLength(1318);
+    // Coach shell, its profile copy and complete session plural pair.
+    expect(enKeys).toHaveLength(1579);
+    expect(kaKeys).toHaveLength(1579);
   });
 });
 
@@ -216,6 +217,7 @@ describe('plural pairs', () => {
       'billing.credits.sessions',
       'classes.card.spotsLeft',
       'classes.listView.items',
+      'coach.clients.sessions',
       'member.profile.mobile.pt.sessionsLeft',
       'training.packages.sessions',
     ]);
