@@ -14,13 +14,13 @@ jest.mock('expo-notifications', () => ({
     mockListener = listener;
     return { remove: mockRemove };
   },
-  clearLastNotificationResponseAsync: () => mockClear(),
-  getLastNotificationResponseAsync: () => mockLast(),
+  clearLastNotificationResponseAsync: () => mockClear() as unknown,
+  getLastNotificationResponseAsync: () => mockLast() as unknown,
 }));
 function response(href: string, id = 'notice-1'): NotificationResponse {
   return {
     notification: { request: { identifier: id, content: { data: { href } } } },
-  } as NotificationResponse;
+  } as unknown as NotificationResponse;
 }
 beforeEach(() => {
   mockPush.mockClear();

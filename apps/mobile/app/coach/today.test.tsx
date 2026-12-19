@@ -16,10 +16,10 @@ const mockClasses = jest.fn();
 const mockSlots = jest.fn();
 const mockClients = jest.fn();
 jest.mock('../../lib/api/coach', () => ({
-  getMyCoach: (...args: unknown[]) => mockIdentity(...args),
-  listSchedule: (...args: unknown[]) => mockClasses(...args),
-  listSlots: (...args: unknown[]) => mockSlots(...args),
-  listCoachClients: (...args: unknown[]) => mockClients(...args),
+  getMyCoach: (...args: unknown[]) => mockIdentity(...args) as unknown,
+  listSchedule: (...args: unknown[]) => mockClasses(...args) as unknown,
+  listSlots: (...args: unknown[]) => mockSlots(...args) as unknown,
+  listCoachClients: (...args: unknown[]) => mockClients(...args) as unknown,
 }));
 jest.mock('../../lib/api/me', () => ({
   getMyProfile: () =>
@@ -151,7 +151,10 @@ it('offers pull-to-refresh for the agenda', async () => {
   await screen.findByTestId('coach-agenda-class-class-test');
   const before = mockClasses.mock.calls.length;
   act(() => {
-    screen.getByTestId('coach-today-scroll').props.refreshControl.props.onRefresh();
+    const scroll = screen.getByTestId('coach-today-scroll') as unknown as {
+      props: { refreshControl: { props: { onRefresh: () => void } } };
+    };
+    scroll.props.refreshControl.props.onRefresh();
   });
   await waitFor(() => expect(mockClasses.mock.calls.length).toBeGreaterThan(before));
 });

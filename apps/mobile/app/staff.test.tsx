@@ -4,7 +4,11 @@ import { renderApp } from '../test-support/render';
 import StaffNotice from './staff';
 
 const mockSignOut = jest.fn().mockResolvedValue(undefined);
-jest.mock('../lib/auth/session', () => ({ signOut: () => mockSignOut() }));
+// Only sign-out is replaced: the screen's providers still read the real session store.
+jest.mock('../lib/auth/session', () => ({
+  ...jest.requireActual<Record<string, unknown>>('../lib/auth/session'),
+  signOut: () => mockSignOut() as unknown,
+}));
 
 beforeEach(() => mockSignOut.mockClear());
 it.each(['en', 'ka'] as const)('explains the console-only account in %s', async (locale) => {

@@ -162,8 +162,8 @@ describe('class roster', () => {
     ['before start', 'trainer-a', Date.parse('2027-01-11T08:00:00Z')],
     ['another coach', 'trainer-b', Date.parse('2027-01-11T12:00:00Z')],
   ])('disables attendance for %s', (_reason, trainerId, now) => {
-    mockIdentity.trainerId = trainerId as string;
-    mockNow = now as number;
+    mockIdentity.trainerId = trainerId;
+    mockNow = now;
     const screen = render(<ClassDetail />);
     const attended = screen.getByRole('button', { name: 'Mark Sam Example as came' });
     expect(attended).toBeDisabled();

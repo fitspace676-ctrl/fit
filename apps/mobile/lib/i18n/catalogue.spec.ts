@@ -151,8 +151,8 @@ describe('the member slice', () => {
     // `.plan.start*` / `.heldUntil` / `.scheduledTitle` / `.errStartDate`, 9 keys): → 1315.
     // + the start choice (`.plan.startWhen`, `.plan.startChoice.*`), − `.startAfter`: → 1318.
     // Coach shell, its profile copy and complete session plural pair.
-    expect(enKeys).toHaveLength(1579);
-    expect(kaKeys).toHaveLength(1579);
+    expect(enKeys).toHaveLength(1611);
+    expect(kaKeys).toHaveLength(1611);
   });
 });
 

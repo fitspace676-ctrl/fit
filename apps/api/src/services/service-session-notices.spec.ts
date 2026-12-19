@@ -45,8 +45,9 @@ describe('coach session notices', () => {
           title: event === 'booked' ? 'New booking' : 'Booking cancelled',
         }),
       );
-      expect(send.mock.calls[0]?.[0].body).toContain('Nino Example');
-      expect(send.mock.calls[0]?.[0].body).toContain('12:30');
+      const sent = send.mock.calls[0]?.[0] as { body: string };
+      expect(sent.body).toContain('Nino Example');
+      expect(sent.body).toContain('12:30');
     },
   );
   it('uses the gym language for Georgian notices', async () => {
