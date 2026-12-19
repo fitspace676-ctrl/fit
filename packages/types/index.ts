@@ -37,6 +37,7 @@ export * from './src/marketing-merge-fields';
 export * from './src/me';
 export * from './src/members';
 export * from './src/member-messages';
+export * from './src/member-sms';
 export * from './src/notifications';
 export * from './src/notifications-inbox';
 export * from './src/occupancy';

@@ -25,6 +25,7 @@ import {
   listMemberMessagesQuerySchema,
   listMembersQuerySchema,
   sendMemberEmailSchema,
+  sendMemberSmsSchema,
   updateMemberSchema,
   updateMemberTaskSchema,
   type BulkExportMembersResponse,
@@ -33,6 +34,7 @@ import {
   type ListMemberMessagesResponse,
   type ListMembersResponse,
   type SendMemberEmailResponse,
+  type SendMemberSmsResponse,
   setMemberKindSchema,
   type SetMemberStatusResponse,
   type UpdateMemberResponse,
@@ -260,6 +262,18 @@ export class MembersController {
     @Body() body: unknown,
   ): Promise<SendMemberEmailResponse> {
     return this.members.sendMemberEmail(id, parse(sendMemberEmailSchema, body));
+  }
+
+  /**
+   * `POST /members/:id/sms` - text the member from the gym's own SMS account, which
+   * pays for it. `503 SMS_NOT_CONFIGURED` while SMS is off, `422 MEMBER_PHONE_INVALID`
+   * without a Georgian mobile number on file.
+   */
+  @Post(':id/sms')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.MemberWrite)
+  async sendSms(@Param('id') id: string, @Body() body: unknown): Promise<SendMemberSmsResponse> {
+    return this.members.sendMemberSms(id, parse(sendMemberSmsSchema, body));
   }
 
   /**

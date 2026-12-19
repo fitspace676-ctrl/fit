@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AutomationModule } from '../automation/automation.module';
 import { GymsModule } from '../gyms/gyms.module';
 import { LoyaltyModule } from '../loyalty/loyalty.module';
+import { SmsModule } from '../sms/sms.module';
 import { MembersController } from './members.controller';
 import { MembersService } from './members.service';
 import { MemberPurgeService } from './member-purge.service';
@@ -28,7 +29,7 @@ import { MemberPurgeService } from './member-purge.service';
  * `RedisService` deps come from the app-wide `@Global` Prisma / Redis modules).
  */
 @Module({
-  imports: [AutomationModule, GymsModule, LoyaltyModule],
+  imports: [AutomationModule, GymsModule, LoyaltyModule, SmsModule],
   controllers: [MembersController],
   providers: [MembersService, MemberPurgeService],
 })

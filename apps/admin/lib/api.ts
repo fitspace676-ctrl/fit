@@ -179,6 +179,8 @@ import type {
   SetMemberStatusResponse,
   SendMemberEmailInput,
   SendMemberEmailResponse,
+  SendMemberSmsInput,
+  SendMemberSmsResponse,
   SetProductCategoryInput,
   SetProductCategoryResponse,
   SetProductStatusResponse,
@@ -536,6 +538,20 @@ export async function sendMemberEmail(
     cache: 'no-store',
   });
   return unwrap<SendMemberEmailResponse>(res);
+}
+
+/** `POST /members/:id/sms` - text the member from the gym's SMS account. */
+export async function sendMemberSms(
+  id: string,
+  input: SendMemberSmsInput,
+): Promise<SendMemberSmsResponse> {
+  const res = await fetch(`${apiBaseUrl()}/members/${encodeURIComponent(id)}/sms`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify(input),
+    cache: 'no-store',
+  });
+  return unwrap<SendMemberSmsResponse>(res);
 }
 
 /** `POST /members/:id/notes` — add a staff note; returns the fresh member detail. */

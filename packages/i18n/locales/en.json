@@ -2281,6 +2281,28 @@
         "statuses": {
           "FAILED": "Not sent"
         }
+      },
+      "sms": {
+        "button": "SMS",
+        "title": "Send an SMS",
+        "to": "{name} · {phone}",
+        "bodyLabel": "Message",
+        "bodyPlaceholder": "Write an SMS…",
+        "send": "Send",
+        "sending": "Sending…",
+        "close": "Close",
+        "count": "{length}/{max} characters · {parts} SMS",
+        "cost": "Sent from the gym’s Sender.ge account. Replies do not arrive here.",
+        "historyLabel": "Recent SMS",
+        "noHistory": "No SMS has been sent to this member yet.",
+        "failed": "Not sent",
+        "hidden": "A code or a link; the text is not kept",
+        "sent": "SMS sent to {name}",
+        "noPhone": "This member has no phone number. Add one under Edit.",
+        "invalidPhone": "SMS can only go to a Georgian mobile number. Check the member’s number.",
+        "notConfigured": "SMS is off. Turn it on under Integrations, “SMS · Sender.ge”.",
+        "unconfirmed": "Sender.ge did not answer. The SMS may still have arrived, so check before sending again.",
+        "sendFailed": "Sender.ge did not accept the SMS. Check the account balance."
       }
     },
     "trainers": {

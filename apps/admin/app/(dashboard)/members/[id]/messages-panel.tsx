@@ -10,6 +10,13 @@ import { ListPager } from '@/components/list-pager';
 import { useGymTimeZone } from '@/components/gym-timezone';
 import { fetchMemberMessagesAction } from '../actions';
 
+const SENT_EVENT = 'member-message-sent';
+
+/** Tell an open history that a message just went out from this page. */
+export function announceMessageSent(): void {
+  window.dispatchEvent(new Event(SENT_EVENT));
+}
+
 const PAGE_SIZE = 20;
 const CHANNELS: readonly MessageChannel[] = ['SMS', 'EMAIL', 'PUSH', 'IN_APP'];
 const PERIODS = [7, 30, 90, 365] as const;
@@ -89,6 +96,13 @@ export function MessagesPanel({ memberId }: { memberId: string }) {
   const [result, setResult] = useState<ListMemberMessagesResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sentCount, setSentCount] = useState(0);
+
+  useEffect(() => {
+    const refresh = (): void => setSentCount((count) => count + 1);
+    window.addEventListener(SENT_EVENT, refresh);
+    return () => window.removeEventListener(SENT_EVENT, refresh);
+  }, []);
 
   useEffect(() => {
     // A slow answer to the previous filter must not overwrite the current one.
@@ -110,7 +124,7 @@ export function MessagesPanel({ memberId }: { memberId: string }) {
     return () => {
       current = false;
     };
-  }, [memberId, channel, days, page, t]);
+  }, [memberId, channel, days, page, sentCount, t]);
 
   return (
     <Card padding="none" xstyle={styles.card}>

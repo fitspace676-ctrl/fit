@@ -11,6 +11,7 @@ import {
   Logger,
   NotFoundException,
   ServiceUnavailableException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { contactEmail, isPlaceholderEmail, placeholderEmail } from '../common/directory-identity';
 import { randomUUID } from 'node:crypto';
@@ -59,6 +60,8 @@ import type {
   MemberTaskEntry,
   SendMemberEmailInput,
   SendMemberEmailResponse,
+  SendMemberSmsInput,
+  SendMemberSmsResponse,
   SetMemberStatusResponse,
   UpdateMemberInput,
   UpdateMemberTaskInput,
@@ -86,6 +89,7 @@ import { findDefaultLocationId } from '../locations/default-location';
 import { LoyaltyPointsService } from '../loyalty/loyalty-points.service';
 import { env } from '../config/env';
 import { RedisService } from '../redis/redis.service';
+import { SmsService } from '../sms/sms.service';
 import { buildPasswordResetUrl } from '../auth/email.service';
 import { memberRealm } from '../auth/account-realm';
 import { buildMemberWelcomeEmail } from '../mail/member-welcome';
@@ -385,6 +389,7 @@ function focusWhere(
 export class MembersService {
   private readonly logger = new Logger(MembersService.name);
   @Inject(RedisService) private readonly redis!: RedisService;
+  @Inject(SmsService) private readonly sms!: SmsService;
   @Inject(GymLocaleService) private readonly locales!: GymLocaleService;
 
   constructor(
@@ -1248,6 +1253,88 @@ export class MembersService {
    * is enforced at the controller.
    */
   async sendMemberEmail(id: string, input: SendMemberEmailInput): Promise<SendMemberEmailResponse> {
+    const member = await this.findRecipient(id);
+
+    // Fail loud (not a silent "sent") when outbound mail is disabled — this is the
+    // dev/preview default until a `RESEND_API_KEY` is set.
+    if (!this.mailer.isConfigured) {
+      throw new ServiceUnavailableException({
+        message: 'Email delivery is not configured yet.',
+        code: 'EMAIL_NOT_CONFIGURED',
+      });
+    }
+
+    const { gymName, language, values } = await this.recipientMergeValues(member);
+    const subject = interpolateMergeFields(input.subject, values);
+    const body = interpolateMergeFields(input.body, values);
+
+    const locale = resolveEmailLocale(language);
+    const html = renderBrandedEmail({
+      locale,
+      senderName: escapeHtml(gymName),
+      heading: escapeHtml(subject),
+      contentHtml: renderEmailParagraphs(body),
+      footerNote: escapeHtml(emailStrings(locale).shell.sentBy(gymName)),
+    });
+
+    const { sent } = await this.mailer.send({
+      to: member.user.email,
+      from: emailFrom(gymName),
+      subject,
+      html,
+      text: body,
+      log: { gymId: this.tenant.gymId, userId: member.userId, kind: 'DIRECT' },
+    });
+    if (!sent) {
+      throw new ServiceUnavailableException({
+        message: 'The email could not be sent. Please try again.',
+        code: 'EMAIL_SEND_FAILED',
+      });
+    }
+    return { sent: true };
+  }
+
+  /**
+   * Text a member from their page. It goes out on the gym's own Sender.ge account and
+   * is logged in their message history by {@link SmsService}. An unanswered request
+   * gets its own code: the text may have arrived, so staff should not just resend.
+   */
+  async sendMemberSms(id: string, input: SendMemberSmsInput): Promise<SendMemberSmsResponse> {
+    const member = await this.findRecipient(id);
+    const { values } = await this.recipientMergeValues(member);
+    const result = await this.sms.send(this.tenant.gymId, {
+      to: memberDisplayFields(member).phone,
+      content: interpolateMergeFields(input.body, values),
+      kind: 'informational',
+      log: { userId: member.userId, kind: 'DIRECT' },
+    });
+    if (result.status === 'sent') return { sent: true };
+    switch (result.reason) {
+      case 'not_configured':
+        throw new ServiceUnavailableException({
+          message: 'SMS is not connected or is turned off',
+          code: 'SMS_NOT_CONFIGURED',
+        });
+      case 'invalid_phone':
+        throw new UnprocessableEntityException({
+          message: 'The member has no Georgian mobile number',
+          code: 'MEMBER_PHONE_INVALID',
+        });
+      case 'unreachable':
+        throw new ServiceUnavailableException({
+          message: 'The SMS provider did not answer; the text may still have gone out',
+          code: 'SMS_UNCONFIRMED',
+        });
+      default:
+        throw new UnprocessableEntityException({
+          message: 'The SMS provider refused the text',
+          code: 'SMS_SEND_FAILED',
+        });
+    }
+  }
+
+  /** The live member a staff message is for, with everything its merge fields quote. */
+  private async findRecipient(id: string) {
     const member = await this.prisma.client.gymMember.findFirst({
       where: { id, role: Role.MEMBER, deletedAt: null },
       select: {
@@ -1281,16 +1368,11 @@ export class MembersService {
     if (!member) {
       throw new NotFoundException({ message: 'Member not found', code: 'MEMBER_NOT_FOUND' });
     }
+    return member;
+  }
 
-    // Fail loud (not a silent "sent") when outbound mail is disabled — this is the
-    // dev/preview default until a `RESEND_API_KEY` is set.
-    if (!this.mailer.isConfigured) {
-      throw new ServiceUnavailableException({
-        message: 'Email delivery is not configured yet.',
-        code: 'EMAIL_NOT_CONFIGURED',
-      });
-    }
-
+  /** What `{{…}}` tokens stand for in a message to this member. */
+  private async recipientMergeValues(member: Awaited<ReturnType<MembersService['findRecipient']>>) {
     const { gymName, business, language } = await this.resolveGymMergeContext();
     const values = buildMemberMergeValues({
       member: { ...member, user: { ...member.user, ...memberDisplayFields(member) } },
@@ -1300,33 +1382,7 @@ export class MembersService {
       pointsBalance: await this.pointsBalance(member.id),
       today: new Date(),
     });
-    const subject = interpolateMergeFields(input.subject, values);
-    const body = interpolateMergeFields(input.body, values);
-
-    const locale = resolveEmailLocale(language);
-    const html = renderBrandedEmail({
-      locale,
-      senderName: escapeHtml(gymName),
-      heading: escapeHtml(subject),
-      contentHtml: renderEmailParagraphs(body),
-      footerNote: escapeHtml(emailStrings(locale).shell.sentBy(gymName)),
-    });
-
-    const { sent } = await this.mailer.send({
-      to: member.user.email,
-      from: emailFrom(gymName),
-      subject,
-      html,
-      text: body,
-      log: { gymId: this.tenant.gymId, userId: member.userId, kind: 'DIRECT' },
-    });
-    if (!sent) {
-      throw new ServiceUnavailableException({
-        message: 'The email could not be sent. Please try again.',
-        code: 'EMAIL_SEND_FAILED',
-      });
-    }
-    return { sent: true };
+    return { gymName, language, values };
   }
 
   /**
