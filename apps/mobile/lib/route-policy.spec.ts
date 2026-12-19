@@ -326,15 +326,18 @@ describe('resolveRedirect — the full truth table', () => {
   });
 
   describe('signed in on a console-only staff account', () => {
-    it.each(['OWNER', 'MANAGER', 'RECEPTIONIST'])('%s reaches the notice and nothing else', (role) => {
-      const session: SessionState = { ...SIGNED_IN, role };
-      expect(resolveRedirect(STAFF_ROUTES.staffNotice, session, false)).toBeNull();
-      for (const segments of [...allRoutes, STAFF_ROUTES.coachToday]) {
-        expect(resolveRedirect(segments, session, true), segments.join('/')).toBe(
-          STAFF_NOTICE_ROUTE,
-        );
-      }
-    });
+    it.each(['OWNER', 'MANAGER', 'RECEPTIONIST'])(
+      '%s reaches the notice and nothing else',
+      (role) => {
+        const session: SessionState = { ...SIGNED_IN, role };
+        expect(resolveRedirect(STAFF_ROUTES.staffNotice, session, false)).toBeNull();
+        for (const segments of [...allRoutes, STAFF_ROUTES.coachToday]) {
+          expect(resolveRedirect(segments, session, true), segments.join('/')).toBe(
+            STAFF_NOTICE_ROUTE,
+          );
+        }
+      },
+    );
   });
 
   describe('a member and the staff routes', () => {

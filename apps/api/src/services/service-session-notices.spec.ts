@@ -4,15 +4,13 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { NotificationService } from '../notifications/notification.service';
 
 function setup(language = 'en') {
-  const session = vi
-    .fn()
-    .mockResolvedValue({
-      gymId: 'gym-test',
-      startsAt: new Date('2026-12-20T08:30:00Z'),
-      service: { name: 'Training' },
-      staff: { userId: 'coach-user' },
-      gym: { settings: { locale: { language, timezone: 'Asia/Tbilisi' } } },
-    });
+  const session = vi.fn().mockResolvedValue({
+    gymId: 'gym-test',
+    startsAt: new Date('2026-12-20T08:30:00Z'),
+    service: { name: 'Training' },
+    staff: { userId: 'coach-user' },
+    gym: { settings: { locale: { language, timezone: 'Asia/Tbilisi' } } },
+  });
   const member = vi
     .fn()
     .mockResolvedValue({ firstName: 'Nino', lastName: 'Example', user: { name: 'Example' } });
