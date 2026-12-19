@@ -72,7 +72,13 @@ export default function CoachToday() {
               ? t('coach.schedule.seats', { booked: item.booked, capacity: item.capacity })
               : (item.memberName ?? t('coach.schedule.openStatus'))
           }
-          onPress={() => router.push(`/coach/schedule/${item.kind}/${item.id}`)}
+          onPress={() =>
+            router.push(
+              item.kind === 'slot'
+                ? `/coach/schedule/slot/${encodeURIComponent(item.id)}?startsAt=${encodeURIComponent(item.startsAt)}`
+                : `/coach/schedule/class/${encodeURIComponent(item.id)}`,
+            )
+          }
           testID={`coach-agenda-${item.kind}-${item.id}`}
         />
       ))}

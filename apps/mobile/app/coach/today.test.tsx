@@ -89,7 +89,7 @@ it('renders the named coach, four figures and merged agenda from API data', asyn
   fireEvent.press(slotRow);
   expect(mockPush.mock.calls).toEqual([
     ['/coach/schedule/class/class-test'],
-    ['/coach/schedule/slot/slot-test'],
+    [`/coach/schedule/slot/slot-test?startsAt=${encodeURIComponent(SLOT.startsAt)}`],
   ]);
   expect(mockClasses).toHaveBeenCalledWith(
     expect.objectContaining({ trainerId: 'trainer-test' }),
