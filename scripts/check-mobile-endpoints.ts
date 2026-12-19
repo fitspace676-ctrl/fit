@@ -60,33 +60,60 @@ import ts from 'typescript';
 import {
   buildRouteManifest,
   isCallableBy,
-  memberPermissions,
   permissionValueMap,
+  rolePermissions,
   type RouteEntry,
 } from './build-route-manifest';
 
 const ROOT = process.cwd();
-const DEFAULT_ENDPOINTS_FILE = 'apps/mobile/lib/api/endpoints.ts';
-const ENDPOINTS_CONST = 'ENDPOINTS';
-const ROLE = 'MEMBER';
 
 /**
- * `--file <path>` points the check at a different table. Only for exercising the
- * guard against fixtures: a guard nobody has watched fail is a guard nobody
- * trusts, and injecting a bad entry into the real table to see the failure would
- * mean editing a file another work package owns. CI passes no argument.
+ * One endpoint table and the role that has to be able to call all of it.
+ *
+ * The app has two shells and so two tables: what a member's screens call, and
+ * what a coach's do. They are checked separately on purpose — a route a coach
+ * may call (`/admin/schedule`) is exactly the kind of entry the member table
+ * must never contain, and one merged table could not say which is which.
  */
-function endpointsFile(): string {
-  const argv = process.argv.slice(2);
-  const i = argv.indexOf('--file');
-  const override = i >= 0 ? argv[i + 1] : undefined;
-  return resolve(ROOT, override ?? DEFAULT_ENDPOINTS_FILE);
+interface Target {
+  /** Repo-relative path of the file declaring the table. */
+  file: string;
+  /** The exported `const` the table is declared as. */
+  constName: string;
+  /** The gym role whose permission set the table is checked against. */
+  role: string;
 }
 
-/** Property names an entry may use for each field; first match wins. */
+const TARGETS: readonly Target[] = [
+  { file: 'apps/mobile/lib/api/endpoints.ts', constName: 'ENDPOINTS', role: 'MEMBER' },
+  { file: 'apps/mobile/lib/api/coach-endpoints.ts', constName: 'COACH_ENDPOINTS', role: 'TRAINER' },
+];
+
+/** `--file <path>` checks one table (the member one, unless `--const`/`--role` say otherwise). */
+function targets(): Target[] {
+  const argv = process.argv.slice(2);
+  const arg = (name: string): string | undefined => {
+    const i = argv.indexOf(name);
+    return i >= 0 ? argv[i + 1] : undefined;
+  };
+  const file = arg('--file');
+  if (file === undefined) return [...TARGETS];
+  return [
+    {
+      file,
+      constName: arg('--const') ?? 'ENDPOINTS',
+      role: arg('--role') ?? 'MEMBER',
+    },
+  ];
+}
+
 const METHOD_KEYS = ['method', 'verb', 'httpMethod'];
 const PATH_KEYS = ['path', 'pattern', 'route', 'url', 'pathPattern'];
 const PERMISSION_KEYS = ['permission', 'permissions', 'auth', 'requires', 'requiredPermission'];
+/** `@RequireAnyPermissions(…)`: the entry lists the alternatives under `anyOf`. */
+const ANY_PERMISSION_KEYS = ['anyOf'];
+/** `@Roles(…)`: the entry lists the admitted roles under `roles`. */
+const ROLE_KEYS = ['roles'];
 
 interface MobileEndpoint {
   /** Dotted key path within `ENDPOINTS`, e.g. `shop.checkout`, or `[3]` for arrays. */
@@ -99,6 +126,10 @@ interface MobileEndpoint {
    * reads the API, not the table.
    */
   declared?: string[];
+  /** Declared under `anyOf` — one of these is enough. */
+  declaredAny?: string[];
+  /** Declared under `roles` — the route is role-gated, not permission-gated. */
+  declaredRoles?: string[];
   line: number;
 }
 
@@ -268,11 +299,15 @@ function collect(
       return;
     }
     const permExpr = findProperty(node, PERMISSION_KEYS);
+    const anyExpr = findProperty(node, ANY_PERMISSION_KEYS);
+    const rolesExpr = findProperty(node, ROLE_KEYS);
     result.entries.push({
       name: prefix || '<root>',
       method: method.toUpperCase(),
       path,
       declared: permExpr ? permissionList(permExpr) : undefined,
+      declaredAny: anyExpr ? permissionList(anyExpr) : undefined,
+      declaredRoles: rolesExpr ? permissionList(rolesExpr) : undefined,
       line: lineOf(node),
     });
     return;
@@ -287,7 +322,7 @@ function collect(
 }
 
 /** Read `export const ENDPOINTS = …` out of the mobile endpoint table. */
-function readEndpointTable(file: string): ParseResult | null {
+function readEndpointTable(file: string, constName: string): ParseResult | null {
   const source = ts.createSourceFile(
     file,
     readFileSync(file, 'utf8'),
@@ -302,7 +337,7 @@ function readEndpointTable(file: string): ParseResult | null {
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
-      node.name.text === ENDPOINTS_CONST &&
+      node.name.text === constName &&
       node.initializer
     ) {
       declaration = node.initializer;
@@ -341,6 +376,8 @@ function describe(route: RouteEntry): string {
       return 'public';
     case 'permissions':
       return `requires ${(route.auth.permissions ?? []).join(' + ')}`;
+    case 'any-permissions':
+      return `requires one of ${(route.auth.permissions ?? []).join(' | ')}`;
     case 'roles':
       return `@Roles(${(route.auth.roles ?? []).join(', ')})`;
     case 'cross-tenant':
@@ -367,8 +404,11 @@ function suggestions(entry: MobileEndpoint, routes: RouteEntry[]): string[] {
 
 /* ---------------------------------------------------------------------- main */
 
-function main(): void {
-  const file = endpointsFile();
+/** Check one table against the API. `true` when it passes (or has nothing to check yet). */
+function check(target: Target): boolean {
+  const ROLE = target.role;
+  const ENDPOINTS_CONST = target.constName;
+  const file = resolve(ROOT, target.file);
   const rel = relative(ROOT, file);
   // A `--file` fixture can live outside the repo; show its real path rather than
   // a wall of `../`.
@@ -379,11 +419,11 @@ function main(): void {
     console.log(
       '  This check starts enforcing as soon as that file lands (WP-7); it is a no-op until then.',
     );
-    return;
+    return true;
   }
 
   const manifest = buildRouteManifest();
-  const member = memberPermissions();
+  const member = rolePermissions(ROLE);
   const valueOf = permissionValueMap();
   const byKey = new Map<string, RouteEntry>();
   const wildcardMethods = new Map<string, RouteEntry>();
@@ -392,7 +432,7 @@ function main(): void {
     if (route.method === 'ALL') wildcardMethods.set(patternKey(route.path), route);
   }
 
-  const table = readEndpointTable(file);
+  const table = readEndpointTable(file, ENDPOINTS_CONST);
   if (!table) {
     console.error(`✗ ${relFile} exports no \`${ENDPOINTS_CONST}\` declaration.`);
     console.error(
@@ -400,7 +440,7 @@ function main(): void {
         `  and that a ${ROLE} may call. Export it as \`export const ${ENDPOINTS_CONST} = { … } as const;\`\n` +
         `  with each entry carrying a \`method\` and a \`path\`.`,
     );
-    process.exit(1);
+    return false;
   }
 
   if (table.unreadable.length > 0) {
@@ -412,7 +452,7 @@ function main(): void {
       '\n  Fix: keep method and path as literals. This table is a contract read from outside the\n' +
         '  module; a computed value cannot be checked and so cannot be trusted.\n',
     );
-    process.exit(1);
+    return false;
   }
 
   if (table.entries.length === 0) {
@@ -422,7 +462,7 @@ function main(): void {
         '  arrow function returning one). An unreadable table must not pass silently — that is\n' +
         '  how a check stops checking.',
     );
-    process.exit(1);
+    return false;
   }
 
   const missing: { entry: MobileEndpoint; hints: string[] }[] = [];
@@ -442,9 +482,9 @@ function main(): void {
     used.add(routeKey(route.method, route.path));
 
     // ---- Assertion 2: a MEMBER can actually call it.
-    if (!isCallableBy(route, member)) {
+    if (!isCallableBy(route, member, ROLE)) {
       const lacking =
-        route.auth.kind === 'permissions'
+        route.auth.kind === 'permissions' || route.auth.kind === 'any-permissions'
           ? (route.auth.permissions ?? []).filter((p) => !member.has(p))
           : [];
       forbidden.push({ entry, route, lacking });
@@ -452,16 +492,46 @@ function main(): void {
     }
 
     // ---- Assertion 2b: the entry's own claim agrees with the API.
-    if (entry.declared !== undefined) {
-      const declared = entry.declared.filter((d) => d !== 'public' && d !== 'none');
-      const declaredValues = new Set(declared.map((d) => valueOf.get(d) ?? d));
-      const actualValues = new Set(
-        route.auth.kind === 'permissions' ? (route.auth.permissionValues ?? []) : [],
-      );
-      const same =
-        declaredValues.size === actualValues.size &&
-        [...declaredValues].every((v) => actualValues.has(v));
-      if (!same) mismatched.push({ entry, route, declared });
+    //
+    // The claim has a SHAPE as well as a list: "all of these" (`permission`),
+    // "one of these" (`anyOf`) and "these roles" (`roles`) are three different
+    // policies, and an entry that lists the right names under the wrong key
+    // would read as a route the coach may call when the gym has left them only
+    // the other half of an any-of pair.
+    if (
+      entry.declared !== undefined ||
+      entry.declaredAny !== undefined ||
+      entry.declaredRoles !== undefined
+    ) {
+      const names = (list: string[] | undefined): string[] =>
+        (list ?? []).filter((d) => d !== 'public' && d !== 'none');
+      const shape = (kind: string, values: string[]): string =>
+        values.length === 0 ? 'public' : `${kind}:${[...new Set(values)].sort().join(',')}`;
+      const wire = (list: string[]): string[] => list.map((d) => valueOf.get(d) ?? d);
+
+      const declaredShape =
+        entry.declaredRoles !== undefined
+          ? shape('roles', names(entry.declaredRoles))
+          : entry.declaredAny !== undefined
+            ? shape('any', wire(names(entry.declaredAny)))
+            : shape('all', wire(names(entry.declared)));
+      const actualShape =
+        route.auth.kind === 'roles'
+          ? shape('roles', route.auth.roles ?? [])
+          : route.auth.kind === 'any-permissions'
+            ? shape('any', route.auth.permissionValues ?? [])
+            : shape('all', route.auth.kind === 'permissions' ? (route.auth.permissionValues ?? []) : []);
+      if (declaredShape !== actualShape) {
+        mismatched.push({
+          entry,
+          route,
+          declared: [
+            ...names(entry.declared),
+            ...names(entry.declaredAny).map((d) => `anyOf ${d}`),
+            ...names(entry.declaredRoles).map((d) => `role ${d}`),
+          ],
+        });
+      }
     }
   }
 
@@ -523,22 +593,24 @@ function main(): void {
     console.error('  Fix: the API is authoritative — correct the entry to match its route.\n');
   }
 
-  if (failed) process.exit(1);
+  if (failed) return false;
 
   // ---- Assertion 3: reverse direction, information only.
   const unconsumed = manifest.routes.filter(
-    (r) => isCallableBy(r, member) && !used.has(routeKey(r.method, r.path)),
+    (r) => isCallableBy(r, member, ROLE) && !used.has(routeKey(r.method, r.path)),
   );
 
   console.log(
-    `✓ All ${table.entries.length} mobile endpoints exist in the API and are callable by ${ROLE}.`,
+    `✓ All ${table.entries.length} endpoints in ${relFile} exist in the API and are callable by ${ROLE}.`,
   );
   console.log(
     `  Manifest: ${manifest.routes.length} routes / ${manifest.controllerFiles} controllers · ` +
-      `${manifest.routes.filter((r) => isCallableBy(r, member)).length} ${ROLE}-callable.`,
+      `${manifest.routes.filter((r) => isCallableBy(r, member, ROLE)).length} ${ROLE}-callable.`,
   );
 
-  if (unconsumed.length > 0) {
+  // The reverse list is the member app's adoption backlog. For a staff role it
+  // would be most of the console's API, which no phone screen is meant to reach.
+  if (unconsumed.length > 0 && ROLE === 'MEMBER') {
     console.log(
       `\n  ${unconsumed.length} ${ROLE}-callable route(s) have no mobile consumer (informational):`,
     );
@@ -552,6 +624,14 @@ function main(): void {
     console.log('\n  Routes the manifest walker could not resolve:');
     for (const w of manifest.warnings) console.log(`    ${w.file}:${w.line}  ${w.detail}`);
   }
+  return true;
+}
+
+function main(): void {
+  // Every table is checked before the exit code is decided, so one run reports
+  // everything that is wrong rather than the first table's share of it.
+  const results = targets().map((target) => check(target));
+  if (results.includes(false)) process.exit(1);
 }
 
 main();

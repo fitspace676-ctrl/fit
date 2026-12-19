@@ -4,11 +4,15 @@ import { describe, expect, it } from 'vitest';
 import type { SessionState } from './auth/session';
 import {
   AUTH_GROUP,
+  COACH_HOME_ROUTE,
+  COACH_SEGMENT,
   DEFAULT_POLICY,
   HOME_ROUTE,
   LOGIN_ROUTE,
   ONBOARDING_ROUTE,
   ROUTE_POLICY,
+  STAFF_NOTICE_ROUTE,
+  STAFF_NOTICE_SEGMENT,
   pathFromSegments,
   policyFor,
   resolveRedirect,
@@ -41,6 +45,17 @@ const SIGNED_IN: SessionState = {
 
 /** Signed in, but with no active gym membership — a real, reachable state. */
 const SIGNED_IN_NO_MEMBERSHIP: SessionState = { ...SIGNED_IN, gymId: null, role: null };
+
+/** A coach: a staff account with the `TRAINER` role. */
+const COACH: SessionState = { ...SIGNED_IN, userId: 'user_coach', role: 'TRAINER' };
+
+/** The staff routes, kept out of `ROUTES` because no member may stand on them. */
+const STAFF_ROUTES = {
+  coachToday: [COACH_SEGMENT, 'today'],
+  coachSlot: [COACH_SEGMENT, 'schedule', 'slot', '[id]'],
+  coachClient: [COACH_SEGMENT, 'clients', '[id]'],
+  staffNotice: [STAFF_NOTICE_SEGMENT],
+} as const;
 
 /** Every route shape the app has, one per policy and per zone. */
 const ROUTES = {
@@ -286,6 +301,59 @@ describe('resolveRedirect — the full truth table', () => {
         }
         expect(resolveRedirect(segments, SIGNED_IN, true), segments.join('/')).toBeNull();
       }
+    });
+  });
+
+  describe('signed in as a coach', () => {
+    it('stays anywhere under /coach, onboarded or not', () => {
+      for (const isComplete of [false, true]) {
+        expect(resolveRedirect(STAFF_ROUTES.coachToday, COACH, isComplete)).toBeNull();
+        expect(resolveRedirect(STAFF_ROUTES.coachSlot, COACH, isComplete)).toBeNull();
+        expect(resolveRedirect(STAFF_ROUTES.coachClient, COACH, isComplete)).toBeNull();
+      }
+    });
+
+    it('is sent to the coach home from every member, auth and intro route', () => {
+      for (const segments of [...allRoutes, STAFF_ROUTES.staffNotice]) {
+        for (const isComplete of [false, true]) {
+          expect(
+            resolveRedirect(segments, COACH, isComplete),
+            `${segments.join('/')} / onboarded=${String(isComplete)}`,
+          ).toBe(COACH_HOME_ROUTE);
+        }
+      }
+    });
+  });
+
+  describe('signed in on a console-only staff account', () => {
+    it.each(['OWNER', 'MANAGER', 'RECEPTIONIST'])('%s reaches the notice and nothing else', (role) => {
+      const session: SessionState = { ...SIGNED_IN, role };
+      expect(resolveRedirect(STAFF_ROUTES.staffNotice, session, false)).toBeNull();
+      for (const segments of [...allRoutes, STAFF_ROUTES.coachToday]) {
+        expect(resolveRedirect(segments, session, true), segments.join('/')).toBe(
+          STAFF_NOTICE_ROUTE,
+        );
+      }
+    });
+  });
+
+  describe('a member and the staff routes', () => {
+    it('is sent home from /coach and from the staff notice', () => {
+      for (const segments of Object.values(STAFF_ROUTES)) {
+        expect(resolveRedirect(segments, SIGNED_IN, true), segments.join('/')).toBe(HOME_ROUTE);
+      }
+    });
+
+    it('still sees the intro first', () => {
+      expect(resolveRedirect(STAFF_ROUTES.coachToday, SIGNED_IN, false)).toBe(
+        `/${ONBOARDING_ROUTE}`,
+      );
+    });
+
+    it('is asked to sign in when signed out', () => {
+      expect(resolveRedirect(STAFF_ROUTES.coachToday, SIGNED_OUT, true)).toBe(
+        `${LOGIN_ROUTE}?next=${encodeURIComponent('/coach/today')}`,
+      );
     });
   });
 

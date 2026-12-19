@@ -41,6 +41,7 @@ export const memberNamespaces = [
   'billing',
   'checkout',
   'classes',
+  'coach',
   'common',
   'errors',
   'member',

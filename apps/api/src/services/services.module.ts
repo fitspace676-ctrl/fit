@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AutomationModule } from '../automation/automation.module';
 import { InvoiceModule } from '../billing/invoice.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { PortalBranchModule } from '../common/portal-branch.module';
 import { GymsModule } from '../gyms/gyms.module';
 import { AdminServicesController } from './admin-services.controller';
@@ -12,6 +13,7 @@ import {
   MeServiceSessionsController,
   ServiceSlotsController,
 } from './service-sessions.controller';
+import { ServiceSessionNotices } from './service-session-notices';
 import { ServiceSessionsService } from './service-sessions.service';
 
 /**
@@ -24,7 +26,7 @@ import { ServiceSessionsService } from './service-sessions.service';
  * cancelled session fire its automation trigger (T12.5).
  */
 @Module({
-  imports: [AutomationModule, GymsModule, InvoiceModule, PortalBranchModule],
+  imports: [AutomationModule, GymsModule, InvoiceModule, NotificationsModule, PortalBranchModule],
   controllers: [
     AdminServicesController,
     ServicesController,
@@ -32,7 +34,7 @@ import { ServiceSessionsService } from './service-sessions.service';
     ServiceSlotsController,
     MeServiceSessionsController,
   ],
-  providers: [AdminServicesService, ServicesService, ServiceSessionsService],
+  providers: [AdminServicesService, ServicesService, ServiceSessionsService, ServiceSessionNotices],
   exports: [AdminServicesService],
 })
 export class ServicesModule {}

@@ -7670,5 +7670,324 @@
         "action": "Browse classes"
       }
     }
+  },
+  "coach": {
+    "nav": {
+      "today": "Today",
+      "schedule": "Schedule",
+      "clients": "Clients",
+      "profile": "Profile",
+      "primary": "Coach navigation"
+    },
+    "common": {
+      "eyebrow": "Coach",
+      "back": "Back",
+      "retry": "Try again",
+      "loadError": "Could not load this. Try again.",
+      "noAccessTitle": "Not available on your account",
+      "noAccessBody": "Your gym has switched this off for trainers. Ask the owner or a manager.",
+      "noBranchTitle": "No branch assigned yet",
+      "noBranchBody": "Ask the owner or a manager to assign you to a branch in the console. Until then the schedule and members stay closed.",
+      "notLinkedTitle": "No coach profile yet",
+      "notLinkedBody": "Your account is not linked to a coach profile. Ask the owner or a manager to add you under Trainers.",
+      "minutes": "{count} min",
+      "you": "You",
+      "close": "Close"
+    },
+    "today": {
+      "title": "Today",
+      "metrics": {
+        "classes": "Classes today",
+        "seats": "{booked} of {capacity} seats",
+        "noClasses": "No classes",
+        "sessions": "Sessions today",
+        "sessionsBooked": "{booked} booked",
+        "week": "Next 7 days",
+        "weekHours": "{hours} h on the floor",
+        "clients": "Clients",
+        "clientsUpcoming": "{count} with a session ahead"
+      },
+      "agenda": {
+        "title": "Today's schedule",
+        "empty": "Nothing on your schedule today."
+      },
+      "upcoming": {
+        "title": "Coming up",
+        "empty": "Nothing booked for the next 7 days.",
+        "seeAll": "Schedule"
+      },
+      "clients": {
+        "title": "My clients",
+        "seeAll": "All clients",
+        "empty": "Members who book a session with you appear here."
+      },
+      "phase": {
+        "now": "Now",
+        "next": "Next"
+      }
+    },
+    "schedule": {
+      "title": "Schedule",
+      "scopeLabel": "Whose schedule",
+      "scope": {
+        "mine": "Mine",
+        "all": "Everyone"
+      },
+      "previousWeek": "Previous week",
+      "nextWeek": "Next week",
+      "thisWeek": "This week",
+      "dayEmpty": "Nothing on this day.",
+      "dayEmptyMine": "You have nothing on this day.",
+      "dayCount": "{count} on the schedule",
+      "dayNone": "nothing scheduled",
+      "openSlot": "Open a slot",
+      "class": "Class",
+      "session": "Session",
+      "seats": "{booked}/{capacity}",
+      "openStatus": "Open",
+      "packOnly": "Pack",
+      "with": "with {name}",
+      "slotStatus": {
+        "OPEN": "Open",
+        "BOOKED": "Booked",
+        "COMPLETED": "Completed",
+        "CANCELLED": "Cancelled",
+        "NO_SHOW": "No show"
+      }
+    },
+    "class": {
+      "title": "Class",
+      "cancelled": "This class was cancelled.",
+      "missingTitle": "Class not found",
+      "missingBody": "It may have been removed from the schedule.",
+      "facts": {
+        "when": "When",
+        "coach": "Coach",
+        "place": "Where",
+        "seats": "Booked",
+        "waitlist": "Waitlist",
+        "noCoach": "Not assigned"
+      },
+      "roster": {
+        "title": "Booked",
+        "waitlistTitle": "Waitlist",
+        "empty": "No one has booked this class yet.",
+        "position": "No. {position}",
+        "attended": "Came",
+        "noShow": "No show",
+        "markAttended": "Mark {name} as came",
+        "markNoShow": "Mark {name} as no show"
+      },
+      "attendance": {
+        "afterStart": "You can mark who came once the class has started.",
+        "notYours": "Only the coach of this class marks who came.",
+        "saved": "Saved",
+        "error": "Could not save. Try again.",
+        "notStarted": "This class has not started yet.",
+        "notYoursError": "This is not your class."
+      }
+    },
+    "slot": {
+      "title": "Session",
+      "missingTitle": "Session not found",
+      "missingBody": "It may have been cancelled or moved.",
+      "facts": {
+        "when": "When",
+        "coach": "Coach",
+        "place": "Where",
+        "member": "Member",
+        "noMember": "Nobody yet",
+        "kind": "Type",
+        "single": "Single session",
+        "packOnly": "Pack holders only",
+        "pack": "Pack",
+        "packLeft": "{name}: {remaining} of {total} left",
+        "payment": "Payment",
+        "paid": "Paid",
+        "unpaid": "Not paid yet",
+        "notes": "Notes"
+      },
+      "notYours": "This session belongs to another coach.",
+      "waitingToStart": "You can mark it completed once it has started.",
+      "actions": {
+        "book": "Book a member",
+        "complete": "Completed",
+        "noShow": "No show",
+        "cancel": "Cancel session",
+        "reopen": "Undo"
+      },
+      "cancelSheet": {
+        "title": "Cancel this session?",
+        "noteOpen": "The slot is removed from your schedule.",
+        "noteBooked": "{name} loses this booking and an unpaid invoice for it is cancelled.",
+        "confirm": "Cancel session",
+        "keep": "Keep it",
+        "busy": "Cancelling…"
+      },
+      "toast": {
+        "booked": "Booked",
+        "completed": "Marked completed",
+        "noShow": "Marked no show",
+        "cancelled": "Session cancelled",
+        "reopened": "Back to booked"
+      },
+      "errors": {
+        "generic": "Could not do that. Try again.",
+        "taken": "Someone else just took this slot.",
+        "past": "This session has already started.",
+        "notStarted": "This session has not started yet.",
+        "statusChanged": "This session changed. Pull to refresh.",
+        "packRequired": "This member has no pack for this session.",
+        "notYours": "This session belongs to another coach.",
+        "memberNotFound": "That member was not found.",
+        "notFound": "This session no longer exists."
+      },
+      "pick": {
+        "title": "Book a member",
+        "search": "Search members",
+        "placeholder": "Name, phone or email",
+        "hint": "Type at least 2 letters.",
+        "empty": "No members match.",
+        "error": "Could not search. Try again.",
+        "book": "Book {name}"
+      }
+    },
+    "newSlot": {
+      "title": "Open a slot",
+      "subtitle": "Members can book it from the app.",
+      "service": "Service",
+      "noServicesTitle": "No services yet",
+      "noServicesBody": "A slot is opened on a service that is assigned to you. Ask the owner or a manager to add one in the console.",
+      "day": "Day",
+      "time": "Start time",
+      "timeHint": "24 hour clock, for example 18:30.",
+      "timeInvalid": "Enter a time like 18:30.",
+      "timePast": "Pick a time that has not passed.",
+      "packOnly": "Pack holders only",
+      "packOnlyHint": "Only members who hold a pack for this service see it. Off means a single paid session.",
+      "notes": "Notes",
+      "notesHint": "Only staff see this.",
+      "submit": "Open slot",
+      "busy": "Opening…",
+      "opened": "Slot opened",
+      "errors": {
+        "generic": "Could not open the slot. Try again.",
+        "busy": "You already have a session at this time.",
+        "hasClass": "You teach a class at this time.",
+        "notYours": "This service is not assigned to you.",
+        "location": "Your branch could not be used for this slot."
+      }
+    },
+    "clients": {
+      "title": "Clients",
+      "mineTitle": "My clients",
+      "mineEmpty": "Members who book a session with you appear here.",
+      "sessions": "{count} sessions",
+      "sessionsOne": "{count} session",
+      "next": "Next {date}",
+      "last": "Last {date}",
+      "search": "Search all members",
+      "placeholder": "Name, phone or email",
+      "resultsTitle": "Members",
+      "hint": "Type at least 2 letters to search the gym's members.",
+      "empty": "No members match.",
+      "open": "Open {name}"
+    },
+    "member": {
+      "title": "Member",
+      "missingTitle": "Member not found",
+      "missingBody": "This member may have been removed.",
+      "contact": "Contact",
+      "phone": "Phone",
+      "email": "Email",
+      "noPhone": "No phone",
+      "membership": "Membership",
+      "noPlan": "No membership",
+      "until": "Until {date}",
+      "startsOn": "Starts {date}",
+      "frozen": "Paused",
+      "visits": "Visits",
+      "lastVisit": "Last visit",
+      "never": "Never",
+      "since": "Member since",
+      "standing": {
+        "MEMBER": "Member",
+        "GUEST": "Guest",
+        "INACTIVE": "Inactive",
+        "FROZEN": "Paused"
+      },
+      "health": "Health and safety",
+      "medical": "Medical notes",
+      "noMedical": "Nothing recorded.",
+      "emergency": "Emergency contact",
+      "noEmergency": "Not given.",
+      "bookings": "Upcoming classes",
+      "noBookings": "No classes booked.",
+      "notes": {
+        "title": "Staff notes",
+        "empty": "No notes yet.",
+        "label": "Add a note",
+        "placeholder": "What should the team know?",
+        "add": "Save note",
+        "busy": "Saving…",
+        "saved": "Note saved",
+        "error": "Could not save the note. Try again.",
+        "by": "{author}, {date}"
+      }
+    },
+    "profile": {
+      "title": "Profile",
+      "account": "Account",
+      "edit": "Name, phone and photo",
+      "password": "Password",
+      "notifications": "Notifications",
+      "hours": "Working hours",
+      "preferences": "Preferences",
+      "signedInAs": "Signed in as {role}",
+      "version": "Version {version}",
+      "hoursScreen": {
+        "title": "Working hours",
+        "note": "Your gym sets these hours in the console. Ask a manager to change them.",
+        "dayOff": "Day off",
+        "days": {
+          "mon": "Monday",
+          "tue": "Tuesday",
+          "wed": "Wednesday",
+          "thu": "Thursday",
+          "fri": "Friday",
+          "sat": "Saturday",
+          "sun": "Sunday"
+        }
+      },
+      "passwordScreen": {
+        "title": "Password",
+        "subtitle": "Other devices are signed out when you change it.",
+        "current": "Current password",
+        "next": "New password",
+        "confirm": "Repeat the new password",
+        "hint": "At least {min} characters.",
+        "show": "Show",
+        "hide": "Hide",
+        "submit": "Change password",
+        "busy": "Changing…",
+        "saved": "Password changed",
+        "errors": {
+          "currentRequired": "Enter your current password.",
+          "tooShort": "The new password needs at least {min} characters.",
+          "mismatch": "The two new passwords do not match.",
+          "same": "The new password is the same as the current one.",
+          "wrongCurrent": "The current password is not correct.",
+          "invalid": "The new password is not accepted. Try a longer one.",
+          "rateLimited": "Too many attempts. Wait a little and try again.",
+          "generic": "Could not change the password. Try again."
+        }
+      }
+    },
+    "staffNotice": {
+      "title": "This app is for members and coaches",
+      "body": "Your {role} account runs the gym from the web console. Open the console in a browser to continue.",
+      "bodyNoRole": "Your account runs the gym from the web console. Open the console in a browser to continue.",
+      "signOut": "Sign out"
+    }
   }
 }

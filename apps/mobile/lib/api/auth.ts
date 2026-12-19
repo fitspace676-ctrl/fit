@@ -305,12 +305,19 @@ async function readJson(response: Response): Promise<unknown> {
 /** Build an {@link AuthApi} over the given transport. */
 export function createAuthApi(deps: AuthApiDeps): AuthApi {
   return {
+    // NO `audience`, and that is the difference from every other call here. A
+    // gym keeps two sets of accounts — members and staff — and a coach signs in
+    // to this app with a staff one. Naming `member` would answer a coach's
+    // correct password with `401`. With no audience the API checks the gym's
+    // member account first and its staff account second, so the password picks
+    // the account and one request does it (a second attempt on a `401` would
+    // spend the rate limiter twice for every member typo). The session's `role`
+    // claim then picks the shell — see `lib/auth/role.ts`.
+    //
+    // Registration, password recovery and the social sign-ins stay `member`:
+    // a staff account is created and recovered in the console.
     login: (input, options) =>
-      request(deps, '/auth/login', {
-        method: 'POST',
-        json: { ...input, audience: 'member' },
-        options,
-      }),
+      request(deps, '/auth/login', { method: 'POST', json: input, options }),
 
     // RegisterInput carries the gym resolved by the session layer, just like login.
     register: (input, options) =>

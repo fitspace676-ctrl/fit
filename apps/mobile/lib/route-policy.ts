@@ -42,6 +42,7 @@
 // `resolveRedirect` therefore never reads `gymId`, and the spec asserts that by
 // running the whole table twice, with and without one.
 
+import { shellForRole } from './auth/role';
 import type { SessionState } from './auth/session';
 
 /** How a route behaves for a signed-out visitor. */
@@ -70,6 +71,21 @@ export const LOGIN_ROUTE = '/login';
 
 /** Where a signed-in, onboarded user is sent out of `(auth)` / onboarding. */
 export const HOME_ROUTE = '/home';
+
+/**
+ * The coach shell's first segment. A real segment rather than a `(group)`, so
+ * every coach URL starts `/coach/` and the role zone below is one comparison.
+ */
+export const COACH_SEGMENT = 'coach';
+
+/** Where a signed-in coach is sent from anywhere outside their shell. */
+export const COACH_HOME_ROUTE = '/coach/today';
+
+/** The one screen a console-only staff account (owner, manager, desk) can reach. */
+export const STAFF_NOTICE_SEGMENT = 'staff';
+
+/** Where a console-only staff account is sent from anywhere else. */
+export const STAFF_NOTICE_ROUTE = '/staff';
 
 /** Applied to any route not named in {@link ROUTE_POLICY}. Fail closed. */
 export const DEFAULT_POLICY: RoutePolicy = 'auth';
@@ -169,6 +185,13 @@ export const ROUTE_POLICY: Readonly<Record<string, RoutePolicy>> = {
   notifications: 'auth',
   settings: 'auth',
   profile: 'auth',
+
+  // ── Staff accounts ───────────────────────────────────────────────────────
+  // Both are `auth`, which is also the default; they are written down because
+  // `resolveRedirect` gives each a role zone of its own and a reader of this
+  // table should find them here.
+  coach: 'auth',
+  staff: 'auth',
 };
 
 /**
@@ -231,12 +254,18 @@ export interface ResolveRedirectOptions {
  * | signed out | — | `onboarding` | `null` — the intro explains the app, not the account |
  * | signed out | — | `public` / `auth-soft` (incl. `(join)/*`) | `null` |
  * | signed out | — | `auth` | `/login?next=<path>` |
- * | signed in | no | `onboarding` | `null` |
- * | signed in | no | anything else | `/onboarding` |
- * | signed in | yes | `(auth)/*` or `onboarding` | `/home` |
- * | signed in | yes | anything else | `null` |
+ * | signed in, console-only staff | — | `staff` | `null` |
+ * | signed in, console-only staff | — | anything else | `/staff` |
+ * | signed in, coach | — | `coach/*` | `null` |
+ * | signed in, coach | — | anything else | `/coach/today` |
+ * | signed in, member | no | `onboarding` | `null` |
+ * | signed in, member | no | anything else | `/onboarding` |
+ * | signed in, member | yes | `(auth)/*`, `onboarding`, `coach/*` or `staff` | `/home` |
+ * | signed in, member | yes | anything else | `null` |
  *
- * `gymId` appears nowhere in it, deliberately — see this file's header.
+ * `gymId` appears nowhere in it, deliberately — see this file's header. `role`
+ * does, and only to pick the shell (see `./auth/role`): it never decides what a
+ * member may reach inside theirs.
  *
  * Pure: no router, no store, no side effect. Navigation is the screen layer's
  * job; this only says where.
@@ -272,7 +301,25 @@ export function resolveRedirect(
     return null;
   }
 
-  // Zone 2 — signed in, first run. Onboarding is the only reachable screen; it
+  // Zone 2 — signed in on a staff account. A coach lives under `/coach` and
+  // nowhere else: the member screens read `/me/*` routes a staff account has no
+  // membership behind, so letting one render is a page of refusals. The intro is
+  // skipped for the same reason it exists for a member — it explains booking a
+  // class and buying a plan, which is not what a coach opened the app to do.
+  //
+  // A console-only account (owner, manager, desk) reaches one screen, which
+  // says where their work is and signs them out.
+  const shell = shellForRole(session.role);
+  const inCoach = first === COACH_SEGMENT;
+  const inStaffNotice = first === STAFF_NOTICE_SEGMENT;
+  if (shell === 'staff') {
+    return inStaffNotice ? null : STAFF_NOTICE_ROUTE;
+  }
+  if (shell === 'coach') {
+    return inCoach ? null : COACH_HOME_ROUTE;
+  }
+
+  // Zone 3 — signed in, first run. Onboarding is the only reachable screen; it
   // is two slides and a Get started, and it must not be escapable by deep
   // link or the app has two possible first experiences.
   //
@@ -294,9 +341,10 @@ export function resolveRedirect(
     return inOnboarding ? null : `/${ONBOARDING_ROUTE}`;
   }
 
-  // Zone 3 — signed in and onboarded. Everything is reachable except the two
-  // zones that are now meaningless: the sign-in screens and the intro.
-  if (inAuthGroup || inOnboarding) {
+  // Zone 4 — a member, signed in and onboarded. Everything is reachable except
+  // the zones that are now meaningless (the sign-in screens and the intro) and
+  // the two that belong to staff accounts.
+  if (inAuthGroup || inOnboarding || inCoach || inStaffNotice) {
     return HOME_ROUTE;
   }
   return null;

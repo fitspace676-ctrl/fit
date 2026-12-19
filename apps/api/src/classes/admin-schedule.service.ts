@@ -16,6 +16,7 @@ import type {
   AdminScheduleInstance,
   AdminScheduleQuery,
   AdminScheduleResponse,
+  MyScheduleTrainerResponse,
   ScheduleClassInstanceData,
 } from '@fit/types';
 import { AutomationExecutorService } from '../automation/automation-executor.service';
@@ -149,13 +150,13 @@ export class AdminScheduleService {
    * bounded window), so the service only shapes the tenant-scoped read. An empty
    * array is a normal result the calendar renders as its empty state.
    */
-  async getMyTrainer(): Promise<{ trainerId: string | null }> {
-    if (!this.tenant.userId) return { trainerId: null };
+  async getMyTrainer(): Promise<MyScheduleTrainerResponse> {
+    if (!this.tenant.userId) return { trainerId: null, staffId: null };
     const trainer = await this.prisma.client.trainer.findFirst({
       where: { gymId: this.tenant.gymId, archivedAt: null, staff: { userId: this.tenant.userId } },
-      select: { id: true },
+      select: { id: true, staffId: true },
     });
-    return { trainerId: trainer?.id ?? null };
+    return { trainerId: trainer?.id ?? null, staffId: trainer?.staffId ?? null };
   }
 
   async listSchedule(query: AdminScheduleQuery): Promise<AdminScheduleResponse> {

@@ -20,7 +20,14 @@ import { Redirect } from 'expo-router';
 
 import { useOnboarding } from '../hooks/useOnboarding';
 import { useSession } from '../hooks/useSession';
-import { HOME_ROUTE, LOGIN_ROUTE, ONBOARDING_ROUTE } from '../lib/route-policy';
+import { shellForRole } from '../lib/auth/role';
+import {
+  COACH_HOME_ROUTE,
+  HOME_ROUTE,
+  LOGIN_ROUTE,
+  ONBOARDING_ROUTE,
+  STAFF_NOTICE_ROUTE,
+} from '../lib/route-policy';
 
 export default function Index() {
   const session = useSession();
@@ -32,6 +39,16 @@ export default function Index() {
 
   if (session.status === 'signed-out') {
     return <Redirect href={LOGIN_ROUTE} />;
+  }
+
+  // A staff account has its own destination and never sees the member intro —
+  // the same two zones `resolveRedirect` evaluates before onboarding.
+  const shell = shellForRole(session.role);
+  if (shell === 'staff') {
+    return <Redirect href={STAFF_NOTICE_ROUTE} />;
+  }
+  if (shell === 'coach') {
+    return <Redirect href={COACH_HOME_ROUTE} />;
   }
 
   // Signed in but the intro has not been seen on this install. Same order

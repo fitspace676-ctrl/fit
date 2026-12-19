@@ -87,7 +87,13 @@ const HTTP_DECORATORS: Record<string, string> = {
 };
 
 /** How a route declares who may call it. See the header for why `undeclared` is separate. */
-export type AuthKind = 'public' | 'permissions' | 'roles' | 'cross-tenant' | 'undeclared';
+export type AuthKind =
+  | 'public'
+  | 'permissions'
+  | 'any-permissions'
+  | 'roles'
+  | 'cross-tenant'
+  | 'undeclared';
 
 export interface RouteAuth {
   kind: AuthKind;
@@ -248,6 +254,8 @@ function pathArguments(
 interface AuthDeclaration {
   isPublic: boolean;
   permissions?: string[];
+  /** `@RequireAnyPermissions(…)`: holding ONE of `permissions` is enough. */
+  anyPermission?: boolean;
   roles?: string[];
   crossTenant: boolean;
 }
@@ -262,6 +270,10 @@ function readAuth(node: ts.Node): AuthDeclaration {
         break;
       case 'RequirePermissions':
         out.permissions = dec.args.map(enumMemberName).filter((n): n is string => n !== undefined);
+        break;
+      case 'RequireAnyPermissions':
+        out.permissions = dec.args.map(enumMemberName).filter((n): n is string => n !== undefined);
+        out.anyPermission = true;
         break;
       case 'Roles':
         out.roles = dec.args.map(enumMemberName).filter((n): n is string => n !== undefined);
@@ -287,10 +299,13 @@ function resolveAuth(
 ): RouteAuth {
   if (handler.isPublic || klass.isPublic) return { kind: 'public' };
 
-  const permissions = handler.permissions ?? klass.permissions;
+  // The two decorators write the same metadata key, so whichever one the
+  // handler (else the class) carries decides both the list and its semantics.
+  const declaring = handler.permissions ? handler : klass;
+  const permissions = declaring.permissions;
   if (permissions && permissions.length > 0) {
     return {
-      kind: 'permissions',
+      kind: declaring.anyPermission ? 'any-permissions' : 'permissions',
       permissions,
       permissionValues: permissions.map((p) => permissionValues.get(p) ?? p),
     };
@@ -512,8 +527,16 @@ export function buildRouteManifest(root = ROOT): RouteManifest {
  * and `cross-tenant` never for a member, as both delegate to gates that admit
  * staff/platform callers only.
  */
-export function isCallableBy(route: RouteEntry, held: Set<string>): boolean {
+export function isCallableBy(route: RouteEntry, held: Set<string>, role?: string): boolean {
   if (route.auth.kind === 'public') return true;
+  if (route.auth.kind === 'any-permissions') {
+    return (route.auth.permissions ?? []).some((p) => held.has(p));
+  }
+  // `@Roles(…)` admits the roles it names. Only a caller that says which role
+  // it is asking about can pass; the member check never does.
+  if (route.auth.kind === 'roles') {
+    return role !== undefined && (route.auth.roles ?? []).includes(role);
+  }
   if (route.auth.kind !== 'permissions') return false;
   return (route.auth.permissions ?? []).every((p) => held.has(p));
 }

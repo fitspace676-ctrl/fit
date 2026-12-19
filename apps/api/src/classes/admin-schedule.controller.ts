@@ -25,6 +25,7 @@ import {
   type CancelClassInstanceResponse,
   type ClassOccupancy,
   type GetAdminClassInstanceResponse,
+  type MyScheduleTrainerResponse,
   type PromoteWaitlistResponse,
 } from '@fit/types';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
@@ -81,7 +82,7 @@ export class AdminScheduleController {
    */
   @Get('my-trainer')
   @RequirePermissions(Permission.ClassRead)
-  getMyTrainer(): Promise<{ trainerId: string | null }> {
+  getMyTrainer(): Promise<MyScheduleTrainerResponse> {
     return this.schedule.getMyTrainer();
   }
 

@@ -56,8 +56,9 @@ describe('createAuthApi — the wire contract', () => {
     const call = only(h.calls);
     expect(call.url).toBe(`${API_URL}/auth/login`);
     expect(call.init.method).toBe('POST');
+    // No `audience`: the password decides between the gym's member account and
+    // its staff account, which is how a coach signs in to the same app.
     expect(bodyOf(call)).toEqual({
-      audience: 'member',
       email: 'a@b.test',
       password: 'pw',
       gymSlug: 'downtown',
