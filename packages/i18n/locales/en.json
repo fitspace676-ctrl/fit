@@ -7756,7 +7756,11 @@
         "COMPLETED": "Completed",
         "CANCELLED": "Cancelled",
         "NO_SHOW": "No show"
-      }
+      },
+      "loading": "Loading…",
+      "saving": "Saving…",
+      "offline": "You are offline. Reconnect to refresh or make changes.",
+      "deviceTime": "Times use your device’s time zone."
     },
     "class": {
       "title": "Class",
@@ -7779,7 +7783,13 @@
         "attended": "Came",
         "noShow": "No show",
         "markAttended": "Mark {name} as came",
-        "markNoShow": "Mark {name} as no show"
+        "markNoShow": "Mark {name} as no show",
+        "status": {
+          "BOOKED": "Booked",
+          "WAITLIST": "Waitlist",
+          "ATTENDED": "Came",
+          "NO_SHOW": "No show"
+        }
       },
       "attendance": {
         "afterStart": "You can mark who came once the class has started.",
@@ -7787,7 +7797,8 @@
         "saved": "Saved",
         "error": "Could not save. Try again.",
         "notStarted": "This class has not started yet.",
-        "notYoursError": "This is not your class."
+        "notYoursError": "This is not your class.",
+        "unavailable": "This booking can no longer be marked. Refresh the roster."
       }
     },
     "slot": {
@@ -7822,7 +7833,7 @@
       "cancelSheet": {
         "title": "Cancel this session?",
         "noteOpen": "The slot is removed from your schedule.",
-        "noteBooked": "{name} loses this booking and an unpaid invoice for it is cancelled.",
+        "noteBooked": "{name} will lose this booking.",
         "confirm": "Cancel session",
         "keep": "Keep it",
         "busy": "Cancelling…"
@@ -7879,7 +7890,10 @@
         "hasClass": "You teach a class at this time.",
         "notYours": "This service is not assigned to you.",
         "location": "Your branch could not be used for this slot."
-      }
+      },
+      "serviceRequired": "Pick one of your services.",
+      "dayHint": "YYYY-MM-DD, for example 2027-01-15.",
+      "dayInvalid": "Enter a valid day and time."
     },
     "clients": {
       "title": "Clients",
