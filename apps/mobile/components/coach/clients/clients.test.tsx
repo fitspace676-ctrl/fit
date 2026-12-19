@@ -110,6 +110,23 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+type Rendered = string | { children?: Rendered[] | null } | Rendered[] | null;
+
+/** Every text node under `node`, in order. */
+function visibleText(node: Rendered): string[] {
+  if (node === null) return [];
+  if (typeof node === 'string') return [node];
+  if (Array.isArray(node)) return node.flatMap(visibleText);
+  return (node.children ?? []).flatMap(visibleText);
+}
+
+/** The note box's text. The test id sits on the field's wrapper, so find the input itself. */
+function noteValue(screen: {
+  getByPlaceholderText: (text: string) => { props: { value?: string } };
+}) {
+  return screen.getByPlaceholderText('What should the team know?').props.value;
+}
+
 it('lists PT clients, counts, next session and opens the member in this stack', async () => {
   const screen = renderApp(<ClientsScreen />, { locale: 'en' });
   expect(await screen.findByText('3 sessions')).toBeTruthy();
@@ -194,7 +211,9 @@ it('renders contact, plan period, upcoming/recent classes, medical and staff not
 it('never renders financial fields, including nested plan and activity data', async () => {
   const screen = renderApp(<MemberScreen />, { locale: 'en' });
   await screen.findByText('Ana Example');
-  const rendered = JSON.stringify(screen.toJSON());
+  // What the trainer can read: every text node on the screen. Props are left out,
+  // because a context prop carries the query cache, and with it the raw response.
+  const rendered = visibleText(screen.toJSON()).join('\n');
   for (const secret of [
     '87654321',
     '76543210',
@@ -236,7 +255,7 @@ it('saves a trimmed note and renders the mutation response from the member cache
   );
   expect(await screen.findByText('New coaching note')).toBeTruthy();
   expect(screen.getByText('Note saved')).toBeTruthy();
-  expect(screen.getByTestId('coach-member-note').props.value).toBe('');
+  expect(noteValue(screen)).toBe('');
 });
 
 it('keeps an unsuccessful note draft for retry and never submits whitespace', async () => {
@@ -249,7 +268,7 @@ it('keeps an unsuccessful note draft for retry and never submits whitespace', as
   fireEvent.changeText(screen.getByTestId('coach-member-note'), 'New coaching note');
   fireEvent.press(screen.getByTestId('coach-member-save-note'));
   expect(await screen.findByText('Could not save the note. Try again.')).toBeTruthy();
-  expect(screen.getByTestId('coach-member-note').props.value).toBe('New coaching note');
+  expect(noteValue(screen)).toBe('New coaching note');
   fireEvent.press(screen.getByTestId('coach-member-save-note'));
   expect(await screen.findByText('Note saved')).toBeTruthy();
 });
