@@ -18,11 +18,14 @@ export default function NewCoachSlot() {
   const online = useIsOnline();
   const query = useOwnServices();
   const mutation = useOpenSlot();
-  const [serviceId, setServiceId] = useState('');
+  const [picked, setServiceId] = useState('');
   const [day, setDay] = useState(() => localDayKey(new Date()));
   const [time, setTime] = useState('');
   const [packOnly, setPackOnly] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
+  // A trainer with one service has nothing to choose: it is the choice.
+  const services = query.data?.services ?? [];
+  const serviceId = picked || (services.length === 1 ? (services[0]?.id ?? '') : '');
   const submit = () => {
     if (mutation.isPending || !online) return;
     const validated = validateSlot(

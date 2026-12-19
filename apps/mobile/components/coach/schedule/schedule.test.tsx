@@ -257,12 +257,12 @@ describe('PT actions', () => {
 });
 
 describe('opening a slot', () => {
-  it('requires an own service and validates date/time before posting', () => {
+  it('takes the only service as chosen and validates date/time before posting', () => {
     const screen = render(<NewSlot />);
     fireEvent.press(screen.getByRole('button', { name: 'Open slot' }));
+    // No time yet, so nothing is posted; the single service needs no tap.
     expect(mockOpen).not.toHaveBeenCalled();
-    expect(screen.getByText('Pick one of your services.')).toBeTruthy();
-    fireEvent.press(screen.getByRole('button', { name: 'Personal training · 60 min' }));
+    expect(screen.queryByText('Pick one of your services.')).toBeNull();
     fireEvent.changeText(screen.getByLabelText('Day'), '2027-01-12');
     fireEvent.changeText(screen.getByLabelText('Start time'), '18:30');
     fireEvent.press(screen.getByRole('button', { name: 'Open slot' }));
@@ -282,6 +282,9 @@ describe('opening a slot', () => {
     ['2026-01-12', '18:30', 'coach.newSlot.timePast'],
   ])('rejects %s %s', (day, time, error) => {
     expect(validateSlot('service-a', day, time, mockNow).error).toBe(error);
+  });
+  it('asks for a service when none is chosen', () => {
+    expect(validateSlot('', '2027-01-12', '18:30', mockNow).error).not.toBeNull();
   });
   it('explains no assigned services', () => {
     mockEmpty = true;
