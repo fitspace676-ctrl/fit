@@ -48,25 +48,6 @@ jest.mock('expo-font', () => ({
   isLoaded: () => true,
 }));
 
-// `expo-camera` is a native view plus a native permissions module, and jest-expo
-// stubs neither: `useCameraPermissions()` reaches for `ExpoCamera` and throws on
-// require, before `app/qr.tsx` renders a line.
-//
-// The DEFAULT IS "GRANTED", so the interesting state — the live camera — is the
-// one a test gets for free. The other three are overrides, and they are the ones
-// that actually differ in copy: `{granted:false, canAskAgain:true}` is "ask",
-// `{granted:false, canAskAgain:false}` is "only Settings will help", and `null`
-// is "the module has not answered yet". `app/qr.test.tsx` drives all four
-// through this `jest.fn`, which is why it is a mock function rather than an
-// arrow — the same reasoning as `expo-font` above.
-//
-// The stub lives in its own module — see its header for why an inline factory
-// cannot work here (nativewind rewrites `createElement`, and a `jest.mock`
-// factory may not reach the binding that rewrite needs). Same shape as the
-// Reanimated mock above, and `require` for the same hoisting reason.
-// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return
-jest.mock('expo-camera', () => require('./test-support/expo-camera-mock'));
-
 // AsyncStorage has no native module under jest. The package ships its own
 // in-memory mock; a suite that needs specific behaviour still overrides it with
 // its own `jest.mock` (see `components/notifications/device-prefs.test.tsx`).
@@ -76,7 +57,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 );
 
 // The birthday picker is a native view (iOS) and a native dialog (Android), and
-// jest-expo stubs neither. Same module-not-factory shape as `expo-camera`.
+// jest-expo stubs neither. Same module-not-factory shape as the Reanimated mock above.
 jest.mock('@react-native-community/datetimepicker', () =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return
   require('./test-support/datetimepicker-mock'),
