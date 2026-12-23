@@ -1,15 +1,36 @@
 import { useState } from 'react';
+import { View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { Button, Sheet, Text, useToast } from '@fit/ui-mobile';
+import {
+  Avatar,
+  Button,
+  ConfirmSheet,
+  EmptyState,
+  Icon,
+  Pill,
+  Surface,
+  Text,
+  spacing,
+  useToast,
+  type IconName,
+  type PillTone,
+} from '@fit/ui-mobile';
 import { useI18n } from '../../../../providers/I18nProvider';
 import { useCoachSlots, useCoachIdentity } from '../../../../hooks/queries/useCoach';
 import { useBookSlot, useChangeSlot } from '../../../../hooks/mutations/useCoachMutations';
 import { useBookingClock } from '../../../../hooks/useBookingClock';
-import { SLOT_ACTIONS, type SlotAction } from '../../../../lib/api/coach';
+import type { SlotAction } from '../../../../lib/api/coach';
 import { slotActions } from '../../../../components/coach/agenda';
-import { SchedulePage } from '../../../../components/coach/schedule/ui';
+import {
+  ActionRow,
+  Facts,
+  SchedulePage,
+  type Fact,
+} from '../../../../components/coach/schedule/ui';
+import { CoachNote } from '../../../../components/coach/ui';
 import { MemberPicker } from '../../../../components/coach/schedule/member-picker';
 import { scheduleErrorKey, slotWindow } from '../../../../components/coach/schedule/model';
+import { trainerInitials } from '../../../../components/trainers/trainer-filters';
 import { formatDayHeading, formatTimeRange } from '../../../../components/services/date-format';
 import { useIsOnline } from '../../../../components/auth/use-online';
 
@@ -19,6 +40,14 @@ const successKeys = {
   cancel: 'coach.slot.toast.cancelled',
   reopen: 'coach.slot.toast.reopened',
 } as const;
+
+const STATUS_TONE: Record<string, PillTone> = {
+  OPEN: 'outline',
+  BOOKED: 'booked',
+  COMPLETED: 'quiet',
+  NO_SHOW: 'danger',
+  CANCELLED: 'quiet',
+};
 
 export default function CoachSlot() {
   const { id, startsAt } = useLocalSearchParams<{ id: string; startsAt?: string }>();
@@ -38,11 +67,12 @@ export default function CoachSlot() {
   const own = !!slot && !!identity.data?.staffId && slot.staffId === identity.data.staffId;
   const actions = slot ? slotActions(slot, new Date(now)) : null;
   const pending = change.isPending || book.isPending;
+  const locked = pending || !online;
   const refresh = () => {
     void query.refetch();
   };
   const apply = (action: SlotAction) => {
-    if (!own || !actions?.[action] || pending || !online) return;
+    if (!own || !actions?.[action] || locked || !id) return;
     change.mutate(
       { id, action },
       {
@@ -60,7 +90,7 @@ export default function CoachSlot() {
     );
   };
   const select = (memberId: string) => {
-    if (!own || !actions?.book || pending || !online) return;
+    if (!own || !actions?.book || locked || !id) return;
     book.mutate(
       { id, memberId },
       {
@@ -76,70 +106,156 @@ export default function CoachSlot() {
       },
     );
   };
+  const facts: Fact[] = slot
+    ? [
+        {
+          icon: 'dumbbell',
+          label: t('coach.slot.facts.coach'),
+          value: own ? t('coach.common.you') : slot.staffName,
+        },
+        ...(slot.locationName
+          ? [
+              {
+                icon: 'pin' as IconName,
+                label: t('coach.slot.facts.place'),
+                value: slot.locationName,
+              },
+            ]
+          : []),
+        {
+          icon: 'ticket',
+          label: t('coach.slot.facts.kind'),
+          value: slot.pack
+            ? t('coach.slot.facts.packLeft', {
+                name: slot.pack.name,
+                remaining: slot.pack.remainingCredits,
+                total: slot.pack.totalCredits,
+              })
+            : t(slot.packOnly ? 'coach.slot.facts.packOnly' : 'coach.slot.facts.single'),
+        },
+        ...(slot.notes
+          ? [{ icon: 'message' as IconName, label: t('coach.slot.facts.notes'), value: slot.notes }]
+          : []),
+      ]
+    : [];
+  const memberName = slot?.memberName ?? null;
   return (
     <>
-      <SchedulePage title={slot?.serviceName ?? t('coach.slot.title')} queries={[query, identity]}>
+      <SchedulePage
+        title={slot?.serviceName ?? t('coach.slot.title')}
+        {...(slot
+          ? {
+              subtitle: `${formatDayHeading(locale, slot.startsAt)} · ${formatTimeRange(locale, slot.startsAt, slot.endsAt)}`,
+            }
+          : {})}
+        queries={[query, identity]}
+        testID="coach-slot"
+      >
         {slot ? (
           <>
-            <Text>
-              {formatDayHeading(locale, slot.startsAt)} ·{' '}
-              {formatTimeRange(locale, slot.startsAt, slot.endsAt)}
-            </Text>
-            <Text>{t(`coach.schedule.slotStatus.${slot.status}`)}</Text>
-            <Text>
-              {t('coach.slot.facts.coach')}: {slot.staffName}
-            </Text>
-            {slot.locationName ? (
-              <Text>
-                {t('coach.slot.facts.place')}: {slot.locationName}
-              </Text>
-            ) : null}
-            <Text>
-              {t('coach.slot.facts.member')}: {slot.memberName ?? t('coach.slot.facts.noMember')}
-            </Text>
-            {slot.pack ? (
-              <Text>
-                {t('coach.slot.facts.packLeft', {
-                  name: slot.pack.name,
-                  remaining: slot.pack.remainingCredits,
-                  total: slot.pack.totalCredits,
-                })}
-              </Text>
-            ) : slot.packOnly ? (
-              <Text>{t('coach.slot.facts.packOnly')}</Text>
-            ) : null}
-            {slot.notes ? <Text>{slot.notes}</Text> : null}
+            <Surface
+              tone={slot.status === 'BOOKED' ? 'booked' : 'card'}
+              radius="container"
+              padding={4}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[3] }}
+            >
+              {memberName ? (
+                <Avatar size={48} initials={trainerInitials(memberName)} />
+              ) : (
+                <Surface
+                  tone="quiet"
+                  radius="full"
+                  style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Icon name="user" size={20} color="onQuiet" />
+                </Surface>
+              )}
+              <View style={{ flex: 1, minWidth: 0, gap: spacing[1] }}>
+                <Text variant="eyebrow" color="textSecondary">
+                  {t('coach.slot.facts.member')}
+                </Text>
+                <Text variant="subheading" numberOfLines={2}>
+                  {memberName ?? t('coach.slot.facts.noMember')}
+                </Text>
+              </View>
+              <Pill size="md" tone={STATUS_TONE[slot.status] ?? 'quiet'} testID="coach-slot-status">
+                {t(`coach.schedule.slotStatus.${slot.status}`)}
+              </Pill>
+            </Surface>
+            <Facts facts={facts} />
             {!own ? (
-              <Text>{t('coach.slot.notYours')}</Text>
+              <CoachNote testID="coach-slot-not-yours">{t('coach.slot.notYours')}</CoachNote>
             ) : (
-              <>
-                {actions?.waitingToStart ? <Text>{t('coach.slot.waitingToStart')}</Text> : null}
+              <View style={{ gap: spacing[3] }}>
+                {actions?.waitingToStart ? (
+                  <CoachNote>{t('coach.slot.waitingToStart')}</CoachNote>
+                ) : null}
                 {actions?.book ? (
                   <Button
                     label={t('coach.slot.actions.book')}
+                    icon="plus"
                     variant="primary"
-                    disabled={pending || !online}
+                    fullWidth
+                    disabled={locked}
                     onPress={() => setPicker(true)}
                   />
                 ) : null}
-                {(Object.keys(SLOT_ACTIONS) as SlotAction[])
-                  .filter((action) => actions?.[action])
-                  .map((action) => (
-                    <Button
-                      key={action}
-                      label={t(`coach.slot.actions.${action}`)}
-                      disabled={pending || !online}
-                      onPress={() => (action === 'cancel' ? setConfirmCancel(true) : apply(action))}
-                    />
-                  ))}
-                {pending ? (
-                  <Text accessibilityRole="progressbar">{t('coach.schedule.saving')}</Text>
+                {actions?.complete || actions?.noShow ? (
+                  <ActionRow>
+                    {actions.complete ? (
+                      <Button
+                        style={{ flex: 1 }}
+                        label={t('coach.slot.actions.complete')}
+                        icon="check"
+                        variant="primary"
+                        disabled={locked}
+                        busy={change.isPending && change.variables?.action === 'complete'}
+                        onPress={() => apply('complete')}
+                      />
+                    ) : null}
+                    {actions.noShow ? (
+                      <Button
+                        style={{ flex: 1 }}
+                        label={t('coach.slot.actions.noShow')}
+                        icon="x"
+                        variant="secondary"
+                        disabled={locked}
+                        busy={change.isPending && change.variables?.action === 'noShow'}
+                        onPress={() => apply('noShow')}
+                      />
+                    ) : null}
+                  </ActionRow>
                 ) : null}
-              </>
+                {actions?.reopen ? (
+                  <Button
+                    label={t('coach.slot.actions.reopen')}
+                    icon="refresh"
+                    variant="secondary"
+                    fullWidth
+                    disabled={locked}
+                    busy={change.isPending && change.variables?.action === 'reopen'}
+                    onPress={() => apply('reopen')}
+                  />
+                ) : null}
+                {actions?.cancel ? (
+                  <Button
+                    label={t('coach.slot.actions.cancel')}
+                    icon="trash"
+                    variant="ghost"
+                    fullWidth
+                    disabled={locked}
+                    onPress={() => setConfirmCancel(true)}
+                  />
+                ) : null}
+              </View>
             )}
           </>
         ) : (
-          <Text>{t('coach.slot.missingBody')}</Text>
+          <EmptyState
+            icon="calendar"
+            title={t('coach.slot.missingTitle')}
+            body={t('coach.slot.missingBody')}
+          />
         )}
       </SchedulePage>
       <MemberPicker
@@ -148,26 +264,26 @@ export default function CoachSlot() {
         onClose={() => setPicker(false)}
         onSelect={select}
       />
-      <Sheet
+      <ConfirmSheet
         open={confirmCancel}
         onClose={() => setConfirmCancel(false)}
+        onConfirm={() => apply('cancel')}
+        destructive
         title={t('coach.slot.cancelSheet.title')}
         closeAccessibilityLabel={t('coach.common.close')}
-      >
-        <Text>
-          {slot?.memberId
+        confirmLabel={t('coach.slot.cancelSheet.confirm')}
+        cancelLabel={t('coach.slot.cancelSheet.keep')}
+        busy={change.isPending && change.variables?.action === 'cancel'}
+        busyLabel={t('coach.slot.cancelSheet.busy')}
+        note={
+          slot?.memberId
             ? t('coach.slot.cancelSheet.noteBooked', {
-                name: slot.memberName ?? t('coach.slot.facts.member'),
+                name: memberName ?? t('coach.slot.facts.member'),
               })
-            : t('coach.slot.cancelSheet.noteOpen')}
-        </Text>
-        <Button
-          label={t('coach.slot.cancelSheet.confirm')}
-          disabled={pending || !online}
-          onPress={() => apply('cancel')}
-        />
-        <Button label={t('coach.slot.cancelSheet.keep')} onPress={() => setConfirmCancel(false)} />
-      </Sheet>
+            : t('coach.slot.cancelSheet.noteOpen')
+        }
+        noteIcon="info"
+      />
     </>
   );
 }

@@ -25,14 +25,19 @@ export function scheduleAgenda(
   });
 }
 
+/**
+ * Mirrors `AttendanceService.assertCanMark`: the class's own coach
+ * (`ClassManageOwn`), or anyone the gym lets mark every class
+ * (`ClassAttendance`); never a cancelled class, and only once it has started.
+ */
 export function canMarkAttendance(
   instance: AdminClassInstanceDetail,
   trainerId: string | null,
   now: number,
+  anyClass = false,
 ) {
   return (
-    trainerId !== null &&
-    instance.trainerId === trainerId &&
+    (anyClass || (trainerId !== null && instance.trainerId === trainerId)) &&
     instance.status !== 'CANCELED' &&
     Date.parse(instance.startsAt) <= now
   );

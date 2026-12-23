@@ -150,9 +150,10 @@ describe('the member slice', () => {
     // A membership bought for a later day (`member.membership.startsOn`, `.nextBought` and
     // `.plan.start*` / `.heldUntil` / `.scheduledTitle` / `.errStartDate`, 9 keys): → 1315.
     // + the start choice (`.plan.startWhen`, `.plan.startChoice.*`), − `.startAfter`: → 1318.
-    // Coach shell, its profile copy and complete session plural pair.
-    expect(enKeys).toHaveLength(1611);
-    expect(kaKeys).toHaveLength(1611);
+    // Coach shell, its profile copy (with the edit screen title), complete session plural pair
+    // and the roster's "everyone else came" (`coach.class.roster.markRest`).
+    expect(enKeys).toHaveLength(1613);
+    expect(kaKeys).toHaveLength(1613);
   });
 });
 

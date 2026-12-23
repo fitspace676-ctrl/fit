@@ -81,15 +81,21 @@ it('renders the named coach, four figures and merged agenda from API data', asyn
   const screen = renderApp(<CoachToday />);
   const classRow = await screen.findByTestId('coach-agenda-class-class-test');
   const slotRow = await screen.findByTestId('coach-agenda-slot-slot-test');
-  expect(screen.getByText('Hello, Nino Example')).toBeTruthy();
+  // Greeted by first name.
+  expect(screen.getByText('Hello, Nino')).toBeTruthy();
   for (const label of ['Classes today', 'Sessions today', 'Next 7 days', 'Clients']) {
     expect(screen.getByText(label, { includeHiddenElements: true })).toBeTruthy();
   }
   fireEvent.press(classRow);
   fireEvent.press(slotRow);
   expect(mockPush.mock.calls).toEqual([
-    ['/coach/schedule/class/class-test'],
-    [`/coach/schedule/slot/slot-test?startsAt=${encodeURIComponent(SLOT.startsAt)}`],
+    [{ pathname: '/coach/schedule/class/[id]', params: { id: 'class-test' } }],
+    [
+      {
+        pathname: '/coach/schedule/slot/[id]',
+        params: { id: 'slot-test', startsAt: SLOT.startsAt },
+      },
+    ],
   ]);
   expect(mockClasses).toHaveBeenCalledWith(
     expect.objectContaining({ trainerId: 'trainer-test' }),

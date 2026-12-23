@@ -1,66 +1,43 @@
-import { RefreshControl } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { AppBar, IconButton, Screen, Text } from '@fit/ui-mobile';
+import { useLocalSearchParams } from 'expo-router';
+import { EmptyState } from '@fit/ui-mobile';
 import { useCoachMember } from '../../../hooks/queries/useCoach';
 import { ApiError } from '../../../lib/http/api-error';
 import { useI18n } from '../../../providers/I18nProvider';
 import { MemberDetails } from '../../../components/coach/clients/member-details';
-import { Loading, QueryError } from '../../../components/coach/clients/ui';
+import { CoachScreen } from '../../../components/coach/ui';
+
+/** The API's code for an unknown or removed member, plus the generic 404 fallback. */
+const MISSING = new Set(['MEMBER_NOT_FOUND', 'NOT_FOUND']);
 
 export default function CoachMemberScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const memberId = typeof id === 'string' && id.trim() ? id : null;
   const member = useCoachMember(memberId);
   const { t } = useI18n();
-  const router = useRouter();
   const missing =
-    memberId === null || (ApiError.is(member.error) && member.error.code === 'NOT_FOUND');
+    memberId === null || (ApiError.is(member.error) && MISSING.has(member.error.code));
   return (
-    <Screen
+    <CoachScreen
+      title={t('coach.member.title')}
       testID="coach-member-screen"
-      keyboardAvoiding
-      header={
-        <AppBar
-          title={t('coach.member.title')}
-          leading={
-            <IconButton
-              icon="chevronLeft"
-              variant="surface"
-              accessibilityLabel={t('coach.common.back')}
-              onPress={() => {
-                if (router.canGoBack()) router.back();
-                else router.replace('/coach/clients');
-              }}
-            />
-          }
-        />
-      }
-      refreshControl={
-        <RefreshControl
-          refreshing={member.isRefetching}
-          onRefresh={() => {
-            if (memberId) void member.refetch();
-          }}
-        />
-      }
+      back="/coach/clients"
+      loading={!missing && member.isPending}
+      error={missing ? undefined : member.error}
+      refreshing={member.isRefetching}
+      onRefresh={() => {
+        if (memberId) void member.refetch();
+      }}
     >
       {missing ? (
-        <>
-          <Text variant="section">{t('coach.member.missingTitle')}</Text>
-          <Text>{t('coach.member.missingBody')}</Text>
-        </>
-      ) : member.isError ? (
-        <QueryError
-          error={member.error}
-          retry={() => {
-            void member.refetch();
-          }}
+        <EmptyState
+          testID="coach-member-missing"
+          icon="user"
+          title={t('coach.member.missingTitle')}
+          body={t('coach.member.missingBody')}
         />
-      ) : member.isPending ? (
-        <Loading />
-      ) : (
+      ) : member.data ? (
         <MemberDetails key={member.data.id} member={member.data} />
-      )}
-    </Screen>
+      ) : null}
+    </CoachScreen>
   );
 }

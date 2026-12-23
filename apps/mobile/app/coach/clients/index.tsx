@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { RefreshControl, View } from 'react-native';
+import { View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { AppBar, Button, PersonRow, Screen, Text, TextField, spacing } from '@fit/ui-mobile';
+import { Button, PersonRow, Text, TextField, spacing } from '@fit/ui-mobile';
 import {
   useCoachClients,
   useCoachIdentity,
@@ -11,7 +11,8 @@ import {
 import { useI18n } from '../../../providers/I18nProvider';
 import { trainerInitials } from '../../../components/trainers/trainer-filters';
 import { formatMediumDate, formatTime } from '../../../components/services/date-format';
-import { Loading, QueryError, Section } from '../../../components/coach/clients/ui';
+import { CoachError, CoachLoading, CoachScreen } from '../../../components/coach/ui';
+import { Section } from '../../../components/coach/clients/ui';
 
 export default function ClientsScreen() {
   const { t, locale } = useI18n();
@@ -38,63 +39,58 @@ export default function ClientsScreen() {
   };
   const open = (id: string) => router.push({ pathname: '/coach/clients/[id]', params: { id } });
   return (
-    <Screen
+    <CoachScreen
+      title={t('coach.clients.title')}
       testID="coach-clients-screen"
-      header={<AppBar title={t('coach.clients.title')} eyebrow={t('coach.common.eyebrow')} />}
-      refreshControl={
-        <RefreshControl
-          refreshing={identity.isRefetching || clients.isRefetching || members.isRefetching}
-          onRefresh={refresh}
-        />
-      }
+      refreshing={identity.isRefetching || clients.isRefetching || members.isRefetching}
+      onRefresh={refresh}
     >
       <View style={{ gap: spacing[6] }}>
         <Section title={t('coach.clients.mineTitle')}>
           {identity.isError ? (
-            <QueryError
+            <CoachError
               error={identity.error}
-              retry={() => {
+              onRetry={() => {
                 void identity.refetch();
               }}
             />
           ) : identity.isPending ? (
-            <Loading />
+            <CoachLoading height={72} />
           ) : !identity.data.trainerId ? (
-            <Text>{t('coach.common.notLinkedBody')}</Text>
+            <Text color="textSecondary">{t('coach.common.notLinkedBody')}</Text>
           ) : clients.isError ? (
-            <QueryError
+            <CoachError
               error={clients.error}
-              retry={() => {
+              onRetry={() => {
                 void clients.refetch();
               }}
             />
           ) : clients.isPending ? (
-            <Loading />
+            <CoachLoading height={72} />
           ) : clients.data.clients.length === 0 ? (
             <Text color="textSecondary">{t('coach.clients.mineEmpty')}</Text>
           ) : (
             clients.data.clients.map((client) => (
-              <View key={client.memberId} style={{ gap: spacing[1] }}>
-                <PersonRow
-                  name={client.name}
-                  initials={trainerInitials(client.name)}
-                  meta={t(
-                    client.sessionCount === 1
-                      ? 'coach.clients.sessionsOne'
-                      : 'coach.clients.sessions',
-                    { count: client.sessionCount },
-                  )}
-                  accessibilityLabel={t('coach.clients.open', { name: client.name })}
-                  onPress={() => open(client.memberId)}
-                />
-                <Text variant="caption" color="textSecondary">
-                  {client.nextSessionAt
+              <PersonRow
+                key={client.memberId}
+                name={client.name}
+                initials={trainerInitials(client.name)}
+                eyebrow={t(
+                  client.sessionCount === 1
+                    ? 'coach.clients.sessionsOne'
+                    : 'coach.clients.sessions',
+                  { count: client.sessionCount },
+                )}
+                meta={
+                  client.nextSessionAt
                     ? t('coach.clients.next', {
                         date: `${formatMediumDate(locale, client.nextSessionAt)} · ${formatTime(locale, client.nextSessionAt)}`,
                       })
-                    : t('coach.clients.noNext')}
-                </Text>
-              </View>
+                    : t('coach.clients.noNext')
+                }
+                accessibilityLabel={t('coach.clients.open', { name: client.name })}
+                onPress={() => open(client.memberId)}
+              />
             ))
           )}
         </Section>
@@ -103,6 +99,7 @@ export default function ClientsScreen() {
             testID="coach-member-search"
             label={t('coach.clients.search')}
             labelHidden
+            startIcon="search"
             placeholder={t('coach.clients.placeholder')}
             value={input}
             onChangeText={setInput}
@@ -114,18 +111,18 @@ export default function ClientsScreen() {
           {input.trim().length < MEMBER_SEARCH_MIN ? (
             <Text color="textSecondary">{t('coach.clients.hint')}</Text>
           ) : !ready || members.isPending ? (
-            <Loading />
+            <CoachLoading height={72} />
           ) : members.isError ? (
-            <QueryError
+            <CoachError
               error={members.error}
-              retry={() => {
+              onRetry={() => {
                 void members.refetch();
               }}
             />
           ) : (
             <>
               {members.data.data.length === 0 ? (
-                <Text>{t('coach.clients.empty')}</Text>
+                <Text color="textSecondary">{t('coach.clients.empty')}</Text>
               ) : (
                 members.data.data.map((member) => (
                   <PersonRow
@@ -138,24 +135,30 @@ export default function ClientsScreen() {
                   />
                 ))
               )}
-              <View style={{ gap: spacing[2] }}>
-                {page > 1 && (
-                  <Button
-                    label={t('coach.clients.previous')}
-                    onPress={() => setPage((value) => value - 1)}
-                  />
-                )}
-                {page * members.data.limit < members.data.total && (
-                  <Button
-                    label={t('coach.clients.nextPage')}
-                    onPress={() => setPage((value) => value + 1)}
-                  />
-                )}
-              </View>
+              {page > 1 || page * members.data.limit < members.data.total ? (
+                <View style={{ flexDirection: 'row', gap: spacing[2] }}>
+                  {page > 1 ? (
+                    <Button
+                      style={{ flex: 1 }}
+                      variant="secondary"
+                      label={t('coach.clients.previous')}
+                      onPress={() => setPage((value) => value - 1)}
+                    />
+                  ) : null}
+                  {page * members.data.limit < members.data.total ? (
+                    <Button
+                      style={{ flex: 1 }}
+                      variant="secondary"
+                      label={t('coach.clients.nextPage')}
+                      onPress={() => setPage((value) => value + 1)}
+                    />
+                  ) : null}
+                </View>
+              ) : null}
             </>
           )}
         </Section>
       </View>
-    </Screen>
+    </CoachScreen>
   );
 }

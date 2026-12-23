@@ -7784,6 +7784,7 @@
         "noShow": "No show",
         "markAttended": "Mark {name} as came",
         "markNoShow": "Mark {name} as no show",
+        "markRest": "Everyone else came ({count})",
         "status": {
           "BOOKED": "Booked",
           "WAITLIST": "Waitlist",
@@ -7979,6 +7980,7 @@
       "title": "Profile",
       "account": "Account",
       "edit": "Name, phone and photo",
+      "editTitle": "My details",
       "password": "Password",
       "notifications": "Notifications",
       "hours": "Working hours",

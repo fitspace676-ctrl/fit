@@ -280,6 +280,13 @@ it('shows member not found separately from a branch refusal', async () => {
   expect(screen.queryByTestId('coach-member-note')).toBeNull();
 });
 
+it('shows member not found for the code the members API actually sends', async () => {
+  mockMember.mockRejectedValue(new ApiError({ status: 404, code: 'MEMBER_NOT_FOUND' }));
+  const screen = renderApp(<MemberScreen />, { locale: 'en' });
+  expect(await screen.findByText('Member not found')).toBeTruthy();
+  expect(screen.queryByText('Could not load this. Try again.')).toBeNull();
+});
+
 it('explains a member-page branch refusal', async () => {
   mockMember.mockRejectedValue(new ApiError({ status: 403, code: 'BRANCH_SCOPE_UNASSIGNED' }));
   const screen = renderApp(<MemberScreen />, { locale: 'en' });
@@ -305,7 +312,7 @@ it('renders Georgian copy and empty member sections', async () => {
 it('keeps loading visible while a member request is pending', () => {
   mockMember.mockReturnValue(new Promise(() => undefined));
   const screen = renderApp(<MemberScreen />, { locale: 'en' });
-  expect(screen.getByText('Loading…')).toBeTruthy();
+  expect(screen.getByLabelText('Loading…')).toBeTruthy();
   expect(screen.queryByTestId('coach-member-note')).toBeNull();
 });
 

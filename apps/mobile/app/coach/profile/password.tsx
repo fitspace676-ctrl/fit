@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from '@fit/types';
-import { Button, Text, TextField, useToast } from '@fit/ui-mobile';
-import { CoachScreen } from '../../../components/coach/ui';
+import { View } from 'react-native';
+import { Button, Text, TextField, spacing, useToast } from '@fit/ui-mobile';
+import { CoachNote, CoachScreen } from '../../../components/coach/ui';
 import { useChangePassword } from '../../../hooks/mutations/useCoachMutations';
 import { ApiError } from '../../../lib/http/api-error';
 import { useI18n } from '../../../providers/I18nProvider';
@@ -14,39 +15,50 @@ export default function CoachPassword() {
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
+  const reveal = {
+    show: t('coach.profile.passwordScreen.show'),
+    hide: t('coach.profile.passwordScreen.hide'),
+  };
   return (
     <CoachScreen
       title={t('coach.profile.passwordScreen.title')}
-      back
-      onRefresh={() => mutation.reset()}
+      testID="coach-password-screen"
+      back="/coach/profile"
     >
-      <Text>{t('coach.profile.passwordScreen.subtitle')}</Text>
-      <TextField
-        label={t('coach.profile.passwordScreen.current')}
-        value={current}
-        onChangeText={setCurrent}
-        secureTextEntry
-        autoCapitalize="none"
-      />
-      <TextField
-        label={t('coach.profile.passwordScreen.next')}
-        value={next}
-        onChangeText={setNext}
-        secureTextEntry
-        autoCapitalize="none"
-        maxLength={PASSWORD_MAX_LENGTH}
-        hint={t('coach.profile.passwordScreen.hint', { min: PASSWORD_MIN_LENGTH })}
-      />
-      <TextField
-        label={t('coach.profile.passwordScreen.confirm')}
-        value={confirm}
-        onChangeText={setConfirm}
-        secureTextEntry
-        autoCapitalize="none"
-      />
-      {error ? <Text>{error}</Text> : null}
+      <Text color="textSecondary">{t('coach.profile.passwordScreen.subtitle')}</Text>
+      <View style={{ gap: spacing[3] }}>
+        <TextField
+          label={t('coach.profile.passwordScreen.current')}
+          value={current}
+          onChangeText={setCurrent}
+          secureTextEntry
+          revealLabels={reveal}
+          autoCapitalize="none"
+        />
+        <TextField
+          label={t('coach.profile.passwordScreen.next')}
+          value={next}
+          onChangeText={setNext}
+          secureTextEntry
+          revealLabels={reveal}
+          autoCapitalize="none"
+          maxLength={PASSWORD_MAX_LENGTH}
+          hint={t('coach.profile.passwordScreen.hint', { min: PASSWORD_MIN_LENGTH })}
+        />
+        <TextField
+          label={t('coach.profile.passwordScreen.confirm')}
+          value={confirm}
+          onChangeText={setConfirm}
+          secureTextEntry
+          revealLabels={reveal}
+          autoCapitalize="none"
+        />
+      </View>
+      {error ? <CoachNote testID="coach-password-error">{error}</CoachNote> : null}
       <Button
+        testID="coach-password-submit"
         label={t('coach.profile.passwordScreen.submit')}
+        busyLabel={t('coach.profile.passwordScreen.busy')}
         busy={mutation.isPending}
         onPress={() => {
           const key = !current

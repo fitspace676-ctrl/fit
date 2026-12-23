@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Linking, View } from 'react-native';
-import { Button, PersonRow, Text, TextField, spacing } from '@fit/ui-mobile';
+import { Button, PersonRow, Surface, Text, TextField, spacing } from '@fit/ui-mobile';
 import type { GetMemberResponse } from '@fit/types';
 import { useAddMemberNote } from '../../../hooks/mutations/useCoachMutations';
 import { ApiError } from '../../../lib/http/api-error';
@@ -8,7 +8,8 @@ import type { MessageKey } from '../../../lib/i18n/keys';
 import { useI18n } from '../../../providers/I18nProvider';
 import { formatMediumDate, formatTime } from '../../services/date-format';
 import { trainerInitials } from '../../trainers/trainer-filters';
-import { QueryError, Section } from './ui';
+import { CoachNote, CoachRow } from '../ui';
+import { Section } from './ui';
 
 const STATUS: Readonly<Record<string, MessageKey>> = {
   ACTIVE: 'coach.member.status.active',
@@ -26,6 +27,17 @@ const STATUS: Readonly<Record<string, MessageKey>> = {
   NO_SHOW: 'coach.member.status.noShow',
   WAITLISTED: 'coach.member.status.waitlisted',
 };
+
+const dial = (phone: string) => `tel:${phone.replace(/[^+\d]/g, '')}`;
+
+/** Why a note was refused, in the words the rest of the coach view uses. */
+function noteErrorKey(error: unknown): MessageKey {
+  if (!ApiError.is(error)) return 'coach.member.notes.error';
+  if (error.code === 'BRANCH_SCOPE_UNASSIGNED') return 'coach.common.noBranchBody';
+  if (['FORBIDDEN', 'BRANCH_FORBIDDEN', 'INSUFFICIENT_PERMISSION'].includes(error.code))
+    return 'coach.common.noAccessBody';
+  return 'coach.member.notes.error';
+}
 
 /** Explicit display allowlist: never spread the member response into a generic detail renderer.
  * Financial fields also occur inside currentPlan and recentActivity, so neither is dumped.
@@ -73,87 +85,122 @@ export function MemberDetails({ member }: { member: GetMemberResponse }) {
     bookings.length === 0 ? (
       <Text color="textSecondary">{t('coach.member.noBookings')}</Text>
     ) : (
-      bookings.map((booking) => (
-        <View key={booking.id} style={{ gap: spacing[1] }}>
-          <Text>{booking.title}</Text>
-          <Text variant="caption" color="textSecondary">
-            {when(booking.startsAt)} · {status(booking.status)}
-          </Text>
-        </View>
-      ))
+      <Surface tone="card">
+        {bookings.map((booking) => (
+          <CoachRow
+            key={booking.id}
+            title={booking.title}
+            hint={when(booking.startsAt)}
+            value={status(booking.status)}
+          />
+        ))}
+      </Surface>
     );
+  const emergency = [member.emergencyContactName, member.emergencyContactPhone]
+    .map((value) => value?.trim() ?? '')
+    .filter(Boolean)
+    .join(' · ');
+  const emergencyPhone = member.emergencyContactPhone?.trim() ?? '';
   return (
     <View style={{ gap: spacing[6] }}>
       <PersonRow
         name={member.name}
         initials={trainerInitials(member.name)}
         avatarSource={member.photoUrl ? { uri: member.photoUrl } : undefined}
-        meta={t(`coach.member.standing.${member.kind}`)}
+        meta={`${t(`coach.member.standing.${member.kind}`)} · ${status(member.status)}`}
       />
       <Section title={t('coach.member.contact')}>
-        {member.phone ? (
-          <Button
-            testID="coach-member-call"
-            label={member.phone}
-            onPress={() => contact(`tel:${member.phone?.replace(/[^+\d]/g, '')}`)}
-          />
-        ) : (
-          <Text color="textSecondary">{t('coach.member.noPhone')}</Text>
-        )}
-        {member.email ? (
-          <Button
-            testID="coach-member-email"
-            label={member.email}
-            onPress={() => contact(`mailto:${encodeURIComponent(member.email)}`)}
-          />
-        ) : (
-          <Text color="textSecondary">{t('coach.member.noEmail')}</Text>
-        )}
-        {linkFailed && <Text accessibilityLiveRegion="polite">{t('coach.member.linkError')}</Text>}
+        <Surface tone="card">
+          {member.phone ? (
+            <CoachRow
+              testID="coach-member-call"
+              icon="phone"
+              title={member.phone}
+              hint={t('coach.member.phone')}
+              onPress={() => contact(dial(member.phone ?? ''))}
+            />
+          ) : (
+            <CoachRow icon="phone" title={t('coach.member.noPhone')} chevron={false} />
+          )}
+          {member.email ? (
+            <CoachRow
+              testID="coach-member-email"
+              icon="mail"
+              title={member.email}
+              hint={t('coach.member.email')}
+              onPress={() => contact(`mailto:${encodeURIComponent(member.email)}`)}
+            />
+          ) : (
+            <CoachRow icon="mail" title={t('coach.member.noEmail')} chevron={false} />
+          )}
+        </Surface>
+        {linkFailed ? <CoachNote>{t('coach.member.linkError')}</CoachNote> : null}
       </Section>
       <Section title={t('coach.member.membership')}>
-        <Text>{status(member.status)}</Text>
         {plans.length === 0 ? (
           <Text color="textSecondary">{t('coach.member.noPlan')}</Text>
         ) : (
-          plans.map((plan) => (
-            <View key={plan.subscriptionId} style={{ gap: spacing[1] }}>
-              <Text>{plan.name}</Text>
-              <Text color="textSecondary">
-                {plan.upcoming
-                  ? t('coach.member.startsOn', {
-                      date: formatMediumDate(locale, plan.currentPeriodStart),
-                    })
-                  : plan.periodEnded
-                    ? t('coach.member.status.expired')
-                    : status(plan.status)}
-              </Text>
-              <Text variant="caption">
-                {t('coach.member.until', { date: formatMediumDate(locale, plan.currentPeriodEnd) })}
-              </Text>
-            </View>
-          ))
+          <Surface tone="card">
+            {plans.map((plan) => (
+              <CoachRow
+                key={plan.subscriptionId}
+                title={plan.name}
+                hint={
+                  plan.upcoming
+                    ? t('coach.member.startsOn', {
+                        date: formatMediumDate(locale, plan.currentPeriodStart),
+                      })
+                    : t('coach.member.until', {
+                        date: formatMediumDate(locale, plan.currentPeriodEnd),
+                      })
+                }
+                value={plan.periodEnded ? t('coach.member.status.expired') : status(plan.status)}
+              />
+            ))}
+          </Surface>
         )}
+      </Section>
+      <Section title={t('coach.member.health')}>
+        <Surface tone="card">
+          <CoachRow
+            icon="shield"
+            title={t('coach.member.medical')}
+            hint={member.medicalNotes?.trim() || t('coach.member.noMedical')}
+            hintLines={6}
+          />
+          {emergencyPhone ? (
+            <CoachRow
+              testID="coach-member-emergency"
+              icon="phone"
+              title={t('coach.member.emergency')}
+              hint={emergency}
+              onPress={() => contact(dial(emergencyPhone))}
+            />
+          ) : (
+            <CoachRow
+              icon="phone"
+              title={t('coach.member.emergency')}
+              hint={emergency || t('coach.member.noEmergency')}
+            />
+          )}
+        </Surface>
       </Section>
       <Section title={t('coach.member.bookings')}>{renderBookings(upcoming)}</Section>
       <Section title={t('coach.member.recentBookings')}>{renderBookings(recent)}</Section>
-      {member.medicalNotes && (
-        <Section title={t('coach.member.medical')}>
-          <Text variant="bodyRegular">{member.medicalNotes}</Text>
-        </Section>
-      )}
       <Section title={t('coach.member.notes.title')}>
         {member.notes.length === 0 ? (
           <Text color="textSecondary">{t('coach.member.notes.empty')}</Text>
         ) : (
-          member.notes.map((item) => (
-            <View key={item.id} style={{ gap: spacing[1] }}>
-              <Text variant="bodyRegular">{item.body}</Text>
-              <Text variant="caption" color="textSecondary">
-                {t('coach.member.notes.by', { author: item.author, date: when(item.createdAt) })}
-              </Text>
-            </View>
-          ))
+          <Surface tone="card" padding={4} style={{ gap: spacing[4] }}>
+            {member.notes.map((item) => (
+              <View key={item.id} style={{ gap: spacing[1] }}>
+                <Text variant="bodyRegular">{item.body}</Text>
+                <Text variant="caption" color="textSecondary">
+                  {t('coach.member.notes.by', { author: item.author, date: when(item.createdAt) })}
+                </Text>
+              </View>
+            ))}
+          </Surface>
         )}
         <TextField
           testID="coach-member-note"
@@ -168,18 +215,14 @@ export function MemberDetails({ member }: { member: GetMemberResponse }) {
           }}
           disabled={note.isPending}
         />
-        {note.isError &&
-          (ApiError.is(note.error) &&
-          ['BRANCH_SCOPE_UNASSIGNED', 'FORBIDDEN', 'BRANCH_FORBIDDEN'].includes(note.error.code) ? (
-            <QueryError error={note.error} retry={submit} />
-          ) : (
-            <Text accessibilityLiveRegion="polite">{t('coach.member.notes.error')}</Text>
-          ))}
-        {saved && <Text accessibilityLiveRegion="polite">{t('coach.member.notes.saved')}</Text>}
+        {note.isError ? <CoachNote>{t(noteErrorKey(note.error))}</CoachNote> : null}
+        {saved ? <CoachNote>{t('coach.member.notes.saved')}</CoachNote> : null}
         <Button
           testID="coach-member-save-note"
-          label={t(note.isPending ? 'coach.member.notes.busy' : 'coach.member.notes.add')}
-          disabled={!body.trim() || note.isPending}
+          label={t('coach.member.notes.add')}
+          busyLabel={t('coach.member.notes.busy')}
+          busy={note.isPending}
+          disabled={!body.trim()}
           onPress={submit}
         />
       </Section>

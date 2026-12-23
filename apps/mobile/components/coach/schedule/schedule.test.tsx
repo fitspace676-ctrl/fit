@@ -40,6 +40,7 @@ let mockError: Error | null = null;
 let mockPending = false;
 let mockMutationPending = false;
 let mockEmpty = false;
+let mockGrants: string[] = [];
 function mockQuery<T>(data: T) {
   return {
     data,
@@ -52,6 +53,7 @@ function mockQuery<T>(data: T) {
 }
 jest.mock('../../../hooks/queries/useCoach', () => ({
   useCoachIdentity: () => mockQuery(mockIdentity),
+  useCoachPermissions: () => mockQuery({ grants: mockGrants }),
   useCoachClass: () => mockQuery(mockClass),
   useCoachClasses: () =>
     mockQuery({
@@ -106,6 +108,7 @@ beforeEach(() => {
   mockPending = false;
   mockMutationPending = false;
   mockEmpty = false;
+  mockGrants = [];
   mockOnline = true;
 });
 afterEach(() => {
@@ -138,7 +141,7 @@ describe('combined coach schedule', () => {
   it('shows loading and empty states', () => {
     mockPending = true;
     const screen = render(<Schedule />);
-    expect(screen.getByText('Loading…')).toBeTruthy();
+    expect(screen.getByLabelText('Loading…')).toBeTruthy();
     mockPending = false;
     mockEmpty = true;
     screen.rerender(
@@ -158,17 +161,58 @@ describe('combined coach schedule', () => {
 });
 
 describe('class roster', () => {
-  it.each([
-    ['before start', 'trainer-a', Date.parse('2027-01-11T08:00:00Z')],
-    ['another coach', 'trainer-b', Date.parse('2027-01-11T12:00:00Z')],
-  ])('disables attendance for %s', (_reason, trainerId, now) => {
-    mockIdentity.trainerId = trainerId;
-    mockNow = now;
+  it('disables attendance before start', () => {
+    mockNow = Date.parse('2027-01-11T08:00:00Z');
     const screen = render(<ClassDetail />);
     const attended = screen.getByRole('button', { name: 'Mark Sam Example as came' });
     expect(attended).toBeDisabled();
     fireEvent.press(attended);
     expect(mockAttendance).not.toHaveBeenCalled();
+    expect(screen.getByText('You can mark who came once the class has started.')).toBeTruthy();
+  });
+  it('shows another coach’s roster read-only', () => {
+    mockIdentity.trainerId = 'trainer-b';
+    const screen = render(<ClassDetail />);
+    expect(screen.queryByRole('button', { name: 'Mark Sam Example as came' })).toBeNull();
+    expect(screen.getByText('Only the coach of this class marks who came.')).toBeTruthy();
+  });
+  it('lets a trainer the gym allows to mark every class mark another coach’s class', () => {
+    mockIdentity.trainerId = 'trainer-b';
+    mockGrants = ['class:attendance'];
+    const screen = render(<ClassDetail />);
+    fireEvent.press(screen.getByRole('button', { name: 'Mark Sam Example as came' }));
+    expect(mockAttendance).toHaveBeenLastCalledWith(
+      { id: 'class-a', entries: [{ bookingId: 'booking-a', status: 'ATTENDED' }] },
+      expect.any(Object),
+    );
+    expect(canMarkAttendance(mockClass, 'trainer-b', mockNow, true)).toBe(true);
+  });
+  it('marks everyone not yet marked as came in one request', () => {
+    mockClass = {
+      ...classFixture,
+      roster: [
+        classFixture.roster[0]!,
+        { ...classFixture.roster[0]!, bookingId: 'booking-b', memberName: 'Ana Example' },
+        {
+          ...classFixture.roster[0]!,
+          bookingId: 'booking-c',
+          memberName: 'Gio Example',
+          status: 'NO_SHOW',
+        },
+      ],
+    };
+    const screen = render(<ClassDetail />);
+    fireEvent.press(screen.getByRole('button', { name: 'Everyone else came (2)' }));
+    expect(mockAttendance).toHaveBeenLastCalledWith(
+      {
+        id: 'class-a',
+        entries: [
+          { bookingId: 'booking-a', status: 'ATTENDED' },
+          { bookingId: 'booking-b', status: 'ATTENDED' },
+        ],
+      },
+      expect.any(Object),
+    );
   });
   it('marks each outcome and blocks writes while pending', () => {
     const screen = render(<ClassDetail />);
@@ -263,7 +307,7 @@ describe('opening a slot', () => {
     // No time yet, so nothing is posted; the single service needs no tap.
     expect(mockOpen).not.toHaveBeenCalled();
     expect(screen.queryByText('Pick one of your services.')).toBeNull();
-    fireEvent.changeText(screen.getByLabelText('Day'), '2027-01-12');
+    fireEvent.press(screen.getByTestId('coach-new-slot-day-2027-01-12'));
     fireEvent.changeText(screen.getByLabelText('Start time'), '18:30');
     fireEvent.press(screen.getByRole('button', { name: 'Open slot' }));
     expect(mockOpen).toHaveBeenCalledWith(
