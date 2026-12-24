@@ -107,6 +107,37 @@ it('renders the named coach, four figures and merged agenda from API data', asyn
   );
 });
 
+it('reminds the coach of past booked sessions nobody marked, newest first', async () => {
+  const old = (id: string, days: number, status = 'BOOKED') => ({
+    ...SLOT,
+    id,
+    status,
+    startsAt: at(11, -days),
+    endsAt: at(12, -days),
+  });
+  mockSlots.mockResolvedValue({
+    sessions: [old('a', 5), old('b', 4), old('c', 3), old('d', 2), old('done', 1, 'COMPLETED')],
+  });
+  const screen = renderApp(<CoachToday />);
+  expect(await screen.findByText('To mark (4)')).toBeTruthy();
+  expect(screen.queryByTestId('coach-unmarked-done')).toBeNull();
+  // The three most recent; the rest on request.
+  expect(screen.queryByTestId('coach-unmarked-a')).toBeNull();
+  fireEvent.press(screen.getByTestId('coach-unmarked-all'));
+  fireEvent.press(screen.getByTestId('coach-unmarked-a'));
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: '/coach/schedule/slot/[id]',
+    params: { id: 'a', startsAt: at(11, -5) },
+  });
+});
+
+it('shows no reminder when every past session is marked', async () => {
+  mockSlots.mockResolvedValue({ sessions: [] });
+  const screen = renderApp(<CoachToday />);
+  await screen.findByTestId('coach-agenda-class-class-test');
+  expect(screen.queryByTestId('coach-today-unmarked')).toBeNull();
+});
+
 it('shows empty-day and upcoming states in Georgian', async () => {
   mockClasses.mockResolvedValue({ instances: [] });
   mockSlots.mockResolvedValue({ sessions: [] });

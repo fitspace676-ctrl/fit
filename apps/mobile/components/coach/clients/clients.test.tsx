@@ -19,9 +19,13 @@ const mockClients = jest.fn();
 const mockSearch = jest.fn();
 const mockMember = jest.fn();
 const mockNote = jest.fn();
+const mockOwn = jest.fn();
+const mockOwnSessions = jest.fn();
 jest.mock('../../../lib/api/coach', () => ({
   getMyCoach: () => mockIdentity() as unknown,
   listCoachClients: (input: unknown) => mockClients(input) as unknown,
+  listOwnClients: () => mockOwn() as unknown,
+  getOwnClientSessions: (input: unknown) => mockOwnSessions(input) as unknown,
   searchMembers: (input: unknown) => mockSearch(input) as unknown,
   getMember: (input: unknown) => mockMember(input) as unknown,
   addMemberNote: (input: unknown) => mockNote(input) as unknown,
@@ -76,8 +80,18 @@ const MEMBER = {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  for (const mock of [mockIdentity, mockClients, mockSearch, mockMember, mockNote])
+  for (const mock of [
+    mockIdentity,
+    mockClients,
+    mockSearch,
+    mockMember,
+    mockNote,
+    mockOwn,
+    mockOwnSessions,
+  ])
     mock.mockReset();
+  mockOwn.mockResolvedValue({ clients: [] });
+  mockOwnSessions.mockResolvedValue({ packs: [], sessions: [] });
   onlineManager.setOnline(true);
   mockIdentity.mockResolvedValue({ trainerId: 'trainer_1', staffId: 'staff_1' });
   mockClients.mockResolvedValue({
@@ -137,6 +151,63 @@ it('lists PT clients, counts, next session and opens the member in this stack', 
     params: { id: 'member_1' },
   });
   expect(mockClients).toHaveBeenCalledWith({ trainerId: 'trainer_1' });
+});
+
+const PACK = {
+  id: 'pack_1',
+  serviceId: 'service_1',
+  name: '10 sessions with Coach',
+  totalCredits: 10,
+  remainingCredits: 8,
+  freeCredits: 7,
+  expiresAt: null,
+};
+
+it('lists a pack holder who has not booked yet as a client', async () => {
+  mockOwn.mockResolvedValue({
+    clients: [
+      { memberId: 'member_1', name: 'Ana Example', packs: [PACK] },
+      { memberId: 'member_2', name: 'Beka Example', packs: [PACK] },
+      { memberId: 'member_3', name: 'Gio Example', packs: [] },
+    ],
+  });
+  const screen = renderApp(<ClientsScreen />, { locale: 'en' });
+  expect(await screen.findByLabelText('Open Beka Example')).toBeTruthy();
+  expect(screen.getAllByLabelText('Open Ana Example')).toHaveLength(1);
+  expect(screen.queryByLabelText('Open Gio Example')).toBeNull();
+});
+
+it('shows a client’s packs and sessions with the coach, and opens one to mark it', async () => {
+  const session = { serviceName: 'Personal training', invoice: { amount: 76543210 } };
+  mockOwnSessions.mockResolvedValue({
+    packs: [PACK],
+    sessions: [
+      {
+        ...session,
+        id: 'ahead',
+        startsAt: '2099-06-01T10:00:00Z',
+        endsAt: '2099-06-01T11:00:00Z',
+        status: 'BOOKED',
+      },
+      {
+        ...session,
+        id: 'late',
+        startsAt: '2020-06-01T10:00:00Z',
+        endsAt: '2020-06-01T11:00:00Z',
+        status: 'BOOKED',
+      },
+    ],
+  });
+  const screen = renderApp(<MemberScreen />, { locale: 'en' });
+  expect(await screen.findByText('8 of 10 left')).toBeTruthy();
+  expect(mockOwnSessions).toHaveBeenCalledWith({ memberId: 'member_1' });
+  expect(screen.getByLabelText(/Personal training, To mark$/)).toBeTruthy();
+  expect(screen.queryByText(/76543210/)).toBeNull();
+  fireEvent.press(screen.getByTestId('coach-client-session-late'));
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: '/coach/schedule/slot/[id]',
+    params: { id: 'late', startsAt: '2020-06-01T10:00:00Z' },
+  });
 });
 
 it('shows the empty PT roster and a search hint without fetching a blank search', async () => {

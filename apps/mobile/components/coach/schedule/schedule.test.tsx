@@ -1,7 +1,8 @@
+import { coveringPack } from '@fit/types';
 import { act, fireEvent } from '@testing-library/react-native';
 import { ToastProvider } from '@fit/ui-mobile';
 import type { ReactElement } from 'react';
-import type { AdminClassInstanceDetail, AdminServiceSession } from '@fit/types';
+import type { AdminClassInstanceDetail, AdminServiceSession, OwnClient } from '@fit/types';
 import { renderScreen } from '../../../test-support/render-screen';
 import Schedule from '../../../app/coach/schedule/index';
 import ClassDetail from '../../../app/coach/schedule/class/[id]';
@@ -41,6 +42,7 @@ let mockPending = false;
 let mockMutationPending = false;
 let mockEmpty = false;
 let mockGrants: string[] = [];
+let mockOwnClients: OwnClient[] = [];
 function mockQuery<T>(data: T) {
   return {
     data,
@@ -79,6 +81,7 @@ jest.mock('../../../hooks/queries/useCoach', () => ({
         ? []
         : [{ id: 'service-a', name: 'Personal training', durationMinutes: 60 }],
     }),
+  useOwnClients: () => mockQuery({ clients: mockOwnClients }),
   useMemberSearch: () =>
     mockQuery({ data: [{ id: 'member-a', name: 'Sam Example', email: 'sam@example.test' }] }),
 }));
@@ -109,6 +112,7 @@ beforeEach(() => {
   mockMutationPending = false;
   mockEmpty = false;
   mockGrants = [];
+  mockOwnClients = [];
   mockOnline = true;
 });
 afterEach(() => {
@@ -281,6 +285,76 @@ describe('PT actions', () => {
       { id: 'slot-a', memberId: 'member-a' },
       expect.any(Object),
     );
+  });
+  const PACK = {
+    id: 'pack-a',
+    serviceId: 'service-a',
+    name: '10 sessions with Alex',
+    totalCredits: 10,
+    remainingCredits: 8,
+    freeCredits: 7,
+    expiresAt: null,
+  };
+  const openPicker = () => {
+    mockParams = { id: 'slot-a', startsAt: slotFixture.startsAt };
+    mockSlot.status = 'OPEN';
+    mockNow = Date.parse('2027-01-11T08:00:00Z');
+    const screen = render(<SlotDetail />);
+    fireEvent.press(screen.getByRole('button', { name: 'Book a member' }));
+    return screen;
+  };
+  it('offers the coach’s own clients before anything is typed, whatever their branch', () => {
+    mockOwnClients = [{ memberId: 'member-far', name: 'Ana Far', packs: [] }];
+    const screen = openPicker();
+    fireEvent.press(screen.getByRole('button', { name: 'Book Ana Far' }));
+    expect(mockBook).toHaveBeenCalledWith(
+      { id: 'slot-a', memberId: 'member-far' },
+      expect.any(Object),
+    );
+  });
+  it('lists only members whose pack covers a pack slot, with the balance', () => {
+    mockSlot.packOnly = true;
+    mockOwnClients = [
+      { memberId: 'holder', name: 'Ana Holder', packs: [PACK] },
+      { memberId: 'none', name: 'Beka None', packs: [] },
+      { memberId: 'held', name: 'Gio Held', packs: [{ ...PACK, freeCredits: 0 }] },
+    ];
+    const screen = openPicker();
+    expect(screen.getByRole('button', { name: 'Book Ana Holder' })).toBeTruthy();
+    expect(screen.getByText('8 of 10 left')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Book Beka None' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Book Gio Held' })).toBeNull();
+    fireEvent.changeText(screen.getByLabelText('Search members'), 'Sam');
+    act(() => {
+      jest.advanceTimersByTime(350);
+    });
+    // The search would only offer members the API refuses.
+    expect(screen.queryByRole('button', { name: 'Book Sam Example' })).toBeNull();
+    expect(screen.getByText('No members match.')).toBeTruthy();
+  });
+  it('titles a personal-training slot from its trainer, not its stored name', () => {
+    mockParams = { id: 'slot-a', startsAt: slotFixture.startsAt };
+    mockSlot = { ...slotFixture, serviceType: 'PERSONAL_TRAINING', serviceName: 'Stored name' };
+    const screen = render(<SlotDetail />);
+    expect(screen.getByText(/Personal session.*Alex Coach/)).toBeTruthy();
+    expect(screen.queryByText('Stored name')).toBeNull();
+  });
+  it('says so when nobody has a pack for the slot', () => {
+    mockSlot.packOnly = true;
+    expect(openPicker().getByText(/Nobody has a pack for this session yet/)).toBeTruthy();
+  });
+  it('takes a pack only for its service, with a free session, not lapsed by the start', () => {
+    const slot = { serviceId: 'service-a', startsAt: slotFixture.startsAt, packOnly: true };
+    expect(coveringPack([PACK], slot)).toBe(PACK);
+    expect(coveringPack([{ ...PACK, serviceId: 'service-b' }], slot)).toBeNull();
+    expect(coveringPack([{ ...PACK, expiresAt: '2027-01-11T10:00:00.000Z' }], slot)).toBeNull();
+  });
+  it('shows the pack and what is left on it as separate facts', () => {
+    mockParams = { id: 'slot-a', startsAt: slotFixture.startsAt };
+    mockSlot.pack = PACK;
+    const screen = render(<SlotDetail />);
+    expect(screen.getByText('10 sessions with Alex')).toBeTruthy();
+    expect(screen.getByText('8 of 10')).toBeTruthy();
   });
   it('keeps another coach’s slot read-only', () => {
     mockParams = { id: 'slot-a', startsAt: slotFixture.startsAt };

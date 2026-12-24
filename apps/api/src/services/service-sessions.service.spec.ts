@@ -109,6 +109,7 @@ function setup(
     Promise.resolve([
       {
         id: 's-1',
+        type: 'PERSONAL_TRAINING',
         name: 'Personal session - Nino Beridze',
         durationMinutes: 60,
         category: null,
@@ -537,6 +538,7 @@ describe('ServiceSessionsService.listOwnServices', () => {
     expect(result.services).toEqual([
       {
         id: 's-1',
+        type: 'PERSONAL_TRAINING',
         name: 'Personal session - Nino Beridze',
         staffName: 'Nino Beridze',
         category: null,
@@ -549,6 +551,14 @@ describe('ServiceSessionsService.listOwnServices', () => {
     const { svc, serviceFindMany } = setup({ userId: null });
     expect(await svc.listOwnServices()).toEqual({ services: [] });
     expect(serviceFindMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('ServiceSessionsService own clients without a signed-in user', () => {
+  it('returns nothing', async () => {
+    const { svc } = setup({ userId: null });
+    expect(await svc.listOwnClients()).toEqual({ clients: [] });
+    expect(await svc.listOwnClientSessions('gm-9')).toEqual({ packs: [], sessions: [] });
   });
 });
 

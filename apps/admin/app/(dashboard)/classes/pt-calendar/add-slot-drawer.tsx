@@ -113,7 +113,7 @@ export function AddSlotDrawer({
   openToken = 0,
 }: {
   services: ServiceOption[];
-  /** `YYYY-MM-DD` the date field opens on (the visible week's Monday). */
+  /** `YYYY-MM-DD` the date field opens on (the day in view, never a past one). */
   defaultDate: string;
   timeZone: string;
   /**

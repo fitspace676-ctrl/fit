@@ -13,8 +13,10 @@ import type {
   AdminServiceSession,
   GetMemberResponse,
   ListMembersResponse,
+  ListOwnClientsResponse,
   ListTrainerClientsResponse,
   MyScheduleTrainerResponse,
+  OwnClientSessionsResponse,
   TrainerAvailabilityResponse,
 } from '@fit/types';
 
@@ -24,7 +26,9 @@ import {
   getMember,
   getMyCoach,
   getMyPermissions,
+  getOwnClientSessions,
   listCoachClients,
+  listOwnClients,
   listOwnServices,
   listSchedule,
   listSlots,
@@ -169,6 +173,38 @@ export function coachClientsQueryOptions(
 
 export function useCoachClients(trainerId: string | null) {
   return useQuery(coachClientsQueryOptions(useGymId(), trainerId));
+}
+
+export function ownClientsQueryOptions(
+  gymId: string | null,
+  enabled = true,
+): UseQueryOptions<ListOwnClientsResponse> {
+  const scope = gymScope(gymId);
+  return {
+    queryKey: coachKeys.ownClients(scope.gymId),
+    queryFn: ({ signal }) => listOwnClients({ signal }),
+    enabled: scope.enabled && enabled,
+  };
+}
+
+export function useOwnClients(enabled = true) {
+  return useQuery(ownClientsQueryOptions(useGymId(), enabled));
+}
+
+export function ownClientSessionsQueryOptions(
+  gymId: string | null,
+  memberId: string | null,
+): UseQueryOptions<OwnClientSessionsResponse> {
+  const scope = gymScope(gymId);
+  return {
+    queryKey: coachKeys.ownClient(scope.gymId, memberId ?? ''),
+    queryFn: ({ signal }) => getOwnClientSessions({ memberId: memberId ?? '' }, { signal }),
+    enabled: scope.enabled && memberId !== null,
+  };
+}
+
+export function useOwnClientSessions(memberId: string | null) {
+  return useQuery(ownClientSessionsQueryOptions(useGymId(), memberId));
 }
 
 export function coachAvailabilityQueryOptions(

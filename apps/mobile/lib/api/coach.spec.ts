@@ -15,6 +15,8 @@ import {
   searchMembers,
   getMyCoach,
   getMyPermissions,
+  getOwnClientSessions,
+  listOwnClients,
   listOwnServices,
   listCoachClients,
   getCoachAvailability,
@@ -115,6 +117,11 @@ describe('coach read routes', () => {
     [() => getMyCoach(), '/admin/schedule/my-trainer'],
     [() => getMyPermissions(), '/me/permissions'],
     [() => listOwnServices(), '/admin/service-sessions/own-services'],
+    [() => listOwnClients(), '/admin/service-sessions/own-clients'],
+    [
+      () => getOwnClientSessions({ memberId: 'member-1' }),
+      '/admin/service-sessions/own-clients/member-1',
+    ],
     [() => listCoachClients({ trainerId: 'trainer-1' }), '/admin/trainers/trainer-1/clients'],
     [
       () => getCoachAvailability({ trainerId: 'trainer-1' }),

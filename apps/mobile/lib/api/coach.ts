@@ -14,8 +14,10 @@ import type {
   CreateServiceSessionInput,
   GetMemberResponse,
   ListMembersResponse,
+  ListOwnClientsResponse,
   ListTrainerClientsResponse,
   MyScheduleTrainerResponse,
+  OwnClientSessionsResponse,
   Permission,
   TrainerAvailabilityResponse,
 } from '@fit/types';
@@ -173,6 +175,24 @@ export async function listCoachClients(
   return apiJson<ListTrainerClientsResponse>(
     coachPath(ENDPOINTS.listCoachClients, { id: params.trainerId }),
     { method: ENDPOINTS.listCoachClients.method, signal: options.signal },
+  );
+}
+
+/** The coach's own clients with their packs. Not narrowed to the coach's branch. */
+export async function listOwnClients(options: FetchOptions = {}): Promise<ListOwnClientsResponse> {
+  return apiJson<ListOwnClientsResponse>(coachPath(ENDPOINTS.listOwnClients), {
+    method: ENDPOINTS.listOwnClients.method,
+    signal: options.signal,
+  });
+}
+
+export async function getOwnClientSessions(
+  params: { memberId: string },
+  options: FetchOptions = {},
+): Promise<OwnClientSessionsResponse> {
+  return apiJson<OwnClientSessionsResponse>(
+    coachPath(ENDPOINTS.getOwnClientSessions, { id: params.memberId }),
+    { method: ENDPOINTS.getOwnClientSessions.method, signal: options.signal },
   );
 }
 

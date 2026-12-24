@@ -110,6 +110,13 @@ export interface ListRowProps {
   /** How many lines {@link hint} may take. Default **2**. */
   hintLines?: number;
 
+  /**
+   * How many lines {@link title} may take. Default **1**, for the reason above.
+   * Raise it only where the title is content rather than the row's name, as in a
+   * read-only list of facts.
+   */
+  titleLines?: number;
+
   /** A value hung on the right, before the chevron — "ქართული", "v1.4.0". */
   value?: string;
 
@@ -162,6 +169,7 @@ export function ListRow({
   icon,
   hint,
   hintLines = 2,
+  titleLines = 1,
   value,
   danger = false,
   trailing,
@@ -230,7 +238,7 @@ export function ListRow({
       ) : null}
 
       <View {...inner} style={{ flex: 1, minWidth: 0 }}>
-        <Text color={titleColor} numberOfLines={1}>
+        <Text color={titleColor} numberOfLines={titleLines}>
           {title}
         </Text>
         {hint ? (

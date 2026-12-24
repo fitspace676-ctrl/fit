@@ -25,6 +25,8 @@ import {
   type ListMemberServiceSessionsResponse,
   type ListServiceSlotsResponse,
   type ListAdminOwnServicesResponse,
+  type ListOwnClientsResponse,
+  type OwnClientSessionsResponse,
 } from '@fit/types';
 import { Public } from '../common/decorators/public.decorator';
 import { PortalBranchService } from '../common/portal-branch.service';
@@ -59,6 +61,25 @@ export class AdminServiceSessionsController {
   @RequireAnyPermissions(Permission.PtSessionManage, Permission.PtSessionManageOwn)
   async ownServices(): Promise<ListAdminOwnServicesResponse> {
     return this.sessions.listOwnServices();
+  }
+
+  /**
+   * `GET /admin/service-sessions/own-clients` - the members the caller trains, with
+   * what is left on their packs, whichever branch they are registered at.
+   */
+  @Get('own-clients')
+  @HttpCode(HttpStatus.OK)
+  @RequireAnyPermissions(Permission.PtSessionManage, Permission.PtSessionManageOwn)
+  async ownClients(): Promise<ListOwnClientsResponse> {
+    return this.sessions.listOwnClients();
+  }
+
+  /** `GET /admin/service-sessions/own-clients/:memberId` - one member's sessions with the caller. */
+  @Get('own-clients/:memberId')
+  @HttpCode(HttpStatus.OK)
+  @RequireAnyPermissions(Permission.PtSessionManage, Permission.PtSessionManageOwn)
+  async ownClientSessions(@Param('memberId') memberId: string): Promise<OwnClientSessionsResponse> {
+    return this.sessions.listOwnClientSessions(memberId);
   }
 
   /**

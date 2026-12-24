@@ -247,6 +247,7 @@ export type BookServiceSessionResult = z.infer<typeof bookServiceSessionResultSc
  */
 export interface AdminOwnService {
   id: string;
+  type: z.infer<typeof serviceTypeSchema>;
   name: string;
   staffName: string;
   category: string | null;
@@ -256,6 +257,69 @@ export interface AdminOwnService {
 /** Successful `GET /admin/service-sessions/own-services` response. */
 export interface ListAdminOwnServicesResponse {
   services: AdminOwnService[];
+}
+
+/** A client's live pack for one of the caller's services, as the coach reads it: no price. */
+export interface OwnClientPack {
+  id: string;
+  serviceId: string;
+  name: string;
+  totalCredits: number;
+  remainingCredits: number;
+  /** Remaining sessions no booking holds yet, so what can still be booked. */
+  freeCredits: number;
+  expiresAt: string | null;
+}
+
+/** Someone the calling coach trains: they booked a session with them or hold a pack for one. */
+export interface OwnClient {
+  memberId: string;
+  name: string;
+  packs: OwnClientPack[];
+}
+
+/**
+ * `GET /admin/service-sessions/own-clients` - everyone the caller trains, by name.
+ * Not narrowed to the caller's branch: a client registered at another branch still
+ * trains with this coach, and the booking itself admits them.
+ */
+export interface ListOwnClientsResponse {
+  clients: OwnClient[];
+}
+
+/** `GET /admin/service-sessions/own-clients/:memberId` - one client's packs and sessions with the caller. */
+export interface OwnClientSessionsResponse {
+  packs: OwnClientPack[];
+  /** Newest first, cancelled ones left out. */
+  sessions: AdminServiceSession[];
+}
+
+/**
+ * The pack that can pay for `slot`, by the API's rule (`findPayingPack`): the same
+ * service, a session no booking holds, and not lapsed by the time it starts.
+ */
+export function coveringPack(
+  packs: readonly OwnClientPack[],
+  slot: Pick<AdminServiceSession, 'serviceId' | 'startsAt'>,
+): OwnClientPack | null {
+  return (
+    packs.find(
+      (pack) =>
+        pack.serviceId === slot.serviceId &&
+        pack.freeCredits > 0 &&
+        (pack.expiresAt === null || Date.parse(pack.expiresAt) > Date.parse(slot.startsAt)),
+    ) ?? null
+  );
+}
+
+/** Booked sessions that have ended and still say neither came nor no show, newest first. */
+export function unmarkedSlots(
+  slots: readonly AdminServiceSession[],
+  now: Date,
+): AdminServiceSession[] {
+  return slots
+    .filter((slot) => slot.status === 'BOOKED' && Date.parse(slot.endsAt) <= now.getTime())
+    .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
 }
 
 /**

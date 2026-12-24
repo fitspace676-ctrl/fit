@@ -408,12 +408,17 @@
         "kind": {
           "class": "Class",
           "pt": "PT",
-          "ptUntitled": "Personal training"
+          "ptUntitled": "Personal training",
+          "ptWith": "Personal session: {staff}"
         },
         "phase": {
           "now": "Now",
           "next": "Next",
           "done": "Done"
+        },
+        "unmarked": {
+          "title": "To mark ({count})",
+          "hint": "These sessions are over. Mark whether the member came."
         }
       },
       "subtitle": "Welcome back! Here's what's happening with your gym.",
@@ -4923,7 +4928,14 @@
           "action": "Book",
           "bookMember": "Book {member} onto this slot",
           "add": "Add member",
-          "hintPack": "Search for a member who has a pack with this trainer. The session is booked on the pack."
+          "hintPack": "Search for a member who has a pack with this trainer. The session is booked on the pack.",
+          "searchHolders": "Search by name",
+          "loading": "Loading…",
+          "holders": "Pack holders",
+          "mine": "My clients",
+          "others": "Other members",
+          "noHolders": "Nobody has a pack for this session yet. The front desk sells packs.",
+          "hintOwn": "Type a name or email to find another member."
         },
         "markNoShow": "Did not come",
         "undoVisit": "Undo",
@@ -7727,7 +7739,12 @@
         "now": "Now",
         "next": "Next"
       },
-      "greeting": "Hello, {name}"
+      "greeting": "Hello, {name}",
+      "unmarked": {
+        "title": "To mark ({count})",
+        "hint": "These sessions are over. Mark whether the member came.",
+        "all": "Show all"
+      }
     },
     "schedule": {
       "title": "Schedule",
@@ -7816,11 +7833,13 @@
         "single": "Single session",
         "packOnly": "Pack holders only",
         "pack": "Pack",
-        "packLeft": "{name}: {remaining} of {total} left",
         "payment": "Payment",
         "paid": "Paid",
         "unpaid": "Not paid yet",
-        "notes": "Notes"
+        "notes": "Notes",
+        "left": "Sessions left",
+        "leftValue": "{remaining} of {total}",
+        "leftOf": "{remaining} of {total} left"
       },
       "notYours": "This session belongs to another coach.",
       "waitingToStart": "You can mark it completed once it has started.",
@@ -7860,11 +7879,14 @@
       "pick": {
         "title": "Book a member",
         "search": "Search members",
-        "placeholder": "Name, phone or email",
-        "hint": "Type at least 2 letters.",
+        "placeholder": "Name or email",
+        "hint": "Type at least 2 letters to find another member.",
         "empty": "No members match.",
         "error": "Could not search. Try again.",
-        "book": "Book {name}"
+        "book": "Book {name}",
+        "holders": "Pack holders",
+        "others": "Other members",
+        "noHolders": "Nobody has a pack for this session yet. The front desk sells packs."
       }
     },
     "newSlot": {
@@ -7905,7 +7927,7 @@
       "next": "Next {date}",
       "last": "Last {date}",
       "search": "Search all members",
-      "placeholder": "Name, phone or email",
+      "placeholder": "Name or email",
       "resultsTitle": "Members",
       "hint": "Type at least 2 letters to search the gym's members.",
       "empty": "No members match.",
@@ -7974,6 +7996,11 @@
         "noShow": "No-show",
         "waitlisted": "Waitlisted",
         "unknown": "Status unavailable"
+      },
+      "sessions": {
+        "title": "Sessions with you",
+        "empty": "No sessions booked with you yet.",
+        "unmarked": "To mark"
       }
     },
     "profile": {

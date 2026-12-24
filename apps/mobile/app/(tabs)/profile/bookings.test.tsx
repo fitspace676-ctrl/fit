@@ -159,6 +159,7 @@ describe('the two halves of the history', () => {
 
   it('distinguishes "never booked" from "nothing in this half"', async () => {
     mockListMyBookings.mockResolvedValue({ bookings: [] });
+    mockListMyServiceSessions.mockResolvedValue({ sessions: [] });
     const none = renderApp(<BookingsScreen />);
     await none.findByTestId('bookings-empty', {}, WAIT);
     none.unmount();
@@ -229,6 +230,17 @@ describe('§6', () => {
     const { getByTestId } = renderApp(<BookingsScreen />);
     await waitFor(() => {
       expect(getByTestId('bookings-offline')).toBeTruthy();
+    }, WAIT);
+  });
+
+  it('does not say "no bookings" to a member whose only booking is a session', async () => {
+    mockListMyBookings.mockResolvedValue({ bookings: [] });
+    const { findByTestId, queryByTestId } = renderApp(<BookingsScreen />);
+    await findByTestId('bookings-session-ss_1', {}, WAIT);
+    await waitFor(() => {
+      expect(queryByTestId('bookings-loading')).toBeNull();
+      expect(queryByTestId('bookings-empty')).toBeNull();
+      expect(queryByTestId('bookings-stats')).toBeNull();
     }, WAIT);
   });
 

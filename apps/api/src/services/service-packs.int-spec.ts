@@ -422,6 +422,41 @@ describe('Packs of service sessions (integration)', () => {
     expect(await prisma.payment.count()).toBe(0);
   });
 
+  it("lists the trainer's own clients from any branch, with what is free on each pack", async () => {
+    expect((await asTrainer(() => sessions.listOwnClients())).clients).toEqual([]);
+
+    // Registered at a branch the trainer does not work at, and no session yet.
+    const far = await prisma.location.create({ data: { gymId, name: 'Far', address: 'Far 1' } });
+    await prisma.gymMember.update({ where: { id: memberId }, data: { locationId: far.id } });
+    const packId = await sellPack(10);
+    const id = await slot(DAY);
+    await asTrainer(() => sessions.bookFor(id, memberId));
+
+    const [client, ...rest] = (await asTrainer(() => sessions.listOwnClients())).clients;
+    expect(rest).toEqual([]);
+    expect(client).toMatchObject({
+      memberId,
+      packs: [{ id: packId, serviceId, totalCredits: 10, remainingCredits: 10, freeCredits: 9 }],
+    });
+
+    const mine = await asTrainer(() => sessions.listOwnClientSessions(memberId));
+    expect(mine.packs.map((pack) => pack.id)).toEqual([packId]);
+    expect(mine.sessions.map((row) => row.id)).toEqual([id]);
+
+    // Nobody else's trainer sees them, and a cancelled session makes no client.
+    expect((await asOwner(() => sessions.listOwnClients())).clients).toEqual([]);
+    expect(await asOwner(() => sessions.listOwnClientSessions(memberId))).toEqual({
+      packs: [],
+      sessions: [],
+    });
+    await asTrainer(() => sessions.cancel(id));
+    await prisma.creditPack.update({
+      where: { id: packId },
+      data: { expiresAt: new Date(Date.now() - HOUR) },
+    });
+    expect((await asTrainer(() => sessions.listOwnClients())).clients).toEqual([]);
+  });
+
   it('never lets a service pack pay for a class', async () => {
     await sellPack(10);
     const code = await codeOf(

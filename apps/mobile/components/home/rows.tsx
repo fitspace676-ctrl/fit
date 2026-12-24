@@ -1,6 +1,6 @@
 import { ProductRow } from '../shop/product-row';
 import { hasPriceRange, lowestPrice } from '../shop/catalogue';
-import { memberShopPrice } from '@fit/types';
+import { memberShopPrice, serviceLabel } from '@fit/types';
 // @fit/mobile — the rows Home draws under its four list sections.
 //
 // Thin adapters, one per section: a wire shape in, a `@fit/ui-mobile`
@@ -29,6 +29,7 @@ import type {
 import { View } from 'react-native';
 
 import { formatMoney } from '../services/money';
+import { serviceTitle, sessionTitle } from '../services/service-card';
 import { formatDayHeading, formatTime } from '../services/date-format';
 import { trainerInitials } from '../trainers/trainer-filters';
 import { useI18n } from '../../providers/I18nProvider';
@@ -85,7 +86,8 @@ export function NextSessionRow({
   const { t, locale } = useI18n();
 
   const when = `${formatDayHeading(locale, session.startsAt)} · ${formatTime(locale, session.startsAt)}`;
-  const meta = [when, session.serviceName, session.staffName].filter((p) => p !== '').join(' · ');
+  const title = sessionTitle(session, (staff) => t('services.ptTitle', { staff }));
+  const meta = `${when} · ${serviceLabel(title, session.staffName)}`;
 
   return (
     <ListRow
@@ -115,7 +117,8 @@ export function ServiceRow({
   onPress: () => void;
   testID: string;
 }) {
-  const { locale } = useI18n();
+  const { t, locale } = useI18n();
+  const title = serviceTitle(service, (staff) => t('services.ptTitle', { staff }));
   const price = formatMoney(service.priceMinor, service.currency, locale);
   const meta = [service.staff.name, price].filter((p) => p !== '').join(' · ');
 
@@ -123,10 +126,10 @@ export function ServiceRow({
     <ListRow
       testID={testID}
       icon="dumbbell"
-      title={service.name}
+      title={title}
       hint={meta}
       onPress={onPress}
-      accessibilityLabel={`${service.name}, ${meta}`}
+      accessibilityLabel={`${title}, ${meta}`}
     />
   );
 }

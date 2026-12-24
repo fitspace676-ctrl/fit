@@ -13,6 +13,7 @@ import { Pressable, View } from 'react-native';
 import { Divider, Icon, Pill, Surface, Text, spacing, type PillTone } from '@fit/ui-mobile';
 
 import type { AgendaItem } from '../agenda';
+import { coachServiceTitle } from '../schedule/model';
 import { formatTime } from '../../services/date-format';
 import { useI18n } from '../../../providers/I18nProvider';
 
@@ -51,7 +52,14 @@ export function AgendaCard({ item, onPress, showOwner = false, testID }: AgendaC
   const owner = showOwner ? (item.kind === 'class' ? item.trainerName : item.staffName) : null;
   const full = item.kind === 'class' && item.capacity > 0 && item.booked >= item.capacity;
   const done = item.phase === 'done';
-  const label = [time, duration, kind, item.title, phase, status, who, item.place, owner]
+  const title =
+    item.kind === 'slot'
+      ? coachServiceTitle(
+          { type: item.serviceType, name: item.title, staffName: item.staffName },
+          t,
+        )
+      : item.title;
+  const label = [time, duration, kind, title, phase, status, who, item.place, owner]
     .filter((part): part is string => !!part)
     .join(', ');
 
@@ -100,7 +108,7 @@ export function AgendaCard({ item, onPress, showOwner = false, testID }: AgendaC
             ) : null}
           </View>
           <Text variant="subheading" numberOfLines={2}>
-            {item.title}
+            {title}
           </Text>
           <View
             style={{

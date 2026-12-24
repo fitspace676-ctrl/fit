@@ -104,6 +104,7 @@ import { bookingErrorKey } from './booking-errors';
 import { sectionPhase } from '../home/section';
 import { ReviewSheet } from '../reviews/review-sheet';
 import { formatDayHeading, formatTime, wallClock } from '../services/date-format';
+import { sessionTitle } from '../services/service-card';
 import { useMyBookings } from '../../hooks/queries/useBookings';
 import { useMyServiceSessions } from '../../hooks/queries/useServices';
 import { useCancelBooking } from '../../hooks/mutations/useBookingMutations';
@@ -258,6 +259,8 @@ export function MyBookingsView({ onBrowseClasses }: MyBookingsViewProps) {
         .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime()),
     [sessions.data],
   );
+  // Four zeros and "no bookings yet" would be wrong above a booked session.
+  const onlySessions = phase === 'ready' && rows.length === 0 && upcomingSessions.length > 0;
 
   return (
     <>
@@ -267,7 +270,7 @@ export function MyBookingsView({ onBrowseClasses }: MyBookingsViewProps) {
         <AppFeature name="classes">
           <BookingStandingNotice standing={standing} history />
           {/* ── Counters ───────────────────────────────────────────────────── */}
-          {phase === 'ready' ? (
+          {phase === 'ready' && !onlySessions ? (
             <TileGrid testID="bookings-stats" columns={2} gap={3}>
               <StatTile
                 testID="bookings-stat-upcoming"
@@ -297,191 +300,193 @@ export function MyBookingsView({ onBrowseClasses }: MyBookingsViewProps) {
           ) : null}
 
           {/* ── Upcoming / past ────────────────────────────────────────────── */}
-          <View style={{ gap: spacing[3.5] }}>
-            <Segmented
-              testID="bookings-view"
-              label={t('account.bookings.viewLabel')}
-              value={half}
-              onChange={setHalf}
-              options={[
-                { value: 'upcoming', label: t('account.bookings.upcoming') },
-                { value: 'past', label: t('account.bookings.past') },
-              ]}
-            />
-
-            {phase === 'loading' ? (
-              <View
-                testID="bookings-loading"
-                accessible
-                accessibilityLabel={t('account.bookings.loading')}
-                style={{ gap: spacing[3] }}
-              >
-                <Skeleton height={72} radius={22} />
-                <Skeleton height={72} radius={22} />
-                <Skeleton height={72} radius={22} />
-              </View>
-            ) : null}
-
-            {phase === 'error' ? (
-              <EmptyState
-                testID="bookings-error"
-                icon="info"
-                title={t('account.bookings.error')}
-                action={{
-                  label: t('account.bookings.retry'),
-                  onPress: retry,
-                  variant: 'secondary',
-                  testID: 'bookings-retry',
-                }}
+          {onlySessions ? null : (
+            <View style={{ gap: spacing[3.5] }}>
+              <Segmented
+                testID="bookings-view"
+                label={t('account.bookings.viewLabel')}
+                value={half}
+                onChange={setHalf}
+                options={[
+                  { value: 'upcoming', label: t('account.bookings.upcoming') },
+                  { value: 'past', label: t('account.bookings.past') },
+                ]}
               />
-            ) : null}
 
-            {phase === 'ready' ? (
-              visible.length === 0 ? (
-                rows.length === 0 ? (
-                  // Never booked anything at all — a different question from
-                  // "nothing in this half of the history", and the only one whose
-                  // next action is "go and browse".
-                  <EmptyState
-                    testID="bookings-empty"
-                    icon="calendar"
-                    title={t('account.bookings.empty.title')}
-                    body={t('account.bookings.empty.subtitle')}
-                    action={{
-                      label: t('account.bookings.empty.action'),
-                      onPress: browse,
-                      variant: 'primary',
-                      testID: 'bookings-browse',
-                    }}
-                  />
+              {phase === 'loading' ? (
+                <View
+                  testID="bookings-loading"
+                  accessible
+                  accessibilityLabel={t('account.bookings.loading')}
+                  style={{ gap: spacing[3] }}
+                >
+                  <Skeleton height={72} radius={22} />
+                  <Skeleton height={72} radius={22} />
+                  <Skeleton height={72} radius={22} />
+                </View>
+              ) : null}
+
+              {phase === 'error' ? (
+                <EmptyState
+                  testID="bookings-error"
+                  icon="info"
+                  title={t('account.bookings.error')}
+                  action={{
+                    label: t('account.bookings.retry'),
+                    onPress: retry,
+                    variant: 'secondary',
+                    testID: 'bookings-retry',
+                  }}
+                />
+              ) : null}
+
+              {phase === 'ready' ? (
+                visible.length === 0 ? (
+                  rows.length === 0 ? (
+                    // Never booked anything at all — a different question from
+                    // "nothing in this half of the history", and the only one whose
+                    // next action is "go and browse".
+                    <EmptyState
+                      testID="bookings-empty"
+                      icon="calendar"
+                      title={t('account.bookings.empty.title')}
+                      body={t('account.bookings.empty.subtitle')}
+                      action={{
+                        label: t('account.bookings.empty.action'),
+                        onPress: browse,
+                        variant: 'primary',
+                        testID: 'bookings-browse',
+                      }}
+                    />
+                  ) : (
+                    <EmptyState
+                      testID={`bookings-empty-${half}`}
+                      icon="clock"
+                      title={
+                        half === 'upcoming'
+                          ? t('account.bookings.noUpcoming')
+                          : t('account.bookings.noPast')
+                      }
+                      body={
+                        half === 'upcoming'
+                          ? t('account.bookings.noUpcomingHint')
+                          : t('account.bookings.noPastHint')
+                      }
+                    />
+                  )
                 ) : (
-                  <EmptyState
-                    testID={`bookings-empty-${half}`}
-                    icon="clock"
-                    title={
-                      half === 'upcoming'
-                        ? t('account.bookings.noUpcoming')
-                        : t('account.bookings.noPast')
-                    }
-                    body={
-                      half === 'upcoming'
-                        ? t('account.bookings.noUpcomingHint')
-                        : t('account.bookings.noPastHint')
-                    }
-                  />
-                )
-              ) : (
-                <View style={{ gap: spacing[3] }} testID="bookings-list">
-                  {visible.map((entry) => {
-                    const instance = entry.classInstance;
-                    const when = `${formatDayHeading(locale, instance.startsAt)} · ${formatTime(
-                      locale,
-                      instance.startsAt,
-                    )}`;
-                    const status =
-                      entry.status === 'WAITLIST' && entry.waitlistPosition !== null
-                        ? t('account.bookings.waitlistPosition', {
-                            position: entry.waitlistPosition,
-                          })
-                        : t(`account.bookings.status.${entry.status}`);
-                    const hours = standing?.cancellationCutoffHours ?? 0;
-                    const deadline = Date.parse(instance.startsAt) - hours * 3600000;
-                    const locked = entry.status === 'BOOKED' && hours > 0 && now >= deadline;
-                    const cancellable =
-                      half === 'upcoming' &&
-                      (entry.status === 'BOOKED' || entry.status === 'WAITLIST');
-                    const deadlineLabel = createDateTimeFormat(locale, {
-                      day: 'numeric',
-                      month: 'short',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                      hour12: false,
-                    }).format(wallClock(new Date(deadline)));
-                    const cancellationNotice =
-                      cancellable && entry.status === 'BOOKED' && hours > 0
-                        ? locked
-                          ? t('member.actions.errWindowPassedHours', { hours })
-                          : t('member.actions.cancelUntil', { date: deadlineLabel })
-                        : null;
+                  <View style={{ gap: spacing[3] }} testID="bookings-list">
+                    {visible.map((entry) => {
+                      const instance = entry.classInstance;
+                      const when = `${formatDayHeading(locale, instance.startsAt)} · ${formatTime(
+                        locale,
+                        instance.startsAt,
+                      )}`;
+                      const status =
+                        entry.status === 'WAITLIST' && entry.waitlistPosition !== null
+                          ? t('account.bookings.waitlistPosition', {
+                              position: entry.waitlistPosition,
+                            })
+                          : t(`account.bookings.status.${entry.status}`);
+                      const hours = standing?.cancellationCutoffHours ?? 0;
+                      const deadline = Date.parse(instance.startsAt) - hours * 3600000;
+                      const locked = entry.status === 'BOOKED' && hours > 0 && now >= deadline;
+                      const cancellable =
+                        half === 'upcoming' &&
+                        (entry.status === 'BOOKED' || entry.status === 'WAITLIST');
+                      const deadlineLabel = createDateTimeFormat(locale, {
+                        day: 'numeric',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false,
+                      }).format(wallClock(new Date(deadline)));
+                      const cancellationNotice =
+                        cancellable && entry.status === 'BOOKED' && hours > 0
+                          ? locked
+                            ? t('member.actions.errWindowPassedHours', { hours })
+                            : t('member.actions.cancelUntil', { date: deadlineLabel })
+                          : null;
 
-                    return (
-                      <Surface key={entry.bookingId} tone="card" padding={4} radius={22}>
-                        <View style={{ gap: spacing[3] }}>
-                          <ListRow
-                            testID={`bookings-row-${entry.bookingId}`}
-                            icon="calendar"
-                            title={instance.title}
-                            hint={`${when} · ${instance.trainerName}`}
-                            onPress={() => {
-                              router.push(`/classes/${instance.id}`);
-                            }}
-                            accessibilityLabel={`${instance.title}, ${when}, ${status}`}
-                            accessibilityHint={t('account.bookings.viewClass')}
-                            trailing={
-                              <View
-                                accessible={false}
-                                accessibilityElementsHidden
-                                importantForAccessibility="no-hide-descendants"
-                              >
-                                <Pill
-                                  tone={entry.status === 'BOOKED' ? 'booked' : 'quiet'}
-                                  size="sm"
-                                >
-                                  {status}
-                                </Pill>
-                              </View>
-                            }
-                          />
-                          {cancellationNotice ? (
-                            <InlineNote icon="clock">{cancellationNotice}</InlineNote>
-                          ) : null}
-                          {cancellable ? (
-                            <Button
-                              testID={`bookings-cancel-${entry.bookingId}`}
-                              disabled={locked}
-                              label={t('account.bookings.cancel')}
-                              variant="secondary"
-                              size="sm"
-                              busy={cancel.isPending && confirming?.bookingId === entry.bookingId}
+                      return (
+                        <Surface key={entry.bookingId} tone="card" padding={4} radius={22}>
+                          <View style={{ gap: spacing[3] }}>
+                            <ListRow
+                              testID={`bookings-row-${entry.bookingId}`}
+                              icon="calendar"
+                              title={instance.title}
+                              hint={`${when} · ${instance.trainerName}`}
                               onPress={() => {
-                                setSheet({ kind: 'cancel', entry });
+                                router.push(`/classes/${instance.id}`);
                               }}
+                              accessibilityLabel={`${instance.title}, ${when}, ${status}`}
+                              accessibilityHint={t('account.bookings.viewClass')}
+                              trailing={
+                                <View
+                                  accessible={false}
+                                  accessibilityElementsHidden
+                                  importantForAccessibility="no-hide-descendants"
+                                >
+                                  <Pill
+                                    tone={entry.status === 'BOOKED' ? 'booked' : 'quiet'}
+                                    size="sm"
+                                  >
+                                    {status}
+                                  </Pill>
+                                </View>
+                              }
                             />
-                          ) : null}
+                            {cancellationNotice ? (
+                              <InlineNote icon="clock">{cancellationNotice}</InlineNote>
+                            ) : null}
+                            {cancellable ? (
+                              <Button
+                                testID={`bookings-cancel-${entry.bookingId}`}
+                                disabled={locked}
+                                label={t('account.bookings.cancel')}
+                                variant="secondary"
+                                size="sm"
+                                busy={cancel.isPending && confirming?.bookingId === entry.bookingId}
+                                onPress={() => {
+                                  setSheet({ kind: 'cancel', entry });
+                                }}
+                              />
+                            ) : null}
 
-                          {/* The review affordance, offered ONLY where the API
+                            {/* The review affordance, offered ONLY where the API
                             will accept one. `ATTENDED` is the whole condition
                             — see the header — so a member never meets `403
                             NOT_ATTENDED` from a control this view drew. */}
-                          {entry.status === 'ATTENDED' ? (
-                            reviewed.includes(instance.id) ? (
-                              <InlineNote
-                                testID={`bookings-reviewed-${entry.bookingId}`}
-                                icon="check"
-                              >
-                                {t('member.reviews.already')}
-                              </InlineNote>
-                            ) : (
-                              <Button
-                                testID={`bookings-review-${entry.bookingId}`}
-                                label={t('member.reviews.rate')}
-                                variant="secondary"
-                                size="sm"
-                                icon="star"
-                                onPress={() => {
-                                  setSheet({ kind: 'review', entry });
-                                }}
-                              />
-                            )
-                          ) : null}
-                        </View>
-                      </Surface>
-                    );
-                  })}
-                </View>
-              )
-            ) : null}
-          </View>
+                            {entry.status === 'ATTENDED' ? (
+                              reviewed.includes(instance.id) ? (
+                                <InlineNote
+                                  testID={`bookings-reviewed-${entry.bookingId}`}
+                                  icon="check"
+                                >
+                                  {t('member.reviews.already')}
+                                </InlineNote>
+                              ) : (
+                                <Button
+                                  testID={`bookings-review-${entry.bookingId}`}
+                                  label={t('member.reviews.rate')}
+                                  variant="secondary"
+                                  size="sm"
+                                  icon="star"
+                                  onPress={() => {
+                                    setSheet({ kind: 'review', entry });
+                                  }}
+                                />
+                              )
+                            ) : null}
+                          </View>
+                        </Surface>
+                      );
+                    })}
+                  </View>
+                )
+              ) : null}
+            </View>
+          )}
         </AppFeature>
         {/* ── Personal-training sessions ─────────────────────────────────── */}
         <AppFeature name="services">
@@ -542,12 +547,15 @@ export function MyBookingsView({ onBrowseClasses }: MyBookingsViewProps) {
                       locale,
                       session.startsAt,
                     )}`;
+                    const title = sessionTitle(session, (staff) =>
+                      t('services.ptTitle', { staff }),
+                    );
                     return (
                       <ListRow
                         key={session.id}
                         testID={`bookings-session-${session.id}`}
                         icon="dumbbell"
-                        title={session.serviceName}
+                        title={title}
                         hint={`${when} · ${session.staffName}${
                           session.pack ? ` · ${t('services.mine.pack')}` : ''
                         }`}
@@ -556,7 +564,7 @@ export function MyBookingsView({ onBrowseClasses }: MyBookingsViewProps) {
                         onPress={() => {
                           router.push(`/services/${session.serviceId}`);
                         }}
-                        accessibilityLabel={`${session.serviceName}, ${when}, ${session.staffName}`}
+                        accessibilityLabel={`${title}, ${when}, ${session.staffName}`}
                       />
                     );
                   })}

@@ -100,6 +100,7 @@ export function Facts({ facts, testID }: { facts: readonly Fact[]; testID?: stri
           key={fact.label}
           icon={fact.icon}
           title={fact.value}
+          titleLines={3}
           hint={fact.label}
           accessibilityLabel={`${fact.label}: ${fact.value}`}
         />

@@ -152,8 +152,10 @@ describe('the member slice', () => {
     // + the start choice (`.plan.startWhen`, `.plan.startChoice.*`), − `.startAfter`: → 1318.
     // Coach shell, its profile copy (with the edit screen title), complete session plural pair
     // and the roster's "everyone else came" (`coach.class.roster.markRest`).
-    expect(enKeys).toHaveLength(1613);
-    expect(kaKeys).toHaveLength(1613);
+    // The coach's own clients in the picker, their sessions, the pack balance and the
+    // unmarked sessions on Today (`coach.*`, 11 keys net): → 1624.
+    expect(enKeys).toHaveLength(1624);
+    expect(kaKeys).toHaveLength(1624);
   });
 });
 

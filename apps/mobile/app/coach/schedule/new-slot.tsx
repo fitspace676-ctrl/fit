@@ -19,7 +19,11 @@ import { useOwnServices } from '../../../hooks/queries/useCoach';
 import { useOpenSlot } from '../../../hooks/mutations/useCoachMutations';
 import { SchedulePage } from '../../../components/coach/schedule/ui';
 import { CoachNote, CoachSection } from '../../../components/coach/ui';
-import { scheduleErrorKey, validateSlot } from '../../../components/coach/schedule/model';
+import {
+  coachServiceTitle,
+  scheduleErrorKey,
+  validateSlot,
+} from '../../../components/coach/schedule/model';
 import {
   addDays,
   formatDayLong,
@@ -102,7 +106,7 @@ export default function NewCoachSlot() {
                   key={service.id}
                   testID={`coach-new-slot-service-${service.id}`}
                   accessibilityRole="radio"
-                  accessibilityLabel={`${service.name}, ${minutes}`}
+                  accessibilityLabel={`${coachServiceTitle(service, t)}, ${minutes}`}
                   accessibilityState={{ checked: selected, disabled: mutation.isPending }}
                   disabled={mutation.isPending}
                   onPress={() => setServiceId(service.id)}
@@ -132,7 +136,7 @@ export default function NewCoachSlot() {
                     </Surface>
                     <View style={{ flex: 1, minWidth: 0, gap: spacing[0.5] }}>
                       <Text variant="subheading" numberOfLines={2}>
-                        {service.name}
+                        {coachServiceTitle(service, t)}
                       </Text>
                       <Text variant="bodySmall" color="textSecondary">
                         {minutes}

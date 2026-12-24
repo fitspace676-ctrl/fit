@@ -91,6 +91,8 @@ const styles = stylex.create({
   },
   col: {
     display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr)',
+    minWidth: 0,
     gap: '1.25rem',
     alignContent: 'start',
   },
@@ -191,6 +193,8 @@ const styles = stylex.create({
     letterSpacing: '-0.025em',
     color: 'var(--color-text-primary)',
   },
+  // A session is named after its coach, so the name wraps instead of being cut.
+  itemTitleWrap: { whiteSpace: 'normal', fontSize: '1rem', lineHeight: 1.35 },
   itemTitleSm: {
     margin: 0,
     overflow: 'hidden',
@@ -620,6 +624,16 @@ export default async function MemberHomePage({ params }: { params: Promise<{ loc
     mySessions
       .filter((s) => s.status === 'BOOKED' && new Date(s.startsAt).getTime() >= now.getTime())
       .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())[0] ?? null;
+  // Whichever comes first leads the page, so a member with only a personal
+  // session is not told they have nothing booked.
+  const leadSession =
+    nextSession &&
+    (!nextBooking ||
+      new Date(nextSession.startsAt).getTime() <
+        new Date(nextBooking.classInstance.startsAt).getTime())
+      ? nextSession
+      : null;
+  const nextStartsAt = leadSession?.startsAt ?? nextBooking?.classInstance.startsAt ?? null;
   const bookable = classes
     .slice()
     .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())
@@ -685,22 +699,46 @@ export default async function MemberHomePage({ params }: { params: Promise<{ loc
           {/* Next class */}
           <Card padding="none" xstyle={styles.card}>
             <div {...stylex.props(styles.rowBetween)}>
-              <p {...stylex.props(styles.cardLabel)}>{t('nextClass')}</p>
-              {nextBooking && (
+              <p {...stylex.props(styles.cardLabel)}>
+                {t(leadSession ? 'nextSession' : 'nextClass')}
+              </p>
+              {nextStartsAt && (
                 <Badge
                   tone="neutral"
                   icon={<Icon name="clock" {...stylex.props(styles.badgeIcon)} />}
-                  label={zonedRelativeDay(
-                    nextBooking.classInstance.startsAt,
-                    now,
-                    timeZone,
-                    activeLocale,
-                    dayLabels,
-                  )}
+                  label={zonedRelativeDay(nextStartsAt, now, timeZone, activeLocale, dayLabels)}
                 />
               )}
             </div>
-            {nextBooking ? (
+            {leadSession ? (
+              <div {...stylex.props(styles.nextRow)}>
+                <div {...stylex.props(styles.timeBox)}>
+                  <span {...stylex.props(styles.timeText)}>
+                    {formatZonedTime(leadSession.startsAt, timeZone)}
+                  </span>
+                </div>
+                <div {...stylex.props(styles.grow)}>
+                  <p {...stylex.props(styles.itemTitle, styles.itemTitleWrap)}>
+                    {leadSession.serviceType === 'PERSONAL_TRAINING'
+                      ? tServices('ptTitle', { staff: leadSession.staffName })
+                      : leadSession.serviceName}
+                  </p>
+                  <p {...stylex.props(styles.itemSub)}>
+                    {leadSession.invoice
+                      ? `${leadSession.invoice.number} · ${tServices(`mine.invoice.${leadSession.invoice.status}`)}`
+                      : leadSession.pack
+                        ? tServices('mine.pack')
+                        : leadSession.staffName}
+                  </p>
+                </div>
+                <ButtonLink
+                  href="/member/account/bookings"
+                  variant="primary"
+                  size="card"
+                  label={t('myBookings')}
+                />
+              </div>
+            ) : nextBooking ? (
               <div {...stylex.props(styles.nextRow)}>
                 <div {...stylex.props(styles.timeBox)}>
                   <span {...stylex.props(styles.timeText)}>
@@ -821,7 +859,7 @@ export default async function MemberHomePage({ params }: { params: Promise<{ loc
             <ServicePacks packs={servicePacks} timeZone={timeZone} linkToService />
           </div>
         ) : null}
-        {nextSession ? (
+        {nextSession && !leadSession ? (
           <Card padding="none" xstyle={[styles.classCard, styles.servicePacks]}>
             <div {...stylex.props(styles.classTop)}>
               <div {...stylex.props(styles.timeBoxSm)}>

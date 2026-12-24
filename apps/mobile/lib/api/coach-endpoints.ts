@@ -9,6 +9,8 @@ export const COACH_ENDPOINTS = {
   markAttendance: ENDPOINTS.markAttendance,
   listSlots: ENDPOINTS.listSlots,
   listOwnServices: ENDPOINTS.listOwnServices,
+  listOwnClients: ENDPOINTS.listOwnClients,
+  getOwnClientSessions: ENDPOINTS.getOwnClientSessions,
   openSlot: ENDPOINTS.openSlot,
   bookSlotForMember: ENDPOINTS.bookSlotForMember,
   cancelSlot: ENDPOINTS.cancelSlot,

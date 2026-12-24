@@ -19,7 +19,7 @@ import {
   type ScheduleOption,
   type ScheduleView,
 } from '../schedule/calendar-board';
-import { zonedClock } from '../schedule/week';
+import { zonedClock, zonedIsoDate } from '../schedule/week';
 import { AddSlotDrawer, type ServiceOption, type SlotSeed } from './add-slot-drawer';
 import { SlotDetail } from './slot-detail';
 import { cancelPtSessionAction, completePtSessionAction } from './pt-session-actions';
@@ -279,6 +279,12 @@ export function PtCalendarBoard({
   const detail = useSlideDrawer();
   const [pickedSlot, setSelectedSlot] = useState<AdminServiceSession | null>(null);
   const selectedSlot = slots.find((slot) => slot.id === pickedSlot?.id) ?? pickedSlot;
+  // The drawer opens on the day in view, or today when that is already behind us.
+  const inView = view === 'day' ? dayAnchor : weekStart;
+  const todayIso = zonedIsoDate(new Date(), timeZone);
+  const slotDate = inView < todayIso ? todayIso : inView;
+  const ownsSelected =
+    ownStaffId !== null && selectedSlot !== null && selectedSlot.staffId === ownStaffId;
   const slotDetail = useSlideDrawer();
 
   const openEvent = useCallback(
@@ -337,7 +343,7 @@ export function PtCalendarBoard({
         canAdd ? (
           <AddSlotDrawer
             services={services}
-            defaultDate={weekStart}
+            defaultDate={slotDate}
             timeZone={timeZone}
             seed={slotSeed}
             openToken={slotRequests}
@@ -408,10 +414,8 @@ export function PtCalendarBoard({
         slot={selectedSlot}
         locale={locale}
         timeZone={timeZone}
-        canWrite={
-          canWrite ||
-          (ownStaffId !== null && selectedSlot !== null && selectedSlot.staffId === ownStaffId)
-        }
+        canWrite={canWrite || ownsSelected}
+        own={ownsSelected}
         canMarkPaid={canMarkPaid}
         onChanged={() => router.refresh()}
       />

@@ -42,6 +42,7 @@ export interface AgendaClass extends AgendaBase {
 export interface AgendaSlot extends AgendaBase {
   readonly kind: 'slot';
   readonly status: AdminServiceSession['status'];
+  readonly serviceType: AdminServiceSession['serviceType'];
   readonly memberName: string | null;
   readonly staffId: string;
   readonly staffName: string;
@@ -90,6 +91,7 @@ export function buildAgenda(input: {
           kind: 'slot',
           id: row.id,
           title: row.serviceName,
+          serviceType: row.serviceType,
           startsAt: row.startsAt,
           endsAt: row.endsAt,
           durationMinutes: row.durationMinutes,
