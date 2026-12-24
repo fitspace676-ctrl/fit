@@ -266,28 +266,55 @@ describe('what this screen must never offer', () => {
 // ===========================================================================
 
 describe('freeze', () => {
-  it('offers only durations the allowance covers, and posts an ISO INSTANT', async () => {
+  it('lets the member pick any number of days the allowance covers, and posts an ISO INSTANT', async () => {
     mockGetMySubscription.mockResolvedValue(
       membership(
         subscription({ freezeDaysPerPeriod: 30, freezeDaysUsed: 10, freezeDaysRemaining: 20 }),
       ),
     );
-    const { findByTestId, getByTestId, queryByText } = renderApp(<MembershipScreen />);
+    const { findByTestId, getByTestId, getByRole, queryByTestId } = renderApp(<MembershipScreen />);
     fireEvent.press(await findByTestId('membership-card-freeze', {}, WAIT));
 
-    // 14 days fits in 20; 30 and 60 do not, so they are not offered.
-    expect(getByTestId('freeze-sheet-duration')).toBeTruthy();
-    expect(queryByText('2 months')).toBeNull();
+    // Opens on a week; 30 days does not fit in 20, so it is not a shortcut, and
+    // "everything left" (20) is.
+    expect(getByTestId('freeze-sheet-days').props.children).toBe('7 days');
+    expect(queryByTestId('freeze-sheet-shortcut-30')).toBeNull();
+    expect(getByTestId('freeze-sheet-shortcut-20')).toBeTruthy();
+
+    // Any length in between: two taps up from 7 is 9.
+    fireEvent.press(getByRole('button', { name: 'More days' }));
+    fireEvent.press(getByRole('button', { name: 'More days' }));
+    expect(getByTestId('freeze-sheet-days').props.children).toBe('9 days');
+    expect(getByTestId('freeze-sheet-until')).toBeTruthy();
 
     fireEvent.press(getByTestId('freeze-sheet-confirm'));
     await waitFor(() => {
       expect(mockFreeze).toHaveBeenCalled();
     }, WAIT);
     const body = firstArg<{ startDate: string; durationDays: number }>(mockFreeze);
-    expect(body.durationDays).toBe(14);
+    expect(body.durationDays).toBe(9);
     // `freezeSubscriptionSchema` takes `z.string().datetime()`; a bare
     // `YYYY-MM-DD` is a 400.
     expect(body.startDate).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it('lets a member with a 7-day allowance pause for fewer days than all seven', async () => {
+    mockGetMySubscription.mockResolvedValue(
+      membership(
+        subscription({ freezeDaysPerPeriod: 7, freezeDaysUsed: 0, freezeDaysRemaining: 7 }),
+      ),
+    );
+    const { findByTestId, getByTestId, getByRole } = renderApp(<MembershipScreen />);
+    fireEvent.press(await findByTestId('membership-card-freeze', {}, WAIT));
+
+    for (let i = 0; i < 4; i++) fireEvent.press(getByRole('button', { name: 'Fewer days' }));
+    expect(getByTestId('freeze-sheet-days').props.children).toBe('3 days');
+
+    fireEvent.press(getByTestId('freeze-sheet-confirm'));
+    await waitFor(() => {
+      expect(mockFreeze).toHaveBeenCalled();
+    }, WAIT);
+    expect(firstArg<{ durationDays: number }>(mockFreeze).durationDays).toBe(3);
   });
 
   it('states why a plan with no allowance cannot be frozen', async () => {

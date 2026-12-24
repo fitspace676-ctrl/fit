@@ -56,6 +56,12 @@ function setup(
   const prisma = {
     client: {
       gymMember: { findFirst: gymMemberFindFirst },
+      // The gym's freeze bounds: 3 to 45 days per freeze.
+      gym: {
+        findFirst: vi.fn(() =>
+          Promise.resolve({ settings: { freeze: { minFreezeDays: 3, maxFreezeDays: 45 } } }),
+        ),
+      },
       invoice: { findMany: invoiceFindMany },
       subscription: {
         findFirst: subscriptionFindFirst,

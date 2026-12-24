@@ -12,6 +12,7 @@ import { StubPaymentProvider } from './stub-payment-provider';
 import { SubscriptionBillingService } from './subscription-billing.service';
 import { SubscriptionEnrollmentService } from './subscription-enrollment.service';
 import { SubscriptionFreezeService } from './subscription-freeze.service';
+import { SubscriptionFreezeResumeService } from './subscription-freeze-resume.service';
 import { SubscriptionsController } from './subscriptions.controller';
 
 /**
@@ -63,6 +64,7 @@ import { SubscriptionsController } from './subscriptions.controller';
     SubscriptionFreezeService,
     SubscriptionEnrollmentService,
     SubscriptionBillingService,
+    SubscriptionFreezeResumeService,
     BillingNotificationsService,
     { provide: PAYMENT_PROVIDER, useClass: StubPaymentProvider },
   ],

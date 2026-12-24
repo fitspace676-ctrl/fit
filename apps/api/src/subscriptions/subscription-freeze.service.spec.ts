@@ -21,6 +21,7 @@ interface SubscriptionRecord {
   member: { userId: string };
   status: SubscriptionStatus;
   freezeDaysUsed: number;
+  freezeDaysCharged: number;
   frozenAt: Date | null;
   frozenUntil: Date | null;
   currentPeriodEnd: Date;
@@ -40,6 +41,7 @@ const subscription = (over?: Partial<SubscriptionRecord>): SubscriptionRecord =>
   member: { userId: 'member-user-1' },
   status: SubscriptionStatus.ACTIVE,
   freezeDaysUsed: 0,
+  freezeDaysCharged: 0,
   frozenAt: null,
   frozenUntil: null,
   currentPeriodEnd: new Date('2026-07-01T00:00:00.000Z'),
@@ -150,6 +152,8 @@ describe('SubscriptionFreezeService.freeze', () => {
       frozenAt: new Date('2026-06-10T00:00:00.000Z'),
       frozenUntil: new Date('2026-06-20T00:00:00.000Z'),
       freezeDaysUsed: { increment: 10 },
+      // Remembered, so resuming early can give the unused days back.
+      freezeDaysCharged: 10,
     });
   });
 
@@ -314,7 +318,7 @@ describe('SubscriptionFreezeService.unfreeze', () => {
     // Frozen for 10 booked days but resumed after 3 → period end moves out by 3 days.
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-06-13T00:00:00.000Z'));
-    const { service, subscriptionUpdate } = setup({
+    const { service, subscriptionUpdateMany } = setup({
       subscription: subscription({
         status: SubscriptionStatus.FROZEN,
         frozenAt: new Date('2026-06-10T00:00:00.000Z'),
@@ -326,7 +330,7 @@ describe('SubscriptionFreezeService.unfreeze', () => {
     const result = await service.unfreeze('sub-1');
 
     expect(result).toEqual({ newPeriodEnd: '2026-07-04T00:00:00.000Z' });
-    expect(subscriptionUpdate.mock.calls[0]?.[0]?.data).toMatchObject({
+    expect(subscriptionUpdateMany.mock.calls[0]?.[0]?.data).toMatchObject({
       status: SubscriptionStatus.ACTIVE,
       frozenAt: null,
       frozenUntil: null,
@@ -337,7 +341,7 @@ describe('SubscriptionFreezeService.unfreeze', () => {
   it('credits the full booked duration when resumed at/after the scheduled end', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-06-25T00:00:00.000Z'));
-    const { service, subscriptionUpdate } = setup({
+    const { service, subscriptionUpdateMany } = setup({
       subscription: subscription({
         status: SubscriptionStatus.FROZEN,
         frozenAt: new Date('2026-06-10T00:00:00.000Z'),
@@ -349,9 +353,119 @@ describe('SubscriptionFreezeService.unfreeze', () => {
     const result = await service.unfreeze('sub-1');
 
     expect(result).toEqual({ newPeriodEnd: '2026-07-11T00:00:00.000Z' });
-    expect(subscriptionUpdate.mock.calls[0]?.[0]?.data).toMatchObject({
+    expect(subscriptionUpdateMany.mock.calls[0]?.[0]?.data).toMatchObject({
       currentPeriodEnd: new Date('2026-07-11T00:00:00.000Z'),
     });
+  });
+
+  it('gives back the allowance days an early unfreeze did not use', async () => {
+    // A member booked 10 days (charged 10) and came back after 3: 7 days return.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-13T00:00:00.000Z'));
+    const { service, subscriptionUpdateMany } = setup({
+      subscription: subscription({
+        status: SubscriptionStatus.FROZEN,
+        frozenAt: new Date('2026-06-10T00:00:00.000Z'),
+        frozenUntil: new Date('2026-06-20T00:00:00.000Z'),
+        freezeDaysUsed: 10,
+        freezeDaysCharged: 10,
+      }),
+    });
+
+    await service.unfreeze('sub-1');
+
+    expect(subscriptionUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'sub-1',
+        status: SubscriptionStatus.FROZEN,
+        frozenAt: new Date('2026-06-10T00:00:00.000Z'),
+        freezeDaysUsed: { gte: 7 },
+      },
+      data: {
+        status: SubscriptionStatus.ACTIVE,
+        frozenAt: null,
+        frozenUntil: null,
+        currentPeriodEnd: new Date('2026-07-04T00:00:00.000Z'),
+        freezeDaysCharged: 0,
+        freezeDaysUsed: { decrement: 7 },
+      },
+    });
+  });
+
+  it('gives nothing back once the freeze has run its full course', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-25T00:00:00.000Z'));
+    const { service, subscriptionUpdateMany } = setup({
+      subscription: subscription({
+        status: SubscriptionStatus.FROZEN,
+        frozenAt: new Date('2026-06-10T00:00:00.000Z'),
+        frozenUntil: new Date('2026-06-20T00:00:00.000Z'),
+        freezeDaysUsed: 10,
+        freezeDaysCharged: 10,
+      }),
+    });
+
+    await service.unfreeze('sub-1');
+
+    const data = subscriptionUpdateMany.mock.calls[0]?.[0]?.data as Record<string, unknown>;
+    expect(data).not.toHaveProperty('freezeDaysUsed');
+    expect(data).toMatchObject({ freezeDaysCharged: 0 });
+  });
+
+  it('gives nothing back for a pause that took no allowance (a staff grant or an import)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-13T00:00:00.000Z'));
+    const { service, subscriptionUpdateMany } = setup({
+      subscription: subscription({
+        status: SubscriptionStatus.FROZEN,
+        frozenAt: new Date('2026-06-10T00:00:00.000Z'),
+        frozenUntil: new Date('2026-06-20T00:00:00.000Z'),
+        freezeDaysUsed: 4,
+        freezeDaysCharged: 0,
+      }),
+    });
+
+    await service.unfreeze('sub-1');
+
+    const data = subscriptionUpdateMany.mock.calls[0]?.[0]?.data as Record<string, unknown>;
+    expect(data).not.toHaveProperty('freezeDaysUsed');
+  });
+
+  it('never gives back more than the period has used (it renewed during the freeze)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-13T00:00:00.000Z'));
+    const { service, subscriptionUpdateMany } = setup({
+      subscription: subscription({
+        status: SubscriptionStatus.FROZEN,
+        frozenAt: new Date('2026-06-10T00:00:00.000Z'),
+        frozenUntil: new Date('2026-06-20T00:00:00.000Z'),
+        freezeDaysUsed: 2,
+        freezeDaysCharged: 10,
+      }),
+    });
+
+    await service.unfreeze('sub-1');
+
+    expect(subscriptionUpdateMany.mock.calls[0]?.[0]?.data).toMatchObject({
+      freezeDaysUsed: { decrement: 2 },
+    });
+  });
+
+  it('reports NOT_FROZEN when a concurrent resume got there first', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-13T00:00:00.000Z'));
+    const { service } = setup({
+      claimCount: 0,
+      subscription: subscription({
+        status: SubscriptionStatus.FROZEN,
+        frozenAt: new Date('2026-06-10T00:00:00.000Z'),
+        frozenUntil: new Date('2026-06-20T00:00:00.000Z'),
+      }),
+    });
+
+    const error = await rejection(service.unfreeze('sub-1'));
+
+    expect(error.getResponse()).toMatchObject({ code: 'NOT_FROZEN' });
   });
 
   it('rejects unfreezing a subscription that is not frozen (409 NOT_FROZEN)', async () => {
@@ -384,6 +498,7 @@ describe('SubscriptionFreezeService staff variants', () => {
         status: 'FROZEN',
         frozenAt: new Date('2026-06-10T00:00:00Z'),
         frozenUntil: new Date('2026-06-20T00:00:00Z'),
+        freezeDaysCharged: 0,
       },
     });
     expect(auditCreate).toHaveBeenCalledWith({
@@ -460,7 +575,7 @@ describe('SubscriptionFreezeService staff variants', () => {
   it('unfreezeForStaff resumes a frozen subscription without a membership lookup', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-06-13T00:00:00.000Z'));
-    const { service, memberFindFirst, subscriptionUpdate } = setup({
+    const { service, memberFindFirst, subscriptionUpdateMany } = setup({
       subscription: subscription({
         status: SubscriptionStatus.FROZEN,
         frozenAt: new Date('2026-06-10T00:00:00.000Z'),
@@ -473,7 +588,7 @@ describe('SubscriptionFreezeService staff variants', () => {
 
     expect(result).toEqual({ newPeriodEnd: '2026-07-04T00:00:00.000Z' });
     expect(memberFindFirst).not.toHaveBeenCalled();
-    expect(subscriptionUpdate.mock.calls[0]?.[0]?.data).toMatchObject({
+    expect(subscriptionUpdateMany.mock.calls[0]?.[0]?.data).toMatchObject({
       status: SubscriptionStatus.ACTIVE,
     });
   });
@@ -481,7 +596,7 @@ describe('SubscriptionFreezeService staff variants', () => {
   it('resumes an open-ended pause (no frozenUntil), crediting every paused day', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-06-24T00:00:00.000Z'));
-    const { service, subscriptionUpdate } = setup({
+    const { service, subscriptionUpdateMany } = setup({
       subscription: subscription({
         status: SubscriptionStatus.FROZEN,
         frozenAt: new Date('2026-06-10T00:00:00.000Z'),
@@ -493,7 +608,7 @@ describe('SubscriptionFreezeService staff variants', () => {
     const result = await service.unfreezeForStaff('sub-1');
 
     expect(result).toEqual({ newPeriodEnd: '2026-07-15T00:00:00.000Z' });
-    expect(subscriptionUpdate.mock.calls[0]?.[0]?.data).toMatchObject({
+    expect(subscriptionUpdateMany.mock.calls[0]?.[0]?.data).toMatchObject({
       status: SubscriptionStatus.ACTIVE,
       frozenAt: null,
       frozenUntil: null,

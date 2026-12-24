@@ -22,6 +22,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import type { GetMeSubscriptionResponse, MeSubscription } from '@fit/types';
 
+import appJson from '../../../app.json';
 import ProfileScreen from './index';
 import { renderApp } from '../../../test-support/render';
 
@@ -541,7 +542,7 @@ describe('language, sign out and the version', () => {
   it('ends on the app version, from app.json', async () => {
     const { findByTestId } = renderApp(<ProfileScreen />);
     const version = await findByTestId('profile-version', {}, WAIT);
-    expect(version.props.children).toBe('FormaCore · v0.1.0');
+    expect(version.props.children).toBe(`FormaCore · v${appJson.expo.version}`);
   });
 
   it('offers the appearance choice as a radio group — two modes, dark first', async () => {
@@ -658,7 +659,7 @@ describe('freeze and resume', () => {
   it('offers Freeze on a live plan with an allowance, and opens the sheet', async () => {
     const { findByTestId, getByTestId } = renderApp(<ProfileScreen />);
     fireEvent.press(await findByTestId('profile-membership-block-freeze', {}, WAIT));
-    expect(getByTestId('freeze-sheet-duration')).toBeTruthy();
+    expect(getByTestId('freeze-sheet-stepper')).toBeTruthy();
   });
 
   it('hides Freeze on a plan whose allowance is spent', async () => {

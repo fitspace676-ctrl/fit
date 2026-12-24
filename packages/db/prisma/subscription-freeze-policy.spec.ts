@@ -11,6 +11,7 @@ import {
   freezeUntil,
   MS_PER_DAY,
   resumeExtensionDays,
+  freezeDaysToReturn,
 } from './subscription-freeze-policy';
 
 describe('evaluateFreezeAllowance', () => {
@@ -97,5 +98,25 @@ describe('resumeExtensionDays', () => {
   it('credits nothing when resumed at or before the freeze began', () => {
     expect(resumeExtensionDays(frozenAt, frozenUntilDate, frozenAt)).toBe(0);
     expect(resumeExtensionDays(frozenAt, frozenUntilDate, addDays(frozenAt, -1))).toBe(0);
+  });
+});
+
+describe('freezeDaysToReturn', () => {
+  it('gives back the booked days the freeze did not run', () => {
+    // Booked 30, back after 5: 25 return.
+    expect(freezeDaysToReturn(30, 5, 30)).toBe(25);
+  });
+
+  it('gives nothing back once the freeze has run its course', () => {
+    expect(freezeDaysToReturn(10, 10, 10)).toBe(0);
+    expect(freezeDaysToReturn(10, 12, 10)).toBe(0);
+  });
+
+  it('gives nothing back for a pause that took nothing (staff grant, import)', () => {
+    expect(freezeDaysToReturn(0, 3, 8)).toBe(0);
+  });
+
+  it('never returns more than the period has used (it renewed meanwhile)', () => {
+    expect(freezeDaysToReturn(30, 5, 4)).toBe(4);
   });
 });

@@ -15,7 +15,6 @@ import {
   applyEvent,
   evaluateFreezeAllowance,
   freezeUntil,
-  resumeExtensionDays,
 } from '@fit/db';
 import {
   gymSettingsStoredSchema,
@@ -31,6 +30,7 @@ import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import { TenantContext } from '../common/tenant/tenant.context';
 import { addZonedDays, zonedDayStart, zonedIsoDate } from '../reports/zoned-time.util';
 import { isUpcoming, pushUpcoming, runningSubscriptionWhere } from './subscription-periods';
+import { resumeFrozenSubscription } from './subscription-resume';
 
 /** The interactive-transaction client the extended tenant client hands to a
  * `$transaction` callback — the full model surface minus the session-management
@@ -338,6 +338,8 @@ export class SubscriptionFreezeService {
           frozenAt: startDate,
           frozenUntil: frozenUntilDate,
           ...(!options.staff ? { freezeDaysUsed: { increment: input.durationDays } } : {}),
+          // What this freeze took, so an early resume can give the rest back.
+          freezeDaysCharged: options.staff ? 0 : input.durationDays,
         },
       });
       if (claimed.count === 0) {
@@ -471,6 +473,8 @@ export class SubscriptionFreezeService {
           frozenAt: true,
           frozenUntil: true,
           currentPeriodEnd: true,
+          freezeDaysUsed: true,
+          freezeDaysCharged: true,
         },
       });
       if (!subscription) {
@@ -486,29 +490,21 @@ export class SubscriptionFreezeService {
       }
 
       const nextStatus = this.transition(subscription.status, 'UNFREEZE');
-      const extensionDays = resumeExtensionDays(
-        subscription.frozenAt,
-        subscription.frozenUntil,
-        new Date(),
-      );
-      const newPeriodEnd = addDays(subscription.currentPeriodEnd, extensionDays);
-
-      await tx.subscription.update({
-        where: { id: subscription.id },
-        data: {
-          status: nextStatus,
-          frozenAt: null,
-          frozenUntil: null,
-          currentPeriodEnd: newPeriodEnd,
-        },
-      });
-      await pushUpcoming(
+      const resumed = await resumeFrozenSubscription(
         tx,
-        { ...subscription, from: subscription.currentPeriodEnd, end: newPeriodEnd },
+        { ...subscription, frozenAt: subscription.frozenAt },
+        nextStatus,
         new Date(),
       );
+      // Lost to a concurrent resume (the hourly auto-resume, or a second tap).
+      if (!resumed) {
+        throw new ConflictException({
+          message: 'This subscription is not frozen',
+          code: 'NOT_FROZEN',
+        });
+      }
 
-      return { newPeriodEnd: newPeriodEnd.toISOString() };
+      return { newPeriodEnd: resumed.newPeriodEnd.toISOString() };
     });
   }
 

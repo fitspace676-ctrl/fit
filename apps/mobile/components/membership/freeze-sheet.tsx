@@ -7,7 +7,7 @@
 // `freezeDaysRemaining` for exactly one reason, and `useSubscriptionMutations.ts`
 // states it: "the sheet should disable the control rather than discover the
 // plan's allowance as a 400". So the durations this sheet offers are narrowed
-// to what the member can actually spend (`freezeOptions` in `derive.ts`), and a
+// to what the member can actually spend (`freezeRange` in `derive.ts`), and a
 // plan with nothing left never opens the sheet at all — the button is absent
 // from the block above it.
 //
@@ -20,17 +20,17 @@
 //      right value: a freeze the member asks for is a freeze that starts when
 //      they ask.
 //
-//   2. **The three options are copy-driven, not invented.**
-//      `member.profile.mobile.freezeSheet` carries `opt2w` / `opt1m` / `opt2m`
-//      and nothing else, so the ladder is 14 / 30 / 60 days. `optDays` is the
-//      fallback the catalogue provides for the leftover case — a member with 9
-//      days left is offered 9, because offering them 14 and refusing it is the
-//      behaviour the allowance fields exist to prevent.
+//   2. **Any number of days, inside the range the server accepts.** A day
+//      picker from `freezeRange` (`derive.ts`): at least one day and the gym's
+//      minimum, at most the allowance left and the gym's maximum. A member with
+//      a 7-day allowance can pause for 3 days and keep 4; a fixed ladder of
+//      2 weeks / 1 month could not offer that. Resuming early gives the unused
+//      days back (the API's `freezeDaysCharged`), so a long pick costs nothing.
 //
-//   3. **`Segmented` rather than three `Chip`s.** The artboard draws three
-//      equal-width 52pt buttons where exactly one is chosen — that is a radio
-//      group, and `Segmented` is the package's equal-width radio group (plan
-//      §7's `OptionRow` correction says so in as many words).
+//   3. **Shortcuts beside the picker.** 7 / 14 / 30 days and "everything left"
+//      as one-tap `Chip`s, only the ones that fit; the picker is the real
+//      control and the chips only set it. The sheet says the date the pause
+//      ends, so the member reads the outcome, not just a number.
 //
 //   4. **This is a `Sheet`, and a screen may hold only one.** Two overlapping
 //      `Modal`s flash black on iOS. The screens that mount this hold a single
@@ -44,12 +44,12 @@
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import type { MeSubscription } from '@fit/types';
-import { Button, Segmented, Sheet, Text, spacing, useToast } from '@fit/ui-mobile';
+import { Button, Chip, QtyStepper, Sheet, Text, spacing, useToast } from '@fit/ui-mobile';
 
 import { useFreezeSubscription } from '../../hooks/mutations/useSubscriptionMutations';
 import { formatMediumDate } from '../services/date-format';
 import { useI18n } from '../../providers/I18nProvider';
-import { freezeAllowance, freezeOptions, type FreezeOption } from './derive';
+import { freezeAllowance, freezeRange, freezeShortcuts, type FreezeShortcut } from './derive';
 
 export interface FreezeSheetProps {
   open: boolean;
@@ -61,10 +61,7 @@ export interface FreezeSheetProps {
   testID?: string;
 }
 
-/** `Segmented` keys are strings; the day count is the value. */
-function optionValue(option: FreezeOption): string {
-  return String(option.days);
-}
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The freeze confirmation sheet. */
 export function FreezeSheet({
@@ -79,48 +76,38 @@ export function FreezeSheet({
   const freeze = useFreezeSubscription();
 
   const allowance = freezeAllowance(subscription);
-  const options = freezeOptions(allowance.remaining);
-  const [choice, setChoice] = useState<string | null>(null);
+  const range = freezeRange(subscription);
+  const shortcuts = freezeShortcuts(range);
+  const [days, setDays] = useState(0);
 
-  // Re-seed the selection whenever the sheet opens, and whenever the allowance
-  // changes underneath it: a member who freezes, resumes and freezes again in
-  // one session has a different set of options the second time, and a stale
-  // selection would post a duration the server now refuses.
+  // Opens on the shortest of the usual lengths that fits, so one tap pauses for a
+  // sensible stretch and the picker is there for anything else.
   useEffect(() => {
-    if (!open) return;
-    const last = options[options.length - 1];
-    setChoice(last === undefined ? null : optionValue(last));
-    // `options` is derived from `allowance.remaining`, which is the value that
-    // actually has to re-seed this — depending on the array itself would re-run
-    // on every render, because it is a fresh array each time.
-  }, [open, allowance.remaining]);
+    if (!open || range === null) return;
+    setDays(shortcuts[0]?.days ?? range.min);
+  }, [open, range?.min, range?.max]);
 
   if (subscription === null) return null;
 
-  const selected = options.find((option) => optionValue(option) === choice) ?? null;
-
-  function labelFor(option: FreezeOption): string {
-    return option.key === null
-      ? t('member.profile.mobile.freezeSheet.optDays', { days: option.days })
-      : t(`member.profile.mobile.freezeSheet.${option.key}`);
-  }
+  const picked = range === null ? null : Math.min(Math.max(days, range.min), range.max);
+  const until = picked === null ? null : new Date(now.getTime() + picked * DAY_MS);
+  const dayLabel = (count: number) =>
+    t('member.profile.mobile.freezeSheet.optDays', { days: count });
+  const shortcutLabel = (shortcut: FreezeShortcut) =>
+    shortcut.key === null
+      ? dayLabel(shortcut.days)
+      : t(`member.profile.mobile.freezeSheet.${shortcut.key}`);
 
   function confirm() {
-    if (selected === null || subscription === null || freeze.isPending) return;
+    if (picked === null || subscription === null || freeze.isPending) return;
     freeze.mutate(
       {
         subscriptionId: subscription.id,
-        // An ISO INSTANT — see note 1 in the header.
         startDate: now.toISOString(),
-        durationDays: selected.days,
+        durationDays: picked,
       },
       {
         onSuccess: (response) => {
-          // `FreezeSubscriptionResponse` is `{ frozenUntil }` and nothing else —
-          // the resume instant, computed server-side. The card behind the sheet
-          // re-reads the whole subscription through the invalidation matrix
-          // (`freezeSubscription` → membership + classes + bookings), so the
-          // toast is the only consumer of this value.
           toast.success(
             t('member.membership.freeze.frozenToast', {
               date: formatMediumDate(locale, response.frozenUntil),
@@ -129,9 +116,6 @@ export function FreezeSheet({
           onClose();
         },
         onError: () => {
-          // One sentence, from the catalogue. The retry is the button the
-          // member just pressed — the same argument `booking-notice.tsx` makes
-          // for not adding a second one beside it.
           toast.error(t('member.membership.freeze.errGeneric'));
         },
       },
@@ -150,41 +134,89 @@ export function FreezeSheet({
         <Button
           testID={`${testID}-confirm`}
           label={
-            selected === null
+            picked === null
               ? t('member.membership.freeze.confirmFreeze')
-              : t('member.profile.mobile.freezeSheet.confirm', { label: labelFor(selected) })
+              : t('member.profile.mobile.freezeSheet.confirm', { label: dayLabel(picked) })
           }
           icon="check"
           fullWidth
           busy={freeze.isPending}
           busyLabel={t('member.membership.freeze.working')}
-          disabled={selected === null}
+          disabled={picked === null}
           onPress={confirm}
         />
       }
     >
       <View style={{ gap: spacing[4] }}>
-        {options.length === 0 ? (
-          // Reachable only if the allowance drops to zero while the sheet is
-          // open (a freeze from another device). The catalogue has the exact
-          // sentence for both halves of that.
+        {range === null || picked === null ? (
           <Text variant="bodySmall" color="textSecondary">
             {allowance.offered
               ? t('member.membership.freeze.exhausted')
               : t('member.membership.freeze.notAvailable')}
           </Text>
         ) : (
-          <Segmented
-            testID={`${testID}-duration`}
-            label={t('member.membership.freeze.durationLabel')}
-            value={choice ?? optionValue(options[0] as FreezeOption)}
-            onChange={setChoice}
-            options={options.map((option) => ({
-              value: optionValue(option),
-              label: labelFor(option),
-            }))}
-            disabled={freeze.isPending}
-          />
+          <>
+            <View style={{ gap: spacing[2] }}>
+              <Text variant="label" color="textSecondary">
+                {t('member.membership.freeze.durationLabel')}
+              </Text>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: spacing[3],
+                }}
+              >
+                <Text variant="title" testID={`${testID}-days`}>
+                  {dayLabel(picked)}
+                </Text>
+                <QtyStepper
+                  testID={`${testID}-stepper`}
+                  value={picked}
+                  min={range.min}
+                  max={range.max}
+                  disabled={freeze.isPending}
+                  onChange={setDays}
+                  labels={{
+                    decrease: t('member.membership.freeze.durationLess'),
+                    increase: t('member.membership.freeze.durationMore'),
+                    value: t('member.membership.freeze.durationLabel'),
+                  }}
+                />
+              </View>
+              <Text variant="caption" color="textSecondary">
+                {t('member.membership.freeze.range', { min: range.min, max: range.max })}
+              </Text>
+            </View>
+
+            {shortcuts.length > 1 ? (
+              <View
+                style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}
+                testID={`${testID}-shortcuts`}
+              >
+                {shortcuts.map((shortcut) => (
+                  <Chip
+                    key={shortcut.days}
+                    size="sm"
+                    label={shortcutLabel(shortcut)}
+                    selected={shortcut.days === picked}
+                    disabled={freeze.isPending}
+                    onPress={() => setDays(shortcut.days)}
+                    testID={`${testID}-shortcut-${shortcut.days}`}
+                  />
+                ))}
+              </View>
+            ) : null}
+
+            {until ? (
+              <Text variant="body" testID={`${testID}-until`}>
+                {t('member.membership.freeze.frozenUntil', {
+                  date: formatMediumDate(locale, until.toISOString()),
+                })}
+              </Text>
+            ) : null}
+          </>
         )}
 
         <Text variant="bodySmall" color="textSecondary" testID={`${testID}-carryover`}>

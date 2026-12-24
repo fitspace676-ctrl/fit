@@ -16,6 +16,7 @@ import {
   type SubscriptionInterval,
 } from '@fit/db';
 import {
+  gymSettingsStoredSchema,
   ONLINE_PAYMENTS_UNAVAILABLE_CODE,
   SUBSCRIPTION_NOT_PAYABLE_CODE,
   type GetMeSubscriptionResponse,
@@ -133,8 +134,15 @@ export class MeSubscriptionService {
       return { subscription: null, subscriptions: [], invoices };
     }
 
+    const freezeBounds = await this.freezeBounds();
     const toMe = (sub: MeSubscriptionRecord) =>
-      this.toMeSubscription(memberId, member.joinedAt, sub, hasSuccessor(sub, running));
+      this.toMeSubscription(
+        memberId,
+        member.joinedAt,
+        sub,
+        hasSuccessor(sub, running),
+        freezeBounds,
+      );
     return {
       subscription: await toMe(newest),
       subscriptions: await Promise.all(running.map(toMe)),
@@ -147,6 +155,7 @@ export class MeSubscriptionService {
     joinedAt: Date,
     subscription: MeSubscriptionRecord,
     followed: boolean,
+    freezeBounds: { minFreezeDays: number; maxFreezeDays: number },
   ): Promise<MeSubscription> {
     // The plan's freeze allowance and this period's committed usage, so the
     // Membership screen can show "N days remaining" and pre-empt the server's
@@ -174,9 +183,23 @@ export class MeSubscriptionService {
       freezeDaysPerPeriod,
       freezeDaysUsed,
       freezeDaysRemaining,
+      freezeMinDays: freezeBounds.minFreezeDays,
+      freezeMaxDays: freezeBounds.maxFreezeDays,
       memberSince: joinedAt.toISOString(),
       payment: await this.paymentState(memberId, subscription, followed),
     };
+  }
+
+  /** The gym's per-freeze bounds the freeze flow enforces on a member freeze. */
+  private async freezeBounds(): Promise<{ minFreezeDays: number; maxFreezeDays: number }> {
+    const gym = await this.prisma.client.gym.findFirst({
+      where: { id: this.tenant.gymId },
+      select: { settings: true },
+    });
+    const { minFreezeDays, maxFreezeDays } = gymSettingsStoredSchema.parse(
+      gym?.settings ?? {},
+    ).freeze;
+    return { minFreezeDays, maxFreezeDays };
   }
 
   async payNextPeriod(
