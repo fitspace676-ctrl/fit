@@ -559,15 +559,32 @@ export async function runImportSmartCrm(args: ParsedArgs): Promise<CommandResult
             data: changes,
           }),
       );
+      // A staff member may already be assigned to the location by a row made in the
+      // console (its own id). `(staffId, locationId)` is unique, so that pair is left
+      // as it is instead of being inserted a second time under the imported id.
+      const staffLocations = await db.locationStaff.findMany({
+        where: { gymId },
+        select: { id: true, staffId: true, locationId: true },
+      });
       await bulk(
         'staff',
-        data.staff.map((s) => ({
-          id: id('staffLocation', s.sourceId),
-          gymId,
-          staffId: id('staff', s.sourceId),
-          locationId,
-        })),
-        db.locationStaff.findMany(scoped),
+        data.staff
+          .map((s) => ({
+            id: id('staffLocation', s.sourceId),
+            gymId,
+            staffId: id('staff', s.sourceId),
+            locationId,
+          }))
+          .filter(
+            (row) =>
+              !staffLocations.some(
+                (old) =>
+                  old.id !== row.id &&
+                  old.staffId === row.staffId &&
+                  old.locationId === row.locationId,
+              ),
+          ),
+        Promise.resolve(staffLocations),
         (r) => db.locationStaff.createMany({ data: r }),
       );
       await bulk(
