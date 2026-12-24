@@ -9,6 +9,7 @@ import { useI18n } from '../../../providers/I18nProvider';
 import { formatMediumDate, formatTime } from '../../services/date-format';
 import { trainerInitials } from '../../trainers/trainer-filters';
 import { CoachNote, CoachRow } from '../ui';
+import { ClientSessions } from './client-sessions';
 import { Section } from './ui';
 
 const STATUS: Readonly<Record<string, MessageKey>> = {
@@ -185,6 +186,7 @@ export function MemberDetails({ member }: { member: GetMemberResponse }) {
           )}
         </Surface>
       </Section>
+      <ClientSessions memberId={member.id} />
       <Section title={t('coach.member.bookings')}>{renderBookings(upcoming)}</Section>
       <Section title={t('coach.member.recentBookings')}>{renderBookings(recent)}</Section>
       <Section title={t('coach.member.notes.title')}>

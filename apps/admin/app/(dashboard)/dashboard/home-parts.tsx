@@ -272,6 +272,7 @@ const styles = stylex.create({
     fontVariantNumeric: 'tabular-nums',
     color: 'var(--color-text-secondary)',
   },
+  note: { margin: 0, fontSize: '0.875rem', color: 'var(--color-text-secondary)' },
   empty: {
     margin: 0,
     paddingBlock: '1.5rem',
@@ -519,6 +520,7 @@ export function Upcoming({
 }
 
 export function itemTitle(t: T, item: TrainerAgendaItem): string {
+  if (item.personalWith) return t('trainer.kind.ptWith', { staff: item.personalWith });
   return item.title || t('trainer.kind.ptUntitled');
 }
 
@@ -590,6 +592,11 @@ export function CardLink({ href, children }: { href: string; children: ReactNode
       {children}
     </Link>
   );
+}
+
+/** A plain secondary line inside a card. */
+export function CardNote({ children }: { children: ReactNode }) {
+  return <p {...stylex.props(styles.note)}>{children}</p>;
 }
 
 /** A dashed empty / error note inside a card. */

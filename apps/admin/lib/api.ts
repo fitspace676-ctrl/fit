@@ -225,6 +225,7 @@ import type {
   AdminServiceSession,
   AdminServiceSessionsResponse,
   ListAdminOwnServicesResponse,
+  ListOwnClientsResponse,
   CreateStaffResponse,
   CreateServiceSessionData,
   ListAdminServiceSessionsQuery,
@@ -1065,6 +1066,18 @@ export async function fetchOwnServices(): Promise<ListAdminOwnServicesResponse> 
     cache: 'no-store',
   });
   return unwrap<ListAdminOwnServicesResponse>(res);
+}
+
+/**
+ * `GET /admin/service-sessions/own-clients` — everyone the signed-in coach trains,
+ * whatever branch they are registered at, with the packs they hold for the coach.
+ */
+export async function fetchOwnClients(): Promise<ListOwnClientsResponse> {
+  const res = await fetch(`${apiBaseUrl()}/admin/service-sessions/own-clients`, {
+    headers: await authHeaders(),
+    cache: 'no-store',
+  });
+  return unwrap<ListOwnClientsResponse>(res);
 }
 
 /** `POST /admin/service-sessions` — open one slot of a service. Gated `ClassWrite`. */

@@ -43,7 +43,7 @@
 
 import { View } from 'react-native';
 import type { Locale } from '@fit/i18n';
-import type { MemberServiceSession } from '@fit/types';
+import { serviceLabel, type MemberServiceSession } from '@fit/types';
 import {
   Button,
   EmptyState,
@@ -58,6 +58,7 @@ import {
 
 import { formatDayHeading, formatTime } from './date-format';
 import { formatMoney } from './money';
+import { sessionTitle } from './service-card';
 import { OfflineNotice } from '../auth/notices';
 import type { SectionPhase } from '../home/section';
 import { useI18n } from '../../providers/I18nProvider';
@@ -165,7 +166,10 @@ export function MySessions({ sessions, locale, phase, onRetry, onCancel }: MySes
               </Text>
               <Text variant="caption" color="textSecondary">
                 {/* ` · ` is punctuation, not copy — web joins the same pair. */}
-                {`${session.serviceName} · ${session.staffName}`}
+                {serviceLabel(
+                  sessionTitle(session, (staff) => t('services.ptTitle', { staff })),
+                  session.staffName,
+                )}
               </Text>
               <View
                 style={{

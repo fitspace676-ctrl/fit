@@ -3,10 +3,11 @@
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import * as stylex from '@stylexjs/stylex';
+import { coveringPack, type AdminServiceSession, type OwnClient } from '@fit/types';
 import { Field } from '@fit/ui-kit';
 import { Icon } from '@/components/ui';
 import type { MemberSearchResult } from '../schedule/actions';
-import { searchMembersForSlotAction } from './pt-session-actions';
+import { listOwnClientsAction, searchMembersForSlotAction } from './pt-session-actions';
 
 const spin = stylex.keyframes({ to: { transform: 'rotate(360deg)' } });
 
@@ -27,6 +28,12 @@ const styles = stylex.create({
     textTransform: 'uppercase',
     letterSpacing: '0.08em',
     color: 'var(--color-text-secondary)',
+  },
+  group: {
+    margin: 0,
+    fontSize: '0.8125rem',
+    fontWeight: 600,
+    color: 'var(--color-text-primary)',
   },
   hint: { margin: 0, fontSize: '0.875rem', color: 'var(--color-text-secondary)' },
   error: { margin: 0, fontSize: '0.875rem', color: 'var(--color-error)' },
@@ -123,33 +130,99 @@ function initials(label: string): string {
     .join('');
 }
 
+/** One person to book: initials, name, a second line and the button. */
+function MemberRow({
+  label,
+  meta,
+  onBook,
+  booking,
+  busy,
+}: {
+  label: string;
+  meta: string | null;
+  onBook: () => void;
+  booking: boolean;
+  busy: boolean;
+}) {
+  const t = useTranslations('admin.services.sessions.book');
+  return (
+    <li {...stylex.props(styles.row)}>
+      <span {...stylex.props(styles.avatar)}>{initials(label)}</span>
+      <div {...stylex.props(styles.text)}>
+        <span {...stylex.props(styles.name)}>{label}</span>
+        {meta ? <span {...stylex.props(styles.email)}>{meta}</span> : null}
+      </div>
+      <button
+        type="button"
+        aria-label={t('bookMember', { member: label })}
+        title={t('bookMember', { member: label })}
+        onClick={onBook}
+        disabled={busy}
+        {...stylex.props(styles.button)}
+      >
+        {booking ? (
+          <span {...stylex.props(styles.spinner)} aria-hidden />
+        ) : (
+          <Icon name="plus" sw={2.5} {...stylex.props(styles.icon)} />
+        )}
+        <span>{t('action')}</span>
+      </button>
+    </li>
+  );
+}
+
 /**
- * "Book a member" on an open PT slot: search the gym's members by name or email
- * and book one onto the slot, the same way a member books it in the portal.
+ * "Book a member" on an open PT slot, the same way a member books it in the portal.
+ *
+ * On the coach's own slot their clients are listed without typing, whatever branch
+ * they are registered at; a pack slot lists only those whose pack can pay for it,
+ * because the API refuses everyone else. The search by name or email covers the
+ * other members, and is all the desk sees.
  */
 export function SlotBookMember({
-  packOnly,
+  slot,
+  own,
   onBook,
   bookingMemberId,
   busy,
 }: {
-  /** Opened for pack holders: the member needs a pack. */
-  packOnly: boolean;
+  slot: Pick<AdminServiceSession, 'serviceId' | 'startsAt' | 'packOnly'>;
+  /** The signed-in coach's own slot. */
+  own: boolean;
   onBook: (memberId: string) => void;
   /** The member whose booking is in flight, if any - its row shows a spinner. */
   bookingMemberId: string | null;
   busy: boolean;
 }) {
   const t = useTranslations('admin.services.sessions.book');
+  const tSessions = useTranslations('admin.services.sessions');
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<MemberSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [clients, setClients] = useState<OwnClient[] | null>(null);
+  const [clientsError, setClientsError] = useState<string | null>(null);
+
+  // A coach's pack slot has nobody to search for beyond the pack holders.
+  const holdersOnly = own && slot.packOnly;
+
+  useEffect(() => {
+    if (!own) return;
+    let active = true;
+    void listOwnClientsAction().then((result) => {
+      if (!active) return;
+      setClients(result.ok ? result.data : []);
+      setClientsError(result.ok ? null : result.error);
+    });
+    return () => {
+      active = false;
+    };
+  }, [own]);
 
   // Debounced search; a stale response is dropped so results never land out of order.
   useEffect(() => {
     const trimmed = query.trim();
-    if (!trimmed) {
+    if (!trimmed || holdersOnly) {
       setResults([]);
       setSearching(false);
       setSearchError(null);
@@ -174,9 +247,18 @@ export function SlotBookMember({
       active = false;
       clearTimeout(handle);
     };
-  }, [query]);
+  }, [query, holdersOnly]);
 
   const trimmed = query.trim();
+  const mine = (clients ?? [])
+    .map((client) => ({ ...client, pack: coveringPack(client.packs, slot) }))
+    .filter((client) => !slot.packOnly || client.pack !== null);
+  const shown = mine.filter((client) =>
+    client.name.toLocaleLowerCase().includes(trimmed.toLocaleLowerCase()),
+  );
+  const known = new Set(mine.map((client) => client.memberId));
+  const others = results.filter((member) => !known.has(member.id));
+  const loadingOwn = own && clients === null;
 
   return (
     <div {...stylex.props(styles.section)}>
@@ -188,50 +270,76 @@ export function SlotBookMember({
         type="search"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        placeholder={t('searchPlaceholder')}
+        placeholder={t(holdersOnly ? 'searchHolders' : 'searchPlaceholder')}
         disabled={busy}
         autoComplete="off"
       />
-      {!trimmed ? (
-        <p {...stylex.props(styles.hint)}>{t(packOnly ? 'hintPack' : 'hint')}</p>
+      {loadingOwn ? <p {...stylex.props(styles.hint)}>{t('loading')}</p> : null}
+      {clientsError ? (
+        <p role="alert" {...stylex.props(styles.error)}>
+          {clientsError}
+        </p>
+      ) : null}
+      {shown.length > 0 ? (
+        <>
+          <p {...stylex.props(styles.group)}>{t(slot.packOnly ? 'holders' : 'mine')}</p>
+          <ul {...stylex.props(styles.list)}>
+            {shown.map((client) => (
+              <MemberRow
+                key={client.memberId}
+                label={client.name}
+                meta={
+                  slot.packOnly && client.pack
+                    ? `${client.pack.name} · ${tSessions('packLeft', {
+                        remaining: client.pack.remainingCredits,
+                        total: client.pack.totalCredits,
+                      })}`
+                    : null
+                }
+                onBook={() => onBook(client.memberId)}
+                booking={bookingMemberId === client.memberId}
+                busy={busy}
+              />
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {holdersOnly ? (
+        shown.length > 0 || loadingOwn || clientsError ? null : (
+          <p {...stylex.props(styles.hint)}>
+            {mine.length === 0 ? t('noHolders') : t('noResults', { query: trimmed })}
+          </p>
+        )
+      ) : !trimmed ? (
+        <p {...stylex.props(styles.hint)}>
+          {t(own ? 'hintOwn' : slot.packOnly ? 'hintPack' : 'hint')}
+        </p>
       ) : searching ? (
         <p {...stylex.props(styles.hint)}>{t('searching')}</p>
       ) : searchError ? (
         <p role="alert" {...stylex.props(styles.error)}>
           {searchError}
         </p>
-      ) : results.length === 0 ? (
-        <p {...stylex.props(styles.hint)}>{t('noResults', { query: trimmed })}</p>
+      ) : others.length === 0 ? (
+        shown.length > 0 ? null : (
+          <p {...stylex.props(styles.hint)}>{t('noResults', { query: trimmed })}</p>
+        )
       ) : (
-        <ul {...stylex.props(styles.list)}>
-          {results.map((member) => {
-            const label = member.name?.trim() || member.email;
-            return (
-              <li key={member.id} {...stylex.props(styles.row)}>
-                <span {...stylex.props(styles.avatar)}>{initials(label)}</span>
-                <div {...stylex.props(styles.text)}>
-                  <span {...stylex.props(styles.name)}>{label}</span>
-                  {member.name ? <span {...stylex.props(styles.email)}>{member.email}</span> : null}
-                </div>
-                <button
-                  type="button"
-                  aria-label={t('bookMember', { member: label })}
-                  title={t('bookMember', { member: label })}
-                  onClick={() => onBook(member.id)}
-                  disabled={busy}
-                  {...stylex.props(styles.button)}
-                >
-                  {bookingMemberId === member.id ? (
-                    <span {...stylex.props(styles.spinner)} aria-hidden />
-                  ) : (
-                    <Icon name="plus" sw={2.5} {...stylex.props(styles.icon)} />
-                  )}
-                  <span>{t('action')}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          {shown.length > 0 ? <p {...stylex.props(styles.group)}>{t('others')}</p> : null}
+          <ul {...stylex.props(styles.list)}>
+            {others.map((member) => (
+              <MemberRow
+                key={member.id}
+                label={member.name?.trim() || member.email}
+                meta={member.name ? member.email : null}
+                onBook={() => onBook(member.id)}
+                booking={bookingMemberId === member.id}
+                busy={busy}
+              />
+            ))}
+          </ul>
+        </>
       )}
     </div>
   );

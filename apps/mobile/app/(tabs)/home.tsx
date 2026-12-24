@@ -386,52 +386,56 @@ export default function HomeScreen() {
             Home: a member opens this screen to see what they have booked, and
             discovering new classes is the classes tab's job — which is where
             both the section action and the empty state's CTA go. */}
-        <AppFeature name={['bookings', 'classes']}>
-          <HomeSection
-            testID="home-upcoming"
-            title={t('member.home.upcomingBookings')}
-            action={{
-              label: t('member.home.myBookings'),
-              onPress: () => {
-                router.push('/profile/bookings');
-              },
-              testID: 'home-upcoming-all',
-            }}
-            phase={upcomingPhase}
-            onRetry={() => {
-              invalidate(queryKeys.bookings(scoped));
-            }}
-          >
-            {upcoming.length === 0 ? (
-              <EmptyState
-                testID="home-upcoming-empty"
-                icon="clock"
-                title={t('member.home.noClasses')}
-                action={{
-                  label: t('member.home.browseClasses'),
-                  onPress: () => {
-                    router.push('/classes');
-                  },
-                  variant: 'secondary',
-                  testID: 'home-upcoming-browse',
-                }}
-              />
-            ) : (
-              <Surface tone="card" padVertical={1}>
-                {upcoming.slice(0, UPCOMING_LIMIT).map((entry) => (
-                  <UpcomingBookingRow
-                    key={entry.bookingId}
-                    entry={entry}
-                    onPress={() => {
-                      router.push(`/classes/${entry.classInstance.id}`);
-                    }}
-                    testID={`home-booking-${entry.bookingId}`}
-                  />
-                ))}
-              </Surface>
-            )}
-          </HomeSection>
-        </AppFeature>
+        {/* A member with only a personal session booked is not told they have
+            nothing booked: that session leads the services section below. */}
+        {upcomingPhase === 'ready' && upcoming.length === 0 && nextSession !== null ? null : (
+          <AppFeature name={['bookings', 'classes']}>
+            <HomeSection
+              testID="home-upcoming"
+              title={t('member.home.upcomingBookings')}
+              action={{
+                label: t('member.home.myBookings'),
+                onPress: () => {
+                  router.push('/profile/bookings');
+                },
+                testID: 'home-upcoming-all',
+              }}
+              phase={upcomingPhase}
+              onRetry={() => {
+                invalidate(queryKeys.bookings(scoped));
+              }}
+            >
+              {upcoming.length === 0 ? (
+                <EmptyState
+                  testID="home-upcoming-empty"
+                  icon="clock"
+                  title={t('member.home.noClasses')}
+                  action={{
+                    label: t('member.home.browseClasses'),
+                    onPress: () => {
+                      router.push('/classes');
+                    },
+                    variant: 'secondary',
+                    testID: 'home-upcoming-browse',
+                  }}
+                />
+              ) : (
+                <Surface tone="card" padVertical={1}>
+                  {upcoming.slice(0, UPCOMING_LIMIT).map((entry) => (
+                    <UpcomingBookingRow
+                      key={entry.bookingId}
+                      entry={entry}
+                      onPress={() => {
+                        router.push(`/classes/${entry.classInstance.id}`);
+                      }}
+                      testID={`home-booking-${entry.bookingId}`}
+                    />
+                  ))}
+                </Surface>
+              )}
+            </HomeSection>
+          </AppFeature>
+        )}
 
         {/* ── Services ───────────────────────────────────────────────────── */}
         {/* A GYM WITH NO SERVICES GETS NO SECTION — not a heading over "no

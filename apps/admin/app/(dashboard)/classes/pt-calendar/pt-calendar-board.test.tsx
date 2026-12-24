@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NextIntlClientProvider } from 'next-intl';
+import type { ServiceOption } from './add-slot-drawer';
 import type { AdminPtSession, AdminServiceSession } from '@fit/types';
 
 const push = vi.fn();
@@ -77,6 +78,7 @@ const messages = {
       session: { title: 'PT session' },
     },
     services: {
+      list: { ptTitle: 'Personal session: {staff}' },
       sessions: {
         openSlot: 'Open a slot',
         noServices: 'No services',
@@ -137,7 +139,13 @@ function renderBoard({
   canWrite = true,
   trainerId = '',
   pack = null,
-}: { canWrite?: boolean; trainerId?: string; pack?: AdminServiceSession['pack'] } = {}) {
+  services = [],
+}: {
+  canWrite?: boolean;
+  trainerId?: string;
+  pack?: AdminServiceSession['pack'];
+  services?: ServiceOption[];
+} = {}) {
   return render(
     <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
       <PtCalendarBoard
@@ -147,7 +155,7 @@ function renderBoard({
         dayAnchor="2026-08-10"
         sessions={[session]}
         slots={[{ ...slot, pack, packOnly: pack !== null }]}
-        services={[]}
+        services={services}
         trainers={[{ id: 'tr-1', name: 'Nini Kavlashvili' }]}
         trainerId={trainerId}
         categories={[{ id: 'cat-1', name: 'Boxing' }]}
@@ -218,6 +226,17 @@ describe('PtCalendarBoard', () => {
       name: 'Personal session · Pack at 10:00, open session',
     });
     expect(within(card).getByText('To confirm')).toBeTruthy();
+  });
+
+  it('opens the slot drawer on today when the week in view has already begun', () => {
+    vi.setSystemTime(new Date('2026-08-12T12:00:00.000Z'));
+    renderBoard({
+      services: [
+        { id: 'svc-1', name: 'PT', staffName: 'Levan M.', category: null, durationMinutes: 60 },
+      ],
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Open a slot' })[0]!);
+    expect(screen.getByDisplayValue('2026-08-12')).toBeTruthy();
   });
 
   it('keeps itself fresh, so a visit another person confirmed appears here', () => {

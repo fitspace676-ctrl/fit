@@ -14,6 +14,8 @@ describe('coachKeys', () => {
       coachKeys.slots('gym_a'),
       coachKeys.ownServices('gym_a'),
       coachKeys.clients('gym_a', 't1'),
+      coachKeys.ownClients('gym_a'),
+      coachKeys.ownClient('gym_a', 'm1'),
       coachKeys.availability('gym_a', 't1'),
       coachKeys.members('gym_a'),
       coachKeys.memberSearch('gym_a', 'nino'),

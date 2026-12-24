@@ -1,5 +1,5 @@
 import { getLocale, getTranslations } from 'next-intl/server';
-import type { TrainerClientRow } from '@fit/types';
+import { unmarkedSlots, type AdminServiceSession, type TrainerClientRow } from '@fit/types';
 import {
   fetchAdminServiceSessions,
   fetchMyProfile,
@@ -10,10 +10,11 @@ import {
   fetchTrainerClients,
 } from '@/lib/api';
 import { gymCalendarContext } from '@/lib/gym-time';
-import { addDays, dayWindow, zonedToday } from '../classes/schedule/week';
+import { addDays, dayWindow, toIsoDate, zonedToday } from '../classes/schedule/week';
 import {
   Agenda,
   CardLink,
+  CardNote,
   EmptyNote,
   HomeHeader,
   HomePage,
@@ -34,6 +35,9 @@ import { buildTrainerHome, sortClients, type TrainerHomeModel } from './trainer-
 /** Days the home view looks ahead, today included. */
 const WINDOW_DAYS = 7;
 const CLIENTS_LIMIT = 5;
+/** How far back unmarked sessions are looked for. The API lists at most 62 days at once. */
+const UNMARKED_DAYS = 60;
+const UNMARKED_LIMIT = 5;
 
 /**
  * The trainer's landing page: their own day and week, from the endpoints a
@@ -79,16 +83,21 @@ export async function TrainerHome() {
     );
   }
 
-  const [classes, pt, clients, slots] = await Promise.allSettled([
+  // The PT members actually book are service slots, keyed by the coach's staff record.
+  const staffId = fetchTrainer(trainerId).then((trainer) => trainer.staffId);
+  const ownSlots = (range: { from: string; to: string }) =>
+    staffId.then((id) =>
+      id ? fetchAdminServiceSessions({ ...range, staffId: id }) : { sessions: [] },
+    );
+  const [classes, pt, clients, slots, past] = await Promise.allSettled([
     fetchSchedule({ ...window, trainerId }),
     fetchPtSessions({ ...window, trainerId }),
     fetchTrainerClients(trainerId),
-    // The PT members actually book are service slots, keyed by the coach's staff record.
-    fetchTrainer(trainerId).then((trainer) =>
-      trainer.staffId
-        ? fetchAdminServiceSessions({ ...window, staffId: trainer.staffId })
-        : { sessions: [] },
-    ),
+    ownSlots(window),
+    ownSlots({
+      from: dayWindow(addDays(today, -UNMARKED_DAYS), timeZone).from,
+      to: todayWindow.to,
+    }),
   ]);
   const scheduleFailed = classes.status === 'rejected' || pt.status === 'rejected';
   const model = buildTrainerHome({
@@ -98,6 +107,7 @@ export async function TrainerHome() {
     todayEnd: todayWindow.to,
     now,
   });
+  const unmarked = past.status === 'fulfilled' ? unmarkedSlots(past.value.sessions, now) : [];
   const clientRows = clients.status === 'fulfilled' ? clients.value.clients : null;
 
   return (
@@ -106,14 +116,19 @@ export async function TrainerHome() {
       <Metrics t={t} fmt={fmt} model={model} clients={clientRows} />
       <WorkArea
         main={
-          <Agenda
-            t={t}
-            fmt={fmt}
-            items={model.today}
-            failed={scheduleFailed}
-            title={t('trainer.agenda.title')}
-            emptyText={t('trainer.agenda.empty')}
-          />
+          <>
+            {unmarked.length > 0 ? (
+              <Unmarked t={t} fmt={fmt} slots={unmarked} timeZone={timeZone} />
+            ) : null}
+            <Agenda
+              t={t}
+              fmt={fmt}
+              items={model.today}
+              failed={scheduleFailed}
+              title={t('trainer.agenda.title')}
+              emptyText={t('trainer.agenda.empty')}
+            />
+          </>
         }
         rail={
           <>
@@ -123,6 +138,49 @@ export async function TrainerHome() {
         }
       />
     </HomePage>
+  );
+}
+
+/** Sessions that are over and still wait for "came" or "no show". Gone once each is marked. */
+function Unmarked({
+  t,
+  fmt,
+  slots,
+  timeZone,
+}: {
+  t: T;
+  fmt: Formatters;
+  slots: AdminServiceSession[];
+  timeZone: string;
+}) {
+  const dayHref = (slot: AdminServiceSession) =>
+    `/classes/pt-calendar?view=day&trainerId=mine&week=${toIsoDate(
+      zonedToday(new Date(slot.startsAt), timeZone),
+    )}`;
+  const more = slots.length - UNMARKED_LIMIT;
+  return (
+    <SectionCard
+      icon="clock"
+      title={t('trainer.unmarked.title', { count: slots.length })}
+      action={more > 0 ? <CardNote>{t('trainer.upcoming.more', { count: more })}</CardNote> : null}
+    >
+      <CardNote>{t('trainer.unmarked.hint')}</CardNote>
+      <PersonList>
+        {slots.slice(0, UNMARKED_LIMIT).map((slot) => (
+          <PersonRow
+            key={slot.id}
+            name={slot.memberName ?? slot.serviceName}
+            href={dayHref(slot)}
+            sub={
+              slot.serviceType === 'PERSONAL_TRAINING'
+                ? t('trainer.kind.ptWith', { staff: slot.staffName })
+                : slot.serviceName
+            }
+            aside={`${fmt.date(slot.startsAt)}, ${fmt.time(slot.startsAt)}`}
+          />
+        ))}
+      </PersonList>
+    </SectionCard>
   );
 }
 

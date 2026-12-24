@@ -13,7 +13,7 @@
 // `PersonRow` states in its own header.
 
 import { View } from 'react-native';
-import type { ServiceCard as ServiceCardModel } from '@fit/types';
+import type { MemberServiceSession, ServiceCard as ServiceCardModel } from '@fit/types';
 import { Avatar, Button, Heading, Money, Surface, Text, spacing } from '@fit/ui-mobile';
 
 import { formatMoney } from './money';
@@ -39,10 +39,25 @@ export interface ServiceCardBlockProps {
  * screens deriving the same title separately is two screens that can disagree.
  */
 export function serviceTitle(
-  service: Pick<ServiceCardModel, 'type' | 'name' | 'staff'>,
+  service: Pick<ServiceCardModel, 'type' | 'name'> & { staff: { name: string } },
   ptTitle: (staff: string) => string,
 ): string {
   return service.type === 'PERSONAL_TRAINING' ? ptTitle(service.staff.name) : service.name;
+}
+
+/** {@link serviceTitle} for a booked session, which names its service flat. */
+export function sessionTitle(
+  session: Pick<MemberServiceSession, 'serviceType' | 'serviceName' | 'staffName'>,
+  ptTitle: (staff: string) => string,
+): string {
+  return serviceTitle(
+    {
+      type: session.serviceType,
+      name: session.serviceName,
+      staff: { name: session.staffName },
+    },
+    ptTitle,
+  );
 }
 
 export function ServiceCardBlock({ service, onOpen }: ServiceCardBlockProps) {

@@ -544,6 +544,31 @@ describe('every section owns its own four branches', () => {
     expect(getByTestId('home-shop-empty')).toBeTruthy();
   });
 
+  it('does not say "no bookings" above a booked personal session', async () => {
+    seedEmpty();
+    const startsAt = new Date(Date.now() + 86_400_000).toISOString();
+    mockListMyServiceSessions.mockResolvedValue({
+      sessions: [
+        {
+          id: 'ss_1',
+          serviceId: 'sv_1',
+          serviceName: 'PT with Ana',
+          serviceType: 'PERSONAL_TRAINING',
+          staffName: 'Ana G.',
+          startsAt,
+          endsAt: startsAt,
+          status: 'BOOKED',
+          invoice: null,
+        },
+      ],
+    });
+    const { findByTestId, queryByTestId } = renderApp(<HomeScreen />);
+    await findByTestId('home-next-session', {}, WAIT);
+    await waitFor(() => {
+      expect(queryByTestId('home-upcoming')).toBeNull();
+    }, WAIT);
+  });
+
   // The one section that is ABSENT rather than empty. Whether a gym sells
   // personal training is the gym's decision, so there is no action to offer and
   // nothing for the member to do about it — see the section's own comment.
@@ -637,7 +662,7 @@ describe('the lists', () => {
     // Every one of these sits inside a row that is one accessibility node.
     const inside = { includeHiddenElements: true } as const;
     expect(getByText('Ana Gelashvili', inside)).toBeTruthy();
-    expect(getByText('PT with Ana', inside)).toBeTruthy();
+    expect(getByText(/^Personal session: /, inside)).toBeTruthy();
     expect(getByText('Whey Protein 1kg', inside)).toBeTruthy();
   });
 });

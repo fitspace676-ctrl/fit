@@ -80,6 +80,7 @@ export function SlotDetail({
   locale,
   timeZone,
   canWrite,
+  own = false,
   canMarkPaid,
   onChanged,
 }: {
@@ -88,12 +89,15 @@ export function SlotDetail({
   locale: string;
   timeZone: string;
   canWrite: boolean;
+  /** The slot is the signed-in coach's own: their clients are offered first. */
+  own?: boolean;
   /** `BillingManage` - say the session's invoice was paid. */
   canMarkPaid: boolean;
   onChanged: () => void;
 }) {
   const t = useTranslations('admin.services.sessions');
   const tCommon = useTranslations('admin.common');
+  const tServices = useTranslations('admin.services.list');
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [bookingMemberId, setBookingMemberId] = useState<string | null>(null);
@@ -180,7 +184,9 @@ export function SlotDetail({
             <div {...stylex.props(styles.row)}>
               <span {...stylex.props(styles.label)}>{t('service')}</span>
               <span {...stylex.props(styles.value)}>
-                {serviceLabel(slot.serviceName, slot.staffName)}
+                {slot.serviceType === 'PERSONAL_TRAINING'
+                  ? tServices('ptTitle', { staff: slot.staffName })
+                  : serviceLabel(slot.serviceName, slot.staffName)}
               </span>
             </div>
             <div {...stylex.props(styles.row)}>
@@ -284,7 +290,8 @@ export function SlotDetail({
 
             {canBook && addingFor === slot.id ? (
               <SlotBookMember
-                packOnly={slot.packOnly}
+                slot={slot}
+                own={own}
                 onBook={book}
                 bookingMemberId={bookingMemberId}
                 busy={pending}

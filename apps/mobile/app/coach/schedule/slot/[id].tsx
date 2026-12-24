@@ -29,7 +29,11 @@ import {
 } from '../../../../components/coach/schedule/ui';
 import { CoachNote } from '../../../../components/coach/ui';
 import { MemberPicker } from '../../../../components/coach/schedule/member-picker';
-import { scheduleErrorKey, slotWindow } from '../../../../components/coach/schedule/model';
+import {
+  coachServiceTitle,
+  scheduleErrorKey,
+  slotWindow,
+} from '../../../../components/coach/schedule/model';
 import { trainerInitials } from '../../../../components/trainers/trainer-filters';
 import { formatDayHeading, formatTimeRange } from '../../../../components/services/date-format';
 import { useIsOnline } from '../../../../components/auth/use-online';
@@ -122,17 +126,29 @@ export default function CoachSlot() {
               },
             ]
           : []),
-        {
-          icon: 'ticket',
-          label: t('coach.slot.facts.kind'),
-          value: slot.pack
-            ? t('coach.slot.facts.packLeft', {
-                name: slot.pack.name,
-                remaining: slot.pack.remainingCredits,
-                total: slot.pack.totalCredits,
-              })
-            : t(slot.packOnly ? 'coach.slot.facts.packOnly' : 'coach.slot.facts.single'),
-        },
+        ...(slot.pack
+          ? [
+              {
+                icon: 'ticket' as IconName,
+                label: t('coach.slot.facts.pack'),
+                value: slot.pack.name,
+              },
+              {
+                icon: 'refresh' as IconName,
+                label: t('coach.slot.facts.left'),
+                value: t('coach.slot.facts.leftValue', {
+                  remaining: slot.pack.remainingCredits,
+                  total: slot.pack.totalCredits,
+                }),
+              },
+            ]
+          : [
+              {
+                icon: 'ticket' as IconName,
+                label: t('coach.slot.facts.kind'),
+                value: t(slot.packOnly ? 'coach.slot.facts.packOnly' : 'coach.slot.facts.single'),
+              },
+            ]),
         ...(slot.notes
           ? [{ icon: 'message' as IconName, label: t('coach.slot.facts.notes'), value: slot.notes }]
           : []),
@@ -142,7 +158,14 @@ export default function CoachSlot() {
   return (
     <>
       <SchedulePage
-        title={slot?.serviceName ?? t('coach.slot.title')}
+        title={
+          slot
+            ? coachServiceTitle(
+                { type: slot.serviceType, name: slot.serviceName, staffName: slot.staffName },
+                t,
+              )
+            : t('coach.slot.title')
+        }
         {...(slot
           ? {
               subtitle: `${formatDayHeading(locale, slot.startsAt)} · ${formatTimeRange(locale, slot.startsAt, slot.endsAt)}`,
@@ -260,6 +283,7 @@ export default function CoachSlot() {
       </SchedulePage>
       <MemberPicker
         open={picker}
+        slot={slot ?? null}
         pending={pending}
         onClose={() => setPicker(false)}
         onSelect={select}

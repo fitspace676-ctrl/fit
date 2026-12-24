@@ -6,6 +6,7 @@ import {
   createServiceSessionSchema,
   roleHasPermission,
   type CreateServiceSessionInput,
+  type OwnClient,
 } from '@fit/types';
 import { getServerSession } from '@/lib/session';
 import {
@@ -15,6 +16,7 @@ import {
   completePtSession,
   createServiceSession,
   fetchMembers,
+  fetchOwnClients,
   setServiceSessionStatus,
 } from '@/lib/api';
 import { trainerClashMessage } from '@/lib/trainer-clash';
@@ -160,6 +162,20 @@ export async function searchMembersForSlotAction(
       ok: true,
       data: data.map((member) => ({ id: member.id, name: member.name, email: member.email })),
     };
+  } catch (error) {
+    return { ok: false, error: toMessage(error, t) };
+  }
+}
+
+/** The signed-in coach's own clients, to pick from without a search. */
+export async function listOwnClientsAction(): Promise<ActionResult<OwnClient[]>> {
+  const t = await getTranslations('admin.ptCalendar.errors');
+  if (!(await requireSlotWrite())) {
+    return { ok: false, error: t('notAuthorized') };
+  }
+  try {
+    const { clients } = await fetchOwnClients();
+    return { ok: true, data: clients };
   } catch (error) {
     return { ok: false, error: toMessage(error, t) };
   }

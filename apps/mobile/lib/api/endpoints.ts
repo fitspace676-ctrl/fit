@@ -532,6 +532,18 @@ export const COACH_ENDPOINTS = {
     path: '/admin/service-sessions/own-services',
     anyOf: [Permission.PtSessionManage, Permission.PtSessionManageOwn],
   },
+  /** Everyone the coach trains, whichever branch they are registered at. */
+  listOwnClients: {
+    method: 'GET',
+    path: '/admin/service-sessions/own-clients',
+    anyOf: [Permission.PtSessionManage, Permission.PtSessionManageOwn],
+  },
+  /** One client's packs and sessions with the coach. */
+  getOwnClientSessions: {
+    method: 'GET',
+    path: '/admin/service-sessions/own-clients/:id',
+    anyOf: [Permission.PtSessionManage, Permission.PtSessionManageOwn],
+  },
   openSlot: {
     method: 'POST',
     path: '/admin/service-sessions',

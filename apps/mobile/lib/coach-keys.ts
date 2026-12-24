@@ -34,6 +34,11 @@ export const coachKeys = {
   ownServices: (gymId: string) => ['coach', gymId, 'ownServices'] as const,
   /** Members with sessions with this coach. */
   clients: (gymId: string, trainerId: string) => ['coach', gymId, 'clients', trainerId] as const,
+  /** The coach's own clients with their packs, under the same root as the counts. */
+  ownClients: (gymId: string) => ['coach', gymId, 'clients', 'own'] as const,
+  /** One client's packs and sessions with the coach. */
+  ownClient: (gymId: string, memberId: string) =>
+    ['coach', gymId, 'clients', 'own', memberId] as const,
   /** The coach's weekly hours. */
   availability: (gymId: string, trainerId: string) =>
     ['coach', gymId, 'availability', trainerId] as const,

@@ -5,6 +5,7 @@ import type {
 } from '@fit/types';
 import { buildAgenda } from '../agenda';
 import { addDays, localDayKey } from '../../services/date-format';
+import { serviceTitle } from '../../services/service-card';
 import type { MessageKey } from '../../../lib/i18n/keys';
 
 export function scheduleAgenda(
@@ -42,6 +43,22 @@ export function canMarkAttendance(
     Date.parse(instance.startsAt) <= now
   );
 }
+
+/**
+ * A service's name as the member reads it: a personal-training service is stored
+ * under a generated English name, so it is titled from its trainer instead.
+ */
+export function coachServiceTitle(
+  service: { type: AdminServiceSession['serviceType']; name: string; staffName: string },
+  t: (key: 'services.ptTitle', values: { staff: string }) => string,
+): string {
+  return serviceTitle({ ...service, staff: { name: service.staffName } }, (staff) =>
+    t('services.ptTitle', { staff }),
+  );
+}
+
+/** What the member picker needs to know about the slot it books into. */
+export type PickedSlot = Pick<AdminServiceSession, 'serviceId' | 'startsAt' | 'packOnly'>;
 
 /** Slot links carry their instant because the API only offers windowed lists. */
 export function slotWindow(startsAt: string | undefined, now = new Date()) {

@@ -7,6 +7,7 @@ import { fetchMyServiceSessions } from '@/lib/my-service-sessions';
 import { MySessions } from '@/src/components/services/MySessions';
 import { Link } from '@/src/i18n/navigation';
 import { ButtonLink } from '@/src/components/ui/kit';
+import { BookingStandingNotice } from '@/src/components/classes/BookingStandingNotice';
 import { BookingHistory } from '@/src/components/account/BookingHistory';
 
 /**
@@ -168,7 +169,12 @@ export default async function AccountBookingsPage({
         />
       </header>
 
-      <BookingHistory standing={standing} timeZone={timeZone} entries={entries} now={now} />
+      {/* "No bookings yet" would be wrong above a booked personal session. */}
+      {entries.length === 0 && sessions.length > 0 ? (
+        <BookingStandingNotice timeZone={timeZone} standing={standing} history />
+      ) : (
+        <BookingHistory standing={standing} timeZone={timeZone} entries={entries} now={now} />
+      )}
 
       <section {...stylex.props(styles.sessions)}>
         <div {...stylex.props(styles.sessionsHead)}>

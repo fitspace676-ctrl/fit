@@ -1,3 +1,4 @@
+import { unmarkedSlots } from '@fit/types';
 import { useCallback, useState } from 'react';
 import { View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -7,10 +8,11 @@ import {
   PersonRow,
   StatTile,
   Surface,
+  Text,
   TileGrid,
   spacing,
 } from '@fit/ui-mobile';
-import { AgendaCard, CoachScreen, CoachSection } from '../../components/coach/ui';
+import { AgendaCard, CoachRow, CoachScreen, CoachSection } from '../../components/coach/ui';
 import {
   buildAgenda,
   agendaOn,
@@ -25,6 +27,7 @@ import {
   localDayKey,
   groupByDay,
 } from '../../components/services/date-format';
+import { coachServiceTitle } from '../../components/coach/schedule/model';
 import { trainerInitials } from '../../components/trainers/trainer-filters';
 import {
   useCoachIdentity,
@@ -37,6 +40,10 @@ import { useI18n } from '../../providers/I18nProvider';
 
 /** How many clients Today previews before "All clients". */
 const CLIENT_PREVIEW = 3;
+/** How many unmarked sessions Today shows before "Show all". */
+const UNMARKED_PREVIEW = 3;
+/** How far back Today looks for them. The API lists at most 62 days at once. */
+const UNMARKED_DAYS = 60;
 
 export default function CoachToday() {
   const { t, locale } = useI18n();
@@ -59,8 +66,17 @@ export default function CoachToday() {
   const window = { from: from.toISOString(), to: to.toISOString() };
   const classes = useCoachClasses({ ...window, trainerId: trainerId ?? undefined }, linked);
   const slots = useCoachSlots({ ...window, staffId: staffId ?? undefined }, linked);
+  const back = new Date(from);
+  back.setDate(back.getDate() - UNMARKED_DAYS);
+  const tomorrow = new Date(from);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const past = useCoachSlots(
+    { from: back.toISOString(), to: tomorrow.toISOString(), staffId: staffId ?? undefined },
+    linked,
+  );
+  const [allUnmarked, setAllUnmarked] = useState(false);
   const clients = useCoachClients(trainerId);
-  const queries = [identity, profile, ...(linked ? [classes, slots, clients] : [])];
+  const queries = [identity, profile, ...(linked ? [classes, slots, past, clients] : [])];
   const refresh = () => {
     setNow(new Date());
     queries.forEach((query) => {
@@ -76,15 +92,13 @@ export default function CoachToday() {
   const today = agendaOn(agenda, todayKey);
   const upcoming = agenda.filter((item) => localDayKey(item.startsAt) > todayKey);
   const metrics = agendaMetrics(agenda, todayKey);
-  const open = (item: AgendaItem) =>
-    router.push(
-      item.kind === 'slot'
-        ? {
-            pathname: '/coach/schedule/slot/[id]',
-            params: { id: item.id, startsAt: item.startsAt },
-          }
-        : { pathname: '/coach/schedule/class/[id]', params: { id: item.id } },
-    );
+  const openSlot = (id: string, startsAt: string) =>
+    router.push({ pathname: '/coach/schedule/slot/[id]', params: { id, startsAt } });
+  const open = (item: AgendaItem) => {
+    if (item.kind === 'slot') openSlot(item.id, item.startsAt);
+    else router.push({ pathname: '/coach/schedule/class/[id]', params: { id: item.id } });
+  };
+  const unmarked = unmarkedSlots(past.data?.sessions ?? [], now);
   const cards = (items: readonly AgendaItem[]) => (
     <View style={{ gap: spacing[3] }}>
       {items.map((item) => (
@@ -162,6 +176,46 @@ export default function CoachToday() {
               )}`}
             />
           </TileGrid>
+
+          {unmarked.length ? (
+            <View style={{ gap: spacing[3] }} testID="coach-today-unmarked">
+              <CoachSection title={t('coach.today.unmarked.title', { count: unmarked.length })} />
+              <Text variant="bodySmall" color="textSecondary">
+                {t('coach.today.unmarked.hint')}
+              </Text>
+              <Surface tone="card" radius="container">
+                {unmarked.slice(0, allUnmarked ? undefined : UNMARKED_PREVIEW).map((slot) => (
+                  <CoachRow
+                    key={slot.id}
+                    icon="clock"
+                    testID={`coach-unmarked-${slot.id}`}
+                    title={
+                      slot.memberName ??
+                      coachServiceTitle(
+                        {
+                          type: slot.serviceType,
+                          name: slot.serviceName,
+                          staffName: slot.staffName,
+                        },
+                        t,
+                      )
+                    }
+                    hint={`${formatDayLong(locale, slot.startsAt)} · ${formatTime(locale, slot.startsAt)}`}
+                    onPress={() => openSlot(slot.id, slot.startsAt)}
+                  />
+                ))}
+              </Surface>
+              {unmarked.length > UNMARKED_PREVIEW && !allUnmarked ? (
+                <Button
+                  label={t('coach.today.unmarked.all')}
+                  variant="secondary"
+                  fullWidth
+                  testID="coach-unmarked-all"
+                  onPress={() => setAllUnmarked(true)}
+                />
+              ) : null}
+            </View>
+          ) : null}
 
           <CoachSection title={t('coach.today.agenda.title')} />
           {today.length ? (

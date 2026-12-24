@@ -22,6 +22,8 @@ export interface TrainerAgendaItem {
   seats: { booked: number; capacity: number } | null;
   /** The coach of a class / PT session, or the member booked onto a slot. */
   who: string | null;
+  /** The coach a personal-training slot is with: its title is said in the reader's language. */
+  personalWith: string | null;
   /** A service slot nobody has booked yet. */
   open: boolean;
   /** Where the block sits relative to `now`. */
@@ -68,6 +70,7 @@ export function buildTrainerHome(input: {
         place: joinPlace(c.locationName, c.room),
         seats: { booked: c.bookedCount, capacity: c.capacity },
         who: c.trainerName,
+        personalWith: null,
         open: false,
       })),
     ...input.ptSessions
@@ -83,6 +86,7 @@ export function buildTrainerHome(input: {
         place: s.locationName,
         seats: null,
         who: s.trainerName,
+        personalWith: null,
         open: false,
       })),
     ...(input.slots ?? [])
@@ -98,6 +102,7 @@ export function buildTrainerHome(input: {
         place: s.locationName,
         seats: null,
         who: s.memberName,
+        personalWith: s.serviceType === 'PERSONAL_TRAINING' ? s.staffName : null,
         open: s.status === 'OPEN',
       })),
   ].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));

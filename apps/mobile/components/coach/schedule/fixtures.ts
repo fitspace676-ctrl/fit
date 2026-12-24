@@ -39,7 +39,7 @@ export const slotFixture: AdminServiceSession = {
   id: 'slot-a',
   serviceId: 'service-a',
   serviceName: 'Personal training',
-  serviceType: 'PERSONAL_TRAINING',
+  serviceType: 'CUSTOM',
   serviceCoverUrl: null,
   staffId: 'staff-a',
   staffName: 'Alex Coach',
