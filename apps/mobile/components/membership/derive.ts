@@ -206,41 +206,42 @@ export function freezeAllowance(subscription: MeSubscription | null | undefined)
 }
 
 /**
- * The freeze durations the sheet offers, in days, narrowed to the allowance.
- *
- * `member.profile.mobile.freezeSheet` carries exactly three options — 2 weeks,
- * 1 month, 2 months — so the set is copy-driven rather than invented. An option
- * longer than the remaining allowance is dropped instead of being offered and
- * refused; if every one is too long, the member's own remaining count is
- * offered as `optDays`, which is the one honest choice left.
+ * How many days a member may freeze for, as the server will accept it: at least
+ * one day and the gym's minimum, at most what is left of the allowance and the
+ * gym's maximum (`0` on either gym bound means none). `null` when no length fits —
+ * nothing left, or the gym's shortest freeze is longer than what is left.
  */
-export const FREEZE_OPTION_DAYS = [14, 30, 60] as const;
-
-/** A duration the freeze sheet may offer. */
-export interface FreezeOption {
-  /** Whole days. */
-  readonly days: number;
-  /**
-   * Which `member.profile.mobile.freezeSheet` key names it, or `null` for the
-   * remainder option, which the caller renders with `optDays`.
-   */
-  readonly key: 'opt2w' | 'opt1m' | 'opt2m' | null;
+export interface FreezeRange {
+  readonly min: number;
+  readonly max: number;
 }
 
-const OPTION_KEYS: Readonly<Record<number, FreezeOption['key']>> = {
-  14: 'opt2w',
-  30: 'opt1m',
-  60: 'opt2m',
-};
+export function freezeRange(subscription: MeSubscription | null | undefined): FreezeRange | null {
+  const remaining = subscription?.freezeDaysRemaining ?? 0;
+  const gymMin = subscription?.freezeMinDays ?? 0;
+  const gymMax = subscription?.freezeMaxDays ?? 0;
+  const min = Math.max(1, gymMin);
+  const max = gymMax > 0 ? Math.min(remaining, gymMax) : remaining;
+  return max >= min ? { min, max } : null;
+}
 
-/** The options a member with `remaining` days may actually pick. */
-export function freezeOptions(remaining: number): FreezeOption[] {
-  const fits = FREEZE_OPTION_DAYS.filter((days) => days <= remaining).map((days) => ({
-    days,
-    key: OPTION_KEYS[days] ?? null,
-  }));
-  if (fits.length > 0) return fits;
-  return remaining > 0 ? [{ days: remaining, key: null }] : [];
+/** One-tap lengths the sheet offers beside the day picker, when they fit the range. */
+export const FREEZE_SHORTCUT_DAYS = [7, 14, 30] as const;
+
+export interface FreezeShortcut {
+  readonly days: number;
+  /** Which `member.profile.mobile.freezeSheet` key names it; `null` reads as `optDays`. */
+  readonly key: 'opt2w' | 'opt1m' | null;
+}
+
+const SHORTCUT_KEYS: Readonly<Record<number, FreezeShortcut['key']>> = { 14: 'opt2w', 30: 'opt1m' };
+
+/** The shortcuts inside `range`, plus its maximum ("all I have left") when that is not one. */
+export function freezeShortcuts(range: FreezeRange | null): FreezeShortcut[] {
+  if (range === null) return [];
+  const days = FREEZE_SHORTCUT_DAYS.filter((d) => d >= range.min && d <= range.max) as number[];
+  if (!days.includes(range.max)) days.push(range.max);
+  return days.map((d) => ({ days: d, key: SHORTCUT_KEYS[d] ?? null }));
 }
 
 // ── Credit packs ───────────────────────────────────────────────────────────

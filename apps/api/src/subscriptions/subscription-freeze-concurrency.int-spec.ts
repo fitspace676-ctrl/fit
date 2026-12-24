@@ -8,6 +8,9 @@ import {
 } from '@fit/db';
 import type { FreezeSubscriptionData } from '@fit/types';
 import { SubscriptionFreezeService } from './subscription-freeze.service';
+import { SubscriptionFreezeResumeService } from './subscription-freeze-resume.service';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { RedisService } from '../redis/redis.service';
 import { TenantContext, type TenantState } from '../common/tenant/tenant.context';
 import { asTenant, disconnect, prisma, resetDb, tenantPrisma } from '../test/integration-db';
 import type { AutomationExecutorService } from '../automation/automation-executor.service';
@@ -212,5 +215,61 @@ describe('Subscription freeze allowance (integration)', () => {
     const results = await Promise.allSettled([requestFreeze(5)]);
     expect(codesOf(results)).toEqual(['EXCEEDS_FREEZE_ALLOWANCE']);
     expect((await committed()).used).toBe(12);
+  });
+
+  /** Freeze `durationDays` starting `daysAgo` days back, as the member, then resume now. */
+  async function freezeThenResume(durationDays: number, daysAgo: number) {
+    const startDate = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString();
+    await asTenant(caller, () => service.freeze(subscriptionId, { startDate, durationDays }));
+    const before = await prisma.subscription.findUniqueOrThrow({ where: { id: subscriptionId } });
+    await asTenant(caller, () => service.unfreeze(subscriptionId));
+    const after = await prisma.subscription.findUniqueOrThrow({ where: { id: subscriptionId } });
+    return { before, after };
+  }
+
+  it('gives back the allowance days an early resume did not use', async () => {
+    // Booked 10 of the 14, back after 3: 7 return, the period moves out 3 days.
+    const { before, after } = await freezeThenResume(10, 3);
+
+    expect(before.freezeDaysUsed).toBe(10);
+    expect(before.freezeDaysCharged).toBe(10);
+    expect(after.status).toBe(SubscriptionStatus.ACTIVE);
+    expect(after.freezeDaysUsed).toBe(3);
+    expect(after.freezeDaysCharged).toBe(0);
+    expect(after.currentPeriodEnd.getTime() - before.currentPeriodEnd.getTime()).toBe(
+      3 * 24 * 60 * 60 * 1000,
+    );
+    // And the days really are spendable again: 11 more fit in the 14.
+    await expect(requestFreeze(11)).resolves.toBeDefined();
+  });
+
+  it('gives nothing back for a freeze that ran its full course', async () => {
+    const { after } = await freezeThenResume(5, 9);
+
+    expect(after.freezeDaysUsed).toBe(5);
+    expect(after.freezeDaysCharged).toBe(0);
+  });
+
+  it('ends a freeze on its own once its date has passed', async () => {
+    // Booked 5 days starting 9 days ago: it should have ended 4 days ago.
+    const startDate = new Date(Date.now() - 9 * 24 * 60 * 60 * 1000).toISOString();
+    await asTenant(caller, () => service.freeze(subscriptionId, { startDate, durationDays: 5 }));
+    const before = await prisma.subscription.findUniqueOrThrow({ where: { id: subscriptionId } });
+
+    const job = new SubscriptionFreezeResumeService(
+      { client: prisma } as unknown as PrismaService,
+      {} as RedisService,
+    );
+    const summary = await job.resumeDue();
+
+    const after = await prisma.subscription.findUniqueOrThrow({ where: { id: subscriptionId } });
+    expect(summary).toEqual({ due: 1, resumed: 1, errors: 0 });
+    expect(after.status).toBe(SubscriptionStatus.ACTIVE);
+    expect(after.frozenUntil).toBeNull();
+    // The full booked length is given back to the period; nothing returns to the allowance.
+    expect(after.currentPeriodEnd.getTime() - before.currentPeriodEnd.getTime()).toBe(
+      5 * 24 * 60 * 60 * 1000,
+    );
+    expect(after.freezeDaysUsed).toBe(5);
   });
 });

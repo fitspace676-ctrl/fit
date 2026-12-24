@@ -6739,6 +6739,7 @@
         "errGeneric": "Something went wrong. Please try again.",
         "durationLess": "Fewer days",
         "durationMore": "More days",
+        "range": "Choose from {min} to {max} days.",
         "resumeTitle": "Resume your membership?",
         "resumeBody": "Your plan starts again today, and the days you did not use stay in your allowance.",
         "close": "Done"

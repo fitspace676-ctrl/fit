@@ -11,7 +11,8 @@ import {
   billingPeriodProgress,
   creditBalance,
   freezeAllowance,
-  freezeOptions,
+  freezeRange,
+  freezeShortcuts,
   hasLivePlan,
   isFrozen,
   isSetToCancel,
@@ -143,20 +144,30 @@ describe('freeze', () => {
     expect(spent.available).toBe(false);
   });
 
-  it('offers only durations the member can actually spend', () => {
-    expect(freezeOptions(60).map((option) => option.days)).toEqual([14, 30, 60]);
-    expect(freezeOptions(30).map((option) => option.days)).toEqual([14, 30]);
-    expect(freezeOptions(14).map((option) => option.days)).toEqual([14]);
+  it('lets a member pick any number of days up to what is left', () => {
+    // A 7-day allowance with nothing used: 1 to 7 days, not "all 7 or nothing".
+    expect(freezeRange(sub({ freezeDaysRemaining: 7 }))).toEqual({ min: 1, max: 7 });
+    expect(freezeRange(sub({ freezeDaysRemaining: 30 }))).toEqual({ min: 1, max: 30 });
   });
 
-  it('offers the remainder when every named option is too long', () => {
-    // Offering 14 days and having the server refuse it is exactly what the
-    // allowance fields exist to prevent.
-    expect(freezeOptions(9)).toEqual([{ days: 9, key: null }]);
+  it("keeps the pick inside the gym's own bounds", () => {
+    expect(
+      freezeRange(sub({ freezeDaysRemaining: 30, freezeMinDays: 3, freezeMaxDays: 14 })),
+    ).toEqual({ min: 3, max: 14 });
+    // The gym's shortest freeze is longer than what is left: nothing fits.
+    expect(freezeRange(sub({ freezeDaysRemaining: 2, freezeMinDays: 3 }))).toBeNull();
   });
 
   it('offers nothing at all when there is nothing left', () => {
-    expect(freezeOptions(0)).toEqual([]);
+    expect(freezeRange(sub({ freezeDaysRemaining: 0 }))).toBeNull();
+    expect(freezeShortcuts(null)).toEqual([]);
+  });
+
+  it('offers the usual lengths that fit, and everything left as the last one', () => {
+    expect(freezeShortcuts({ min: 1, max: 30 }).map((s) => s.days)).toEqual([7, 14, 30]);
+    expect(freezeShortcuts({ min: 1, max: 21 }).map((s) => s.days)).toEqual([7, 14, 21]);
+    expect(freezeShortcuts({ min: 1, max: 5 })).toEqual([{ days: 5, key: null }]);
+    expect(freezeShortcuts({ min: 1, max: 14 }).at(-1)).toEqual({ days: 14, key: 'opt2w' });
   });
 
   it('reports a frozen plan', () => {

@@ -3129,6 +3129,12 @@ model Subscription {
   frozenUntil        DateTime?
   /// @counter
   freezeDaysUsed     Int                  @default(0)
+  /// The days the current freeze took from `freezeDaysUsed`: its booked length on a
+  /// member freeze, 0 on a staff grant or an imported pause. On resume the days not
+  /// spent frozen (`freezeDaysCharged` minus the days actually frozen) go back to
+  /// `freezeDaysUsed`, so ending a freeze early does not cost the whole booking.
+  /// Reset to 0 whenever the subscription is not frozen.
+  freezeDaysCharged  Int                  @default(0)
   /// Dunning retry ladder (T5.5). The number of *scheduled retry charges* that
   /// have failed in the current past-due episode, driving the +2/+5/+7-day retry
   /// cadence: while `PAST_DUE`, the next retry lands `retryOffsetDays[paymentRetries]`

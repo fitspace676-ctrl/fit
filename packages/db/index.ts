@@ -113,6 +113,7 @@ export {
   addDays,
   freezeUntil,
   resumeExtensionDays,
+  freezeDaysToReturn,
   type FreezeAllowance,
 } from './prisma/subscription-freeze-policy';
 

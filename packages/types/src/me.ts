@@ -82,6 +82,13 @@ export const meSubscriptionSchema = z.object({
   freezeDaysUsed: z.number().int().nonnegative(),
   /** Days of the allowance still available this period (`max(0, perPeriod − used)`). */
   freezeDaysRemaining: z.number().int().nonnegative(),
+  /**
+   * The gym's bounds on one member freeze, in days; `0` = no bound at that end.
+   * The server refuses a freeze outside them, so the app offers only what fits.
+   * Absent from an older API, which the app reads as no bound.
+   */
+  freezeMinDays: z.number().int().nonnegative().optional(),
+  freezeMaxDays: z.number().int().nonnegative().optional(),
   /** When the caller joined the gym (their `GymMember.joinedAt`). */
   memberSince: z.string(),
   /**

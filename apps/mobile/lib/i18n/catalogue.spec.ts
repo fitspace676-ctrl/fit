@@ -154,8 +154,9 @@ describe('the member slice', () => {
     // and the roster's "everyone else came" (`coach.class.roster.markRest`).
     // The coach's own clients in the picker, their sessions, the pack balance and the
     // unmarked sessions on Today (`coach.*`, 11 keys net): → 1624.
-    expect(enKeys).toHaveLength(1624);
-    expect(kaKeys).toHaveLength(1624);
+    // + the freeze day picker's range line (`member.membership.freeze.range`): → 1625.
+    expect(enKeys).toHaveLength(1625);
+    expect(kaKeys).toHaveLength(1625);
   });
 });
 

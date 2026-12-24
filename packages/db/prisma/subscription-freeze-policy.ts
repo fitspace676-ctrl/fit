@@ -89,3 +89,18 @@ export function resumeExtensionDays(frozenAt: Date, frozenUntil: Date | null, no
   }
   return Math.round(elapsedMs / MS_PER_DAY);
 }
+
+/**
+ * The allowance days a resume gives back: what the freeze took (`chargedDays`,
+ * its booked length on a member freeze, 0 on a staff grant or an imported pause)
+ * less the days it actually ran (`spentDays`, from {@link resumeExtensionDays}),
+ * never more than the period has used (`usedDays` — a renewal during the freeze
+ * reset it) and never negative. A freeze that ran its full course returns nothing.
+ */
+export function freezeDaysToReturn(
+  chargedDays: number,
+  spentDays: number,
+  usedDays: number,
+): number {
+  return Math.max(0, Math.min(chargedDays - spentDays, usedDays));
+}
