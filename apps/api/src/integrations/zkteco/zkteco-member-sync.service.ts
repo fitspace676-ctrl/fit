@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { GymMemberStatus, Prisma, Role, SubscriptionStatus } from '@fit/db';
 import type { ZktecoSettings } from '@fit/types';
 import { PrismaService } from '../../prisma/prisma.service';
+import { runsUntil } from '../../subscriptions/subscription-periods';
 import {
   DEVICE_BATCH_SIZE,
   ZktecoGateway,
@@ -95,7 +96,8 @@ export function desiredState(
     return {
       action: 'activate',
       validFrom: live.currentPeriodStart,
-      validUntil: live.currentPeriodEnd,
+      // What follows without a gap is told now, so the gate does not close in between.
+      validUntil: runsUntil(live, member.subscriptions),
     };
   }
   const frozen = member.subscriptions.find((s) => s.status === SubscriptionStatus.FROZEN);

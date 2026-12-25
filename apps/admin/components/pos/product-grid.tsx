@@ -455,6 +455,7 @@ export function ProductGrid({
   selectedMemberId: string | null;
 }) {
   const t = useTranslations('admin.pos.products');
+  const held = useTranslations('admin.pos.member');
   const locationId = usePosCart((state) => state.locationId);
   const itemCount = usePosCart((state) => state.items.length);
   const [catalogue, setCatalogue] = useState<Catalogue>(initialCatalogue);
@@ -908,6 +909,9 @@ export function ProductGrid({
                       </td>
                       <td {...stylex.props(styles.td, !member.planName && styles.memberMuted)}>
                         {member.planName ?? '-'}
+                        {(member.heldCount ?? 0) > 1
+                          ? ` · ${held('heldShort', { count: member.heldCount! })}`
+                          : null}
                       </td>
                       <td {...stylex.props(styles.td)}>
                         <span {...stylex.props(styles.statusWrap)}>

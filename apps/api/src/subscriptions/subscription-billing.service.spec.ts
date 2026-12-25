@@ -61,6 +61,7 @@ function setup(
     providerKey?: string;
     /** Make the renewal transaction fail (the invoice mint throws, rolling it back). */
     issueError?: Error;
+    followedBy?: { id: string };
   } = {},
 ) {
   const {
@@ -84,10 +85,12 @@ function setup(
   const updateMany = vi
     .fn<(args: UpdateManyArgs) => Promise<{ count: number }>>()
     .mockResolvedValue({ count: updateCount });
+  /** The same plan bought again to follow the one being billed. */
+  const findFirst = vi.fn().mockResolvedValue(options.followedBy ?? null);
   // `$transaction` runs the callback against the same client, so `tx.subscription`
   // resolves to the mocked delegate — the renewal path advances the period and mints
   // its invoice inside this one transaction.
-  const client: Record<string, unknown> = { subscription: { findMany, updateMany } };
+  const client: Record<string, unknown> = { subscription: { findMany, updateMany, findFirst } };
   client.$transaction = (cb: (tx: unknown) => unknown) => cb(client);
   const prisma = { client } as unknown as PrismaService;
 
@@ -661,6 +664,20 @@ describe('SubscriptionBillingService automation triggers (T12.5)', () => {
     expect(dispatchForGym).toHaveBeenCalledTimes(1);
     expect(dispatchForGym).toHaveBeenCalledWith('gym-1', 'membership_cancelled', subscriptionCtx);
     expect(announcePaid).not.toHaveBeenCalled();
+  });
+
+  it('just ends a period the same plan already follows: nothing charged, nobody told it was cancelled', async () => {
+    const { service, updateMany, chargeRenewal, dispatchForGym } = setup({
+      due: [row({ cancelAtPeriodEnd: true })],
+      followedBy: { id: 'sub-next' },
+    });
+
+    const summary = await service.runBillingCycle({ now: NOW });
+
+    expect(summary).toMatchObject({ canceled: 0, expired: 1, renewed: 0 });
+    expect(updateMany.mock.calls[0]![0].data).toEqual({ status: SubscriptionStatus.EXPIRED });
+    expect(chargeRenewal).not.toHaveBeenCalled();
+    expect(dispatchForGym).not.toHaveBeenCalled();
   });
 
   it('fires membership_expired when the dunning ladder expires the subscription', async () => {

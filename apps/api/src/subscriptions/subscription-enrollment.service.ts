@@ -36,7 +36,7 @@ import {
 import {
   AlreadySubscribedError,
   MANUAL_PAY_PROVIDER,
-  applyRenewal,
+  continueSubscription,
   isUpcoming,
   movedPeriodEnd,
   nextManualPeriod,
@@ -323,7 +323,7 @@ export class SubscriptionEnrollmentService {
    * caller's gym (the scoped `gymMember` lookup makes a cross-tenant id a `404
    * MEMBER_NOT_FOUND`) before enrolling. Shares enrolment's `404` / `409` failure
    * modes (see {@link enroll}). With `renewFrom` a member who still holds the plan
-   * gets the next period added to it instead (see {@link renew}); with `startDate`
+   * gets a second membership that follows it (see {@link renew}); with `startDate`
    * a separate membership begins that day (see {@link resolveStart}).
    */
   async enrollMember(
@@ -488,20 +488,23 @@ export class SubscriptionEnrollmentService {
     });
   }
 
-  /** What selling `planId` to this member would extend, or null when it starts anew. */
+  /** What selling `planId` to this member would follow, or null when it starts anew. */
   async previewRenewal(memberId: string, planId: string): Promise<SubscriptionRenewalPreview> {
     const plan = await this.loadEnrollablePlan(this.prisma.client, planId);
     const now = new Date();
-    const [running, last] = await Promise.all([
+    const [running, last, heldCount] = await Promise.all([
       this.latestRunning(this.prisma.client, memberId, planId, now),
       this.prisma.client.subscription.findFirst({
         where: { memberId, ...runningSubscriptionWhere(now) },
         orderBy: { currentPeriodEnd: 'desc' },
         select: { currentPeriodEnd: true },
       }),
+      this.prisma.client.subscription.count({
+        where: { memberId, ...runningSubscriptionWhere(now) },
+      }),
     ]);
     const heldUntil = last?.currentPeriodEnd.toISOString() ?? null;
-    if (!running) return { renewal: null, heldUntil };
+    if (!running) return { renewal: null, heldUntil, heldCount };
     const next = nextManualPeriod(running.currentPeriodEnd, plan.interval, plan.intervalCount);
     return {
       renewal: {
@@ -509,12 +512,13 @@ export class SubscriptionEnrollmentService {
         until: next.nextPeriodEnd.toISOString(),
       },
       heldUntil,
+      heldCount,
     };
   }
 
   /**
-   * Add one period, on the plan's terms of today, to the running membership that
-   * ends at `periodEnd`. `409 ALREADY_SUBSCRIBED` when the member holds the plan but
+   * Sell the plan again to a member whose last membership of it ends at `periodEnd`: a
+   * second membership, on the plan's terms of today, that begins then. `409 ALREADY_SUBSCRIBED` when the member holds the plan but
    * it ends at another time (someone extended it meanwhile, or the sale was sent
    * twice); `null` when they no longer hold it and a new one should start.
    */
@@ -538,20 +542,20 @@ export class SubscriptionEnrollmentService {
         interval: plan.interval,
         intervalCount: plan.intervalCount,
       };
-      const invoice = await applyRenewal(tx, this.invoices, {
-        sub: { ...running, ...terms, gymId, memberId, planName: plan.name },
-        ...nextManualPeriod(running.currentPeriodEnd, plan.interval, plan.intervalCount, now),
-        provider: running.provider,
+      const next = await continueSubscription(tx, this.invoices, {
+        sub: { ...running, ...terms, gymId, memberId, planId, planName: plan.name },
         terms,
+        oneTime: plan.oneTime,
+        provider: running.provider,
         now,
       });
-      if (!invoice) throw this.alreadySubscribed();
+      if (!next) throw this.alreadySubscribed();
       const row = await tx.subscription.findFirst({
-        where: { id: running.id },
+        where: { id: next.subscriptionId },
         select: ENROLLED_SUBSCRIPTION_SELECT,
       });
       if (!row) throw new Error('The renewed subscription could not be read back');
-      return { row, invoice };
+      return { row, invoice: next.invoice };
     });
     if (!renewed) return null;
     this.invoices.announcePaid({ gymId }, renewed.invoice);

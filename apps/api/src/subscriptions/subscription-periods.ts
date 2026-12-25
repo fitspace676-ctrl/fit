@@ -5,6 +5,7 @@ import {
   addInterval,
   applyEvent,
   initialBillingPeriod,
+  isLiveStatus,
   subscriptionInvoiceDescription,
   trialBillingPeriod,
   type SubscriptionInterval,
@@ -85,6 +86,74 @@ export function currentFirst<T extends { currentPeriodStart: Date; currentPeriod
   return [...begun, ...upcoming];
 }
 
+type ChainLink = {
+  memberId: string;
+  planId: string | null;
+  currentPeriodStart: Date;
+  currentPeriodEnd: Date;
+};
+
+/** Whether `next` is the same plan bought again to begin the moment `sub` ends. */
+function follows(next: ChainLink, sub: ChainLink): boolean {
+  return (
+    sub.planId !== null &&
+    next.planId === sub.planId &&
+    next.memberId === sub.memberId &&
+    next.currentPeriodStart > sub.currentPeriodStart &&
+    Math.abs(next.currentPeriodStart.getTime() - sub.currentPeriodEnd.getTime()) <= 1000
+  );
+}
+
+/**
+ * The same plan bought again to follow itself, read as the one unbroken membership it
+ * is: it began when the first was bought and ends, or renews, as the last one does.
+ * For figures about people and recurring money, where a renewal is neither a member
+ * lost nor a second membership.
+ */
+export function joinFollowed<T extends ChainLink & { status: SubscriptionStatus; createdAt: Date }>(
+  subs: readonly T[],
+): T[] {
+  const joined: T[] = [];
+  /** The last link of each member's plan so far, and where its chain sits in `joined`. */
+  const tails = new Map<string, { tail: T; index: number }>();
+  const inOrder = [...subs].sort(
+    (a, b) => a.currentPeriodStart.getTime() - b.currentPeriodStart.getTime(),
+  );
+  for (const sub of inOrder) {
+    const key = `${sub.memberId}:${sub.planId}`;
+    const chain = tails.get(key);
+    if (!chain || !follows(sub, chain.tail)) {
+      tails.set(key, { tail: sub, index: joined.push(sub) - 1 });
+      continue;
+    }
+    const first = joined[chain.index]!;
+    joined[chain.index] = {
+      ...sub,
+      createdAt: first.createdAt,
+      currentPeriodStart: first.currentPeriodStart,
+      // Paused or unpaid is said by the one in force, not by what waits behind it.
+      status: isLiveStatus(first.status) ? first.status : sub.status,
+    };
+    chain.tail = sub;
+  }
+  return joined;
+}
+
+/** Until when `sub` runs on without a gap, whatever is bought to follow it included. */
+export function runsUntil<
+  T extends { status: SubscriptionStatus; currentPeriodStart: Date; currentPeriodEnd: Date },
+>(sub: T, held: readonly T[]): Date {
+  let end = sub.currentPeriodEnd;
+  const later = held
+    .filter((other) => isLiveStatus(other.status) && other.currentPeriodEnd > end)
+    .sort((a, b) => a.currentPeriodStart.getTime() - b.currentPeriodStart.getTime());
+  for (const next of later) {
+    if (next.currentPeriodStart.getTime() - end.getTime() > 1000) break;
+    if (next.currentPeriodEnd > end) end = next.currentPeriodEnd;
+  }
+  return end;
+}
+
 /** Thrown by {@link startSubscription} when the member already holds this plan, still running. */
 export class AlreadySubscribedError extends Error {
   constructor() {
@@ -140,6 +209,8 @@ export interface StartSubscriptionInput {
   now: Date;
   /** The later start the buyer chose; ignored once it has passed. */
   startsAt?: Date | null;
+  /** The plan bought again to follow itself: its invoice says renewal. */
+  renewal?: boolean;
 }
 
 /**
@@ -242,7 +313,7 @@ export async function startSubscription(
         description: subscriptionInvoiceDescription(
           input.planName,
           input.interval,
-          'enrolment',
+          input.renewal ? 'renewal' : 'enrolment',
           input.intervalCount ?? 1,
         ),
         // Paid now, whenever it starts.
@@ -419,6 +490,73 @@ export async function applyRenewal(
     // Paid today for a period that starts later: the invoice carries today's date.
     issuedAt: early ? now : input.nextPeriodStart,
   });
+}
+
+/**
+ * One more period of the plan `sub` holds, paid at `now`. While `sub` still runs it is a
+ * membership of its own that begins the moment `sub` ends: no day is lost, and the
+ * member is seen to hold two. Otherwise (its period is over, or a charge on it is
+ * overdue) the row itself is paid up and rolls on ({@link applyRenewal}).
+ *
+ * `null` when `sub` changed since it was read, or something already follows it.
+ */
+export async function continueSubscription(
+  tx: SubscriptionStartClient & RenewalClient,
+  invoices: Pick<InvoiceService, 'issue'>,
+  input: {
+    sub: RenewableSubscription & { planId: string | null };
+    terms: SubscriptionTerms;
+    /** A plan sold once: the new membership ends with its period too. */
+    oneTime: boolean;
+    provider: string;
+    orderId?: string | null;
+    now: Date;
+  },
+): Promise<{ subscriptionId: string; periodEnd: Date; invoice: IssuedInvoice } | null> {
+  const { sub, terms, now } = input;
+  const next = nextManualPeriod(sub.currentPeriodEnd, terms.interval, terms.intervalCount, now);
+  if (
+    sub.planId === null ||
+    sub.currentPeriodEnd <= now ||
+    sub.status === SubscriptionStatus.PAST_DUE
+  ) {
+    const invoice = await applyRenewal(tx, invoices, {
+      sub,
+      ...next,
+      provider: input.provider,
+      orderId: input.orderId,
+      terms,
+      now,
+    });
+    return invoice && { subscriptionId: sub.id, periodEnd: next.nextPeriodEnd, invoice };
+  }
+  // Claims the row, so an extension or a pause running at the same time either lands
+  // before (and this sale is refused) or sees the new membership and moves it along.
+  const { count } = await tx.subscription.updateMany({
+    where: { id: sub.id, currentPeriodEnd: sub.currentPeriodEnd, status: sub.status },
+    data: { cancelAtPeriodEnd: true },
+  });
+  if (count === 0) return null;
+  try {
+    const { subscriptionId, invoice } = await startSubscription(tx, invoices, {
+      gymId: sub.gymId,
+      memberId: sub.memberId,
+      planId: sub.planId,
+      planName: sub.planName,
+      ...terms,
+      oneTime: input.oneTime,
+      trialDays: 0,
+      provider: input.provider,
+      orderId: input.orderId,
+      now,
+      startsAt: sub.currentPeriodEnd,
+      renewal: true,
+    });
+    return invoice && { subscriptionId, periodEnd: next.nextPeriodEnd, invoice };
+  } catch (error) {
+    if (error instanceof AlreadySubscribedError) return null;
+    throw error;
+  }
 }
 
 /**

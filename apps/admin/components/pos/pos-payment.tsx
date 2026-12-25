@@ -872,7 +872,7 @@ export function PosPayment({
                   ) : null}
                   {!held.renewal && heldUntilDay && heldUntilDay > today ? (
                     <p {...stylex.props(styles.heldNote)}>
-                      {t('heldUntil', { date: day(held.heldUntil!) })}
+                      {t('heldUntil', { count: held.heldCount ?? 1, date: day(held.heldUntil!) })}
                     </p>
                   ) : null}
                   {!startDateValid ? (
@@ -882,7 +882,11 @@ export function PosPayment({
                   ) : renewal || startDate !== today ? (
                     <p role="status" {...stylex.props(styles.chargedTo)}>
                       {renewal
-                        ? t('renewal', { from: day(renewal.from), until: day(renewal.until) })
+                        ? t('renewal', {
+                            count: held.heldCount ?? 1,
+                            from: day(renewal.from),
+                            until: day(renewal.until),
+                          })
                         : t('startsOn', { date: dayLabel(startDate) })}
                     </p>
                   ) : null}

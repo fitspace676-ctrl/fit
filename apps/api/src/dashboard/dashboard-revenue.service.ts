@@ -20,6 +20,7 @@ import { zonedDayStart } from '../reports/zoned-time.util';
 import { bucketKey, DAY_MS, emptyBuckets, isoDate } from '../reports/report-window.util';
 import { resolveSegmentWindow } from './segment-window.util';
 import { atLocation, memberAtLocation } from '../common/location-filter.util';
+import { joinFollowed } from '../subscriptions/subscription-periods';
 import {
   liveMembersAt,
   wasLiveAt,
@@ -165,113 +166,119 @@ export class DashboardRevenueService {
     const todayStart = zonedDayStart(isoDate(now, zone), zone);
     const horizon = new Date(todayStart.getTime() + days * DAY_MS);
 
-    const [payments, paidInvoices, unsettled, subscriptions, locationCount] = await Promise.all([
-      this.prisma.client.payment.findMany({
-        where: {
-          status: PaymentStatus.CAPTURED,
-          createdAt: { gte: win.start, lt: win.end },
-          // The till's own branch, off the column Stage 5 denormalised from the
-          // order — index-served by `(gymId, locationId, createdAt)` where the
-          // relation filter this replaced planned as a join plus a heap filter.
-          ...atLocation(query.locationId),
-        },
-        select: {
-          amount: true,
-          refundedAmount: true,
-          currency: true,
-          createdAt: true,
-          // The payment's OWN branch, not `order.location` as this read used
-          // before. The filter above and this label have to come from one column
-          // or the breakdown can disagree with the filter that produced it — and
-          // it also drops a join from a read that returns every payment in the
-          // window.
-          location: { select: { name: true } },
-        },
-        orderBy: { createdAt: 'asc' },
-      }),
-      // `orderId: null` is the double-count guard — see the class comment.
-      //
-      // Branch-filtered on `Invoice.locationId`, which Stage 5 stamped from the
-      // billed MEMBER's home branch at issue time — never from the order (`orderId`
-      // is null on every row this read returns, so an order path would match
-      // nothing at all). Same rule as `outstanding` below, which is what keeps the
-      // two reconcilable.
-      //
-      // **This is now FROZEN where it used to be live, and that is the fix.**
-      // `GymMember.locationId` is editable (`members.service.ts`), so under the old
-      // member hop transferring one member silently rewrote their entire billing
-      // history into the new branch — restating `recurring` for months already
-      // closed, at both branches. A past charge does not move because a person
-      // later did.
-      //
-      // No trash guard, matching the class note: cash that settled is revenue even
-      // if the member was later moved to trash. The `deletedAt` filters below are
-      // on the head-count reads only. (Dropping the guard here is also why the
-      // column read beats the hop on more than speed — the hop needed a `member`
-      // relation this figure did not otherwise want.)
-      this.prisma.client.invoice.findMany({
-        where: {
-          status: InvoiceStatus.PAID,
-          orderId: null,
-          issuedAt: { gte: win.start, lt: win.end },
-          ...atLocation(query.locationId),
-        },
-        select: { amount: true, currency: true, issuedAt: true },
-        orderBy: { issuedAt: 'asc' },
-      }),
-      // NOT window-scoped: a debt does not stop being owed because the chart is
-      // showing last week.
-      //
-      // Branch-scoped on the invoice's own column, and note what that decides.
-      // This set MIXES order-backed and subscription invoices; attributing the
-      // first kind by its order and the second by its member would make the
-      // total's meaning change row by row. One rule wins — the member who owed it
-      // when it was raised — so the figure reads "what the members homed here
-      // still owe", whatever raised the document. See the class note.
-      //
-      // A NULL `locationId` (the member was purged, or their branch retired) is
-      // excluded by the equality and stays in the gym-wide roll-up. That is the
-      // same residual class the member hop already dropped, not a new gap.
-      this.prisma.client.invoice.findMany({
-        where: {
-          status: { in: [InvoiceStatus.PENDING, InvoiceStatus.FAILED] },
-          ...atLocation(query.locationId),
-        },
-        select: { amount: true, status: true, dueDate: true },
-      }),
-      // Every subscription, not just the window's: the MRR trend needs state at
-      // instants BEFORE the window opens. Branch-filtered through the member's
-      // home branch — the same fragment `activeMembers`, the projection and the
-      // Members tab's retention cohorts read, so the MRR card and the
-      // active-member count beside it can never be about different populations.
-      //
-      // **Deliberately still the LIVE member hop, and the only read on this tab
-      // that is.** Stage 5 gave `Payment`, `Refund` and `Invoice` frozen columns
-      // and stopped here on purpose: the gym owner was asked whether a member who
-      // transfers takes their recurring revenue with them, and said yes. So MRR
-      // follows the person, by decision — `Subscription` gets no `locationId`, and
-      // "finishing the job" by adding one would silently reverse that answer.
-      // The invoice reads above are frozen precisely because they are the other
-      // rule: money already taken stays where it was taken.
-      this.prisma.client.subscription.findMany({
-        where: memberAtLocation(query.locationId, { deletedAt: null }),
-        select: {
-          memberId: true,
-          status: true,
-          createdAt: true,
-          canceledAt: true,
-          updatedAt: true,
-          priceAmount: true,
-          interval: true,
-          intervalCount: true,
-          currentPeriodStart: true,
-          currentPeriodEnd: true,
-          cancelAtPeriodEnd: true,
-          member: { select: { status: true } },
-        },
-      }),
-      this.prisma.client.location.count({ where: { status: LocationStatus.ACTIVE } }),
-    ]);
+    const [payments, paidInvoices, unsettled, heldSubscriptions, locationCount] = await Promise.all(
+      [
+        this.prisma.client.payment.findMany({
+          where: {
+            status: PaymentStatus.CAPTURED,
+            createdAt: { gte: win.start, lt: win.end },
+            // The till's own branch, off the column Stage 5 denormalised from the
+            // order — index-served by `(gymId, locationId, createdAt)` where the
+            // relation filter this replaced planned as a join plus a heap filter.
+            ...atLocation(query.locationId),
+          },
+          select: {
+            amount: true,
+            refundedAmount: true,
+            currency: true,
+            createdAt: true,
+            // The payment's OWN branch, not `order.location` as this read used
+            // before. The filter above and this label have to come from one column
+            // or the breakdown can disagree with the filter that produced it — and
+            // it also drops a join from a read that returns every payment in the
+            // window.
+            location: { select: { name: true } },
+          },
+          orderBy: { createdAt: 'asc' },
+        }),
+        // `orderId: null` is the double-count guard — see the class comment.
+        //
+        // Branch-filtered on `Invoice.locationId`, which Stage 5 stamped from the
+        // billed MEMBER's home branch at issue time — never from the order (`orderId`
+        // is null on every row this read returns, so an order path would match
+        // nothing at all). Same rule as `outstanding` below, which is what keeps the
+        // two reconcilable.
+        //
+        // **This is now FROZEN where it used to be live, and that is the fix.**
+        // `GymMember.locationId` is editable (`members.service.ts`), so under the old
+        // member hop transferring one member silently rewrote their entire billing
+        // history into the new branch — restating `recurring` for months already
+        // closed, at both branches. A past charge does not move because a person
+        // later did.
+        //
+        // No trash guard, matching the class note: cash that settled is revenue even
+        // if the member was later moved to trash. The `deletedAt` filters below are
+        // on the head-count reads only. (Dropping the guard here is also why the
+        // column read beats the hop on more than speed — the hop needed a `member`
+        // relation this figure did not otherwise want.)
+        this.prisma.client.invoice.findMany({
+          where: {
+            status: InvoiceStatus.PAID,
+            orderId: null,
+            issuedAt: { gte: win.start, lt: win.end },
+            ...atLocation(query.locationId),
+          },
+          select: { amount: true, currency: true, issuedAt: true },
+          orderBy: { issuedAt: 'asc' },
+        }),
+        // NOT window-scoped: a debt does not stop being owed because the chart is
+        // showing last week.
+        //
+        // Branch-scoped on the invoice's own column, and note what that decides.
+        // This set MIXES order-backed and subscription invoices; attributing the
+        // first kind by its order and the second by its member would make the
+        // total's meaning change row by row. One rule wins — the member who owed it
+        // when it was raised — so the figure reads "what the members homed here
+        // still owe", whatever raised the document. See the class note.
+        //
+        // A NULL `locationId` (the member was purged, or their branch retired) is
+        // excluded by the equality and stays in the gym-wide roll-up. That is the
+        // same residual class the member hop already dropped, not a new gap.
+        this.prisma.client.invoice.findMany({
+          where: {
+            status: { in: [InvoiceStatus.PENDING, InvoiceStatus.FAILED] },
+            ...atLocation(query.locationId),
+          },
+          select: { amount: true, status: true, dueDate: true },
+        }),
+        // Every subscription, not just the window's: the MRR trend needs state at
+        // instants BEFORE the window opens. Branch-filtered through the member's
+        // home branch — the same fragment `activeMembers`, the projection and the
+        // Members tab's retention cohorts read, so the MRR card and the
+        // active-member count beside it can never be about different populations.
+        //
+        // **Deliberately still the LIVE member hop, and the only read on this tab
+        // that is.** Stage 5 gave `Payment`, `Refund` and `Invoice` frozen columns
+        // and stopped here on purpose: the gym owner was asked whether a member who
+        // transfers takes their recurring revenue with them, and said yes. So MRR
+        // follows the person, by decision — `Subscription` gets no `locationId`, and
+        // "finishing the job" by adding one would silently reverse that answer.
+        // The invoice reads above are frozen precisely because they are the other
+        // rule: money already taken stays where it was taken.
+        this.prisma.client.subscription.findMany({
+          where: memberAtLocation(query.locationId, { deletedAt: null }),
+          select: {
+            memberId: true,
+            planId: true,
+            status: true,
+            createdAt: true,
+            canceledAt: true,
+            updatedAt: true,
+            priceAmount: true,
+            interval: true,
+            intervalCount: true,
+            currentPeriodStart: true,
+            currentPeriodEnd: true,
+            cancelAtPeriodEnd: true,
+            member: { select: { status: true } },
+          },
+        }),
+        this.prisma.client.location.count({ where: { status: LocationStatus.ACTIVE } }),
+      ],
+    );
+
+    // A plan bought again to follow itself is one recurring charge, not two.
+    const subscriptions = joinFollowed(heldSubscriptions);
 
     /* -- The two revenue streams ----------------------------------------- */
 

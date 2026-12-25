@@ -63,6 +63,10 @@ export interface PosMemberRow {
    * operator actually has to answer, and a name and a phone alone cannot.
    */
   planName: string | null;
+  /** How many memberships they hold, the ones bought for later included. */
+  heldCount?: number;
+  /** ISO instant the last of them ends. */
+  heldUntil?: string | null;
   /** Unsettled invoices, summed — the till's "owes" badge; `null` when clear. */
   outstanding: { amount: number; currency: string } | null;
   /**
@@ -117,6 +121,8 @@ function toPosMember(row: MemberRow): PosMemberRow {
     email: row.email,
     photoUrl: null,
     planName: row.plan?.name ?? row.planName,
+    heldCount: row.plan?.heldCount,
+    heldUntil: row.plan?.heldUntil,
     outstanding: row.outstanding,
     kind: row.kind,
     status: row.status,

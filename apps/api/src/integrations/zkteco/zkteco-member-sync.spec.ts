@@ -39,6 +39,8 @@ function facts(
   };
 }
 
+const DAY = 86_400_000;
+
 describe('desiredState', () => {
   it('opens the gate for a live period with its window', () => {
     for (const status of [
@@ -92,11 +94,12 @@ describe('desiredState', () => {
       validUntil: null,
     });
   });
-  it('keeps the gate on the running period, not the one bought for later', () => {
+  it('keeps the gate open through what follows without a gap, and only that', () => {
+    const until = new Date('2027-01-20T08:00:00.000Z');
     const next = {
       status: SubscriptionStatus.ACTIVE,
-      currentPeriodStart: later,
-      currentPeriodEnd: new Date('2027-01-20T08:00:00.000Z'),
+      currentPeriodStart: new Date(later.getTime() + DAY),
+      currentPeriodEnd: until,
     };
     const running = facts(SubscriptionStatus.ACTIVE);
     expect(
@@ -107,6 +110,17 @@ describe('desiredState', () => {
         now,
       ),
     ).toEqual({ action: 'activate', validFrom: earlier, validUntil: later });
+    expect(
+      desiredState(
+        {
+          ...running,
+          subscriptions: [{ ...next, currentPeriodStart: later }, ...running.subscriptions],
+        },
+        zkbio.options,
+        'zkbio',
+        now,
+      ),
+    ).toEqual({ action: 'activate', validFrom: earlier, validUntil: until });
     expect(
       desiredState({ ...running, subscriptions: [next] }, zkbio.options, 'zkbio', now).action,
     ).toBe(zkbio.options.onExpiry);

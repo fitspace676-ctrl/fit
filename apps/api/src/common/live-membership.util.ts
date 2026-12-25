@@ -15,6 +15,28 @@ export function liveSubscriptionWhere(now: Date): Prisma.SubscriptionWhereInput 
   };
 }
 
+/** Leaves out members who already bought what comes next: nobody has to chase them. */
+export function nothingBoughtNextWhere(now: Date) {
+  return {
+    NOT: {
+      member: {
+        subscriptions: {
+          some: {
+            status: {
+              in: [
+                SubscriptionStatus.TRIAL,
+                SubscriptionStatus.ACTIVE,
+                SubscriptionStatus.PAST_DUE,
+              ],
+            },
+            currentPeriodStart: { gt: now },
+          },
+        },
+      },
+    },
+  } satisfies Prisma.SubscriptionWhereInput;
+}
+
 export function rosterMemberWhere(locationId?: string): Prisma.GymMemberWhereInput {
   return { role: Role.MEMBER, deletedAt: null, ...atLocation(locationId) };
 }

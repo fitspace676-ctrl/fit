@@ -30,6 +30,7 @@ import {
   type AutomationRecipient,
 } from '@fit/types';
 import { automationTriggerConfigSchema } from '@fit/types';
+import { nothingBoughtNextWhere } from '../common/live-membership.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { emailFrom, MailerService } from '../mail/mailer.service';
@@ -907,6 +908,7 @@ export class AutomationExecutorService {
           status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL] },
           currentPeriodStart: { lte: now },
           currentPeriodEnd: utcDayWindow(now, days + offset),
+          ...nothingBoughtNextWhere(now),
         },
         select: { id: true },
       });

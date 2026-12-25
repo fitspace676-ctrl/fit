@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState, useTransition, type RefObject } from 'react';
 import { Card } from '@fit/ui-kit';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import * as stylex from '@stylexjs/stylex';
 import { lookupPosMembersAction, type PosMemberRow } from '@/app/(dashboard)/pos/actions';
+import { createDateTimeFormat } from '@fit/i18n';
+import { useGymTimeZone } from '@/components/gym-timezone';
 import { Icon } from '@/components/ui';
 import type { MemberIntakeConfig } from '@/lib/member-intake';
 import { PosAddMemberDrawer } from './pos-add-member-drawer';
@@ -237,6 +239,8 @@ export function MemberLookup({
   onSelect: (member: PosMemberRow | null) => void;
 }) {
   const t = useTranslations('admin.pos.member');
+  const locale = useLocale();
+  const timeZone = useGymTimeZone();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<PosMemberRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -291,6 +295,16 @@ export function MemberLookup({
           <p {...stylex.props(styles.selectedContact)}>
             {selectedMember.phone ?? selectedMember.email}
           </p>
+          {(selectedMember.heldCount ?? 0) > 1 && selectedMember.heldUntil ? (
+            <p {...stylex.props(styles.selectedContact)}>
+              {t('heldCount', {
+                count: selectedMember.heldCount!,
+                date: createDateTimeFormat(locale, { dateStyle: 'medium', timeZone }).format(
+                  new Date(selectedMember.heldUntil),
+                ),
+              })}
+            </p>
+          ) : null}
         </div>
         <button type="button" onClick={() => onSelect(null)} {...stylex.props(styles.removeBtn)}>
           {t('remove')}

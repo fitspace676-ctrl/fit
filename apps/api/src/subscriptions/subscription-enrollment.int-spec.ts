@@ -138,11 +138,12 @@ describe('SubscriptionEnrollmentService (integration)', () => {
     expect(count).toBe(1);
   });
 
-  it('extends a held plan at the desk from its end, at today’s price, once per sale', async () => {
+  it('sells a held plan again as a second membership from its end, at today’s price, once per sale', async () => {
     const desk = <T>(run: () => Promise<T>) => asTenant(member(gymAId, userId), run);
     expect(await desk(() => service.previewRenewal(memberId, planAId))).toEqual({
       renewal: null,
       heldUntil: null,
+      heldCount: 0,
     });
 
     const first = await desk(() => service.enrollMember(memberId, planAId));
@@ -154,12 +155,16 @@ describe('SubscriptionEnrollmentService (integration)', () => {
     const second = await desk(() =>
       service.enrollMember(memberId, planAId, { renewFrom: renewal!.from }),
     );
+    expect(second.subscription.id).not.toBe(first.subscription.id);
     expect(second.subscription).toMatchObject({
-      id: first.subscription.id,
       priceAmount: 15000,
-      currentPeriodStart: first.subscription.currentPeriodStart,
+      currentPeriodStart: end,
       currentPeriodEnd: renewal!.until,
     });
+    const held = await prisma.subscription.findUniqueOrThrow({
+      where: { id: first.subscription.id },
+    });
+    expect(held).toMatchObject({ priceAmount: 12000, currentPeriodEnd: new Date(end) });
 
     // The same sale sent again finds a moved end and extends nothing.
     const again = await desk(() =>
@@ -170,11 +175,23 @@ describe('SubscriptionEnrollmentService (integration)', () => {
     expect((again as ConflictException).getResponse()).toMatchObject({
       code: 'ALREADY_SUBSCRIBED',
     });
+
+    // Bought a third time it waits behind the second, and the till says how many there are.
+    const preview = await desk(() => service.previewRenewal(memberId, planAId));
+    expect(preview).toMatchObject({
+      heldCount: 2,
+      heldUntil: second.subscription.currentPeriodEnd,
+      renewal: { from: second.subscription.currentPeriodEnd },
+    });
+    const third = await desk(() =>
+      service.enrollMember(memberId, planAId, { renewFrom: preview.renewal!.from }),
+    );
+    expect(third.subscription.currentPeriodStart).toBe(second.subscription.currentPeriodEnd);
     const invoices = await prisma.invoice.findMany({
       where: { memberId },
       orderBy: { createdAt: 'asc' },
     });
-    expect(invoices.map((invoice) => invoice.amount)).toEqual([12000, 15000]);
+    expect(invoices.map((invoice) => invoice.amount)).toEqual([12000, 15000, 15000]);
   });
 
   describe('a start date', () => {

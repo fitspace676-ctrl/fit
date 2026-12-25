@@ -1,4 +1,8 @@
-import { activeMemberWhere, membershipPlanMix } from '../common/live-membership.util';
+import {
+  activeMemberWhere,
+  membershipPlanMix,
+  nothingBoughtNextWhere,
+} from '../common/live-membership.util';
 import { Injectable } from '@nestjs/common';
 import { contactEmail } from '../common/directory-identity';
 import {
@@ -37,7 +41,7 @@ import { bucketKey, emptyBuckets, resolveWindow } from '../reports/report-window
 import { addZonedDays, zonedDayStart, zonedIsoDate, zonedParts } from '../reports/zoned-time.util';
 import { atLocation, memberAtLocation } from '../common/location-filter.util';
 import { inGymSince } from '../check-in/in-gym-window';
-import { currentFirst } from '../subscriptions/subscription-periods';
+import { currentFirst, runsUntil } from '../subscriptions/subscription-periods';
 
 /** Milliseconds in a day, for window math. */
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -522,6 +526,7 @@ export class DashboardService {
           status: { in: live },
           currentPeriodStart: { lte: now },
           currentPeriodEnd: { gte: now, lte: in7Days },
+          ...nothingBoughtNextWhere(now),
           ...memberAtLocation(locationId),
         },
       }),
@@ -529,6 +534,7 @@ export class DashboardService {
         where: {
           status: { in: live },
           currentPeriodEnd: { gte: monthStart, lt: nextMonthStart },
+          ...nothingBoughtNextWhere(now),
           ...memberAtLocation(locationId),
         },
       }),
@@ -841,6 +847,7 @@ export class DashboardService {
           where: { status: { in: [...LIVE_SUBSCRIPTION_STATUSES] } },
           orderBy: { currentPeriodEnd: 'desc' },
           select: {
+            status: true,
             currentPeriodStart: true,
             currentPeriodEnd: true,
             plan: { select: { name: true } },
@@ -857,7 +864,7 @@ export class DashboardService {
       planName: currentFirst(m.subscriptions, now)[0]?.plan?.name ?? null,
       status: m.status,
       joinedAt: m.joinedAt.toISOString(),
-      expiresAt: currentFirst(m.subscriptions, now)[0]?.currentPeriodEnd.toISOString() ?? null,
+      expiresAt: expiryOf(m.subscriptions, now),
     }));
   }
 }
@@ -870,6 +877,15 @@ export class DashboardService {
  * anyway. `WindowSpec` stays because this surface's range vocabulary is the
  * narrower `7d|30d|12w`.
  */
+
+/** The day a member's membership runs out, what is bought to follow it included. */
+function expiryOf(
+  subs: { status: SubscriptionStatus; currentPeriodStart: Date; currentPeriodEnd: Date }[],
+  now: Date,
+): string | null {
+  const current = currentFirst(subs, now)[0];
+  return current ? runsUntil(current, subs).toISOString() : null;
+}
 
 /** Start of the gym's current calendar day — the "today" bound. */
 function startOfToday(zone: string): Date {

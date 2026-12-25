@@ -142,6 +142,18 @@ function booking(
   };
 }
 
+/** Rows of different members, each with a period of its own unless the test names it. */
+function separate(rows: Record<string, unknown>[]): Record<string, unknown>[] {
+  return rows.map((row, index) => ({
+    memberId: `member-${index}`,
+    planId: 'plan-1',
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    currentPeriodStart: new Date('2026-01-01T00:00:00.000Z'),
+    currentPeriodEnd: new Date('2026-12-31T00:00:00.000Z'),
+    ...row,
+  }));
+}
+
 describe('ReportsService', () => {
   beforeEach(() => {
     gymRow = { name: 'FitSpace', settings: {} };
@@ -1278,52 +1290,54 @@ describe('ReportsService', () => {
     it('recurring & projected: each live subscription with its monthly value and what it will charge in the window ahead', async () => {
       const { service, subscriptionFindMany } = setup();
       const at = (d: string) => new Date(`${d}T00:00:00.000Z`);
-      subscriptionFindMany.mockResolvedValue([
-        // Monthly, renews on the 5th and again on 5 Oct - both inside the ~31 days ahead? Only the 5th.
-        {
-          status: 'ACTIVE',
-          priceAmount: 9_000,
-          interval: 'MONTH',
-          intervalCount: 1,
-          currentPeriodEnd: at('2026-09-05'),
-          cancelAtPeriodEnd: false,
-          plan: { name: 'Monthly' },
-          member: member('Nino'),
-        },
-        // Yearly: 1/12 a month, next charge far off, nothing expected in the window.
-        {
-          status: 'ACTIVE',
-          priceAmount: 96_000,
-          interval: 'YEAR',
-          intervalCount: 1,
-          currentPeriodEnd: at('2027-03-01'),
-          cancelAtPeriodEnd: false,
-          plan: { name: 'Yearly' },
-          member: member('Giorgi'),
-        },
-        // Cancelling at period end: still recurring today, nothing expected, no next charge.
-        {
-          status: 'ACTIVE',
-          priceAmount: 9_000,
-          interval: 'MONTH',
-          intervalCount: 1,
-          currentPeriodEnd: at('2026-09-10'),
-          cancelAtPeriodEnd: true,
-          plan: { name: 'Monthly' },
-          member: member('Lika'),
-        },
-        // Payment failed: renewal due, the charge still expected.
-        {
-          status: 'PAST_DUE',
-          priceAmount: 9_000,
-          interval: 'MONTH',
-          intervalCount: 1,
-          currentPeriodEnd: at('2026-09-02'),
-          cancelAtPeriodEnd: false,
-          plan: { name: 'Monthly' },
-          member: member('Dato'),
-        },
-      ]);
+      subscriptionFindMany.mockResolvedValue(
+        separate([
+          // Monthly, renews on the 5th and again on 5 Oct - both inside the ~31 days ahead? Only the 5th.
+          {
+            status: 'ACTIVE',
+            priceAmount: 9_000,
+            interval: 'MONTH',
+            intervalCount: 1,
+            currentPeriodEnd: at('2026-09-05'),
+            cancelAtPeriodEnd: false,
+            plan: { name: 'Monthly' },
+            member: member('Nino'),
+          },
+          // Yearly: 1/12 a month, next charge far off, nothing expected in the window.
+          {
+            status: 'ACTIVE',
+            priceAmount: 96_000,
+            interval: 'YEAR',
+            intervalCount: 1,
+            currentPeriodEnd: at('2027-03-01'),
+            cancelAtPeriodEnd: false,
+            plan: { name: 'Yearly' },
+            member: member('Giorgi'),
+          },
+          // Cancelling at period end: still recurring today, nothing expected, no next charge.
+          {
+            status: 'ACTIVE',
+            priceAmount: 9_000,
+            interval: 'MONTH',
+            intervalCount: 1,
+            currentPeriodEnd: at('2026-09-10'),
+            cancelAtPeriodEnd: true,
+            plan: { name: 'Monthly' },
+            member: member('Lika'),
+          },
+          // Payment failed: renewal due, the charge still expected.
+          {
+            status: 'PAST_DUE',
+            priceAmount: 9_000,
+            interval: 'MONTH',
+            intervalCount: 1,
+            currentPeriodEnd: at('2026-09-02'),
+            cancelAtPeriodEnd: false,
+            plan: { name: 'Monthly' },
+            member: member('Dato'),
+          },
+        ]),
+      );
 
       // The month so far is 31 days, so the window ahead runs to 1 October.
       const result = await service.runReport('projected-revenue', { range: 'mtd' });
@@ -2800,16 +2814,18 @@ describe('ReportsService', () => {
         { joinedAt: new Date('2026-01-01T00:00:00.000Z') },
         { joinedAt: new Date('2026-06-12T09:00:00.000Z') },
       ]);
-      subscriptionFindMany.mockResolvedValue([
-        // Cancelled inside the window, on a different day from the signup.
-        {
-          status: 'CANCELED',
-          canceledAt: new Date('2026-06-13T09:00:00.000Z'),
-          updatedAt: new Date('2026-06-13T09:00:00.000Z'),
-        },
-        // Still live — must not count as a cancellation.
-        { status: 'ACTIVE', canceledAt: null, updatedAt: new Date('2026-06-13T09:00:00.000Z') },
-      ]);
+      subscriptionFindMany.mockResolvedValue(
+        separate([
+          // Cancelled inside the window, on a different day from the signup.
+          {
+            status: 'CANCELED',
+            canceledAt: new Date('2026-06-13T09:00:00.000Z'),
+            updatedAt: new Date('2026-06-13T09:00:00.000Z'),
+          },
+          // Still live — must not count as a cancellation.
+          { status: 'ACTIVE', canceledAt: null, updatedAt: new Date('2026-06-13T09:00:00.000Z') },
+        ]),
+      );
 
       const result = await service.runReport('membership-movement', { range: '7d' });
 
@@ -2822,15 +2838,17 @@ describe('ReportsService', () => {
 
     it('reads an EXPIRED subscription as churn even though it was never cancelled', async () => {
       const { service, subscriptionFindMany } = setup();
-      subscriptionFindMany.mockResolvedValue([
-        // No `canceledAt` — it lapsed rather than being cancelled. Treating that as
-        // "never churned" would flatter every retention figure the gym looks at.
-        {
-          status: 'EXPIRED',
-          canceledAt: null,
-          updatedAt: new Date('2026-06-12T09:00:00.000Z'),
-        },
-      ]);
+      subscriptionFindMany.mockResolvedValue(
+        separate([
+          // No `canceledAt` — it lapsed rather than being cancelled. Treating that as
+          // "never churned" would flatter every retention figure the gym looks at.
+          {
+            status: 'EXPIRED',
+            canceledAt: null,
+            updatedAt: new Date('2026-06-12T09:00:00.000Z'),
+          },
+        ]),
+      );
 
       const result = await service.runReport('membership-movement', { range: '7d' });
 
@@ -2847,39 +2865,41 @@ describe('ReportsService', () => {
 
     it('normalises a yearly plan to a twelfth and ignores a TRIAL entirely', async () => {
       const { service, subscriptionFindMany } = setup();
-      subscriptionFindMany.mockResolvedValue([
-        {
-          memberId: 'm1',
-          priceAmount: 12_000,
-          interval: 'YEAR',
-          intervalCount: 1,
-          status: 'ACTIVE',
-          createdAt: new Date('2026-01-01T00:00:00.000Z'),
-          canceledAt: null,
-          updatedAt: new Date('2026-01-01T00:00:00.000Z'),
-        },
-        {
-          memberId: 'm2',
-          priceAmount: 5_000,
-          interval: 'MONTH',
-          intervalCount: 1,
-          status: 'ACTIVE',
-          createdAt: new Date('2026-01-01T00:00:00.000Z'),
-          canceledAt: null,
-          updatedAt: new Date('2026-01-01T00:00:00.000Z'),
-        },
-        // A trial is not recurring revenue, however much the row looks like one.
-        {
-          memberId: 'm3',
-          priceAmount: 9_999,
-          interval: 'TRIAL',
-          intervalCount: 1,
-          status: 'TRIAL',
-          createdAt: new Date('2026-01-01T00:00:00.000Z'),
-          canceledAt: null,
-          updatedAt: new Date('2026-01-01T00:00:00.000Z'),
-        },
-      ]);
+      subscriptionFindMany.mockResolvedValue(
+        separate([
+          {
+            memberId: 'm1',
+            priceAmount: 12_000,
+            interval: 'YEAR',
+            intervalCount: 1,
+            status: 'ACTIVE',
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            canceledAt: null,
+            updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+          },
+          {
+            memberId: 'm2',
+            priceAmount: 5_000,
+            interval: 'MONTH',
+            intervalCount: 1,
+            status: 'ACTIVE',
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            canceledAt: null,
+            updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+          },
+          // A trial is not recurring revenue, however much the row looks like one.
+          {
+            memberId: 'm3',
+            priceAmount: 9_999,
+            interval: 'TRIAL',
+            intervalCount: 1,
+            status: 'TRIAL',
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            canceledAt: null,
+            updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+          },
+        ]),
+      );
 
       const result = await service.runReport('revenue-summary', { range: '7d' });
 
@@ -2893,18 +2913,20 @@ describe('ReportsService', () => {
 
     it('treats MRR as a stock at period end, not something the periods sum to', async () => {
       const { service, subscriptionFindMany } = setup();
-      subscriptionFindMany.mockResolvedValue([
-        {
-          memberId: 'm1',
-          priceAmount: 5_000,
-          interval: 'MONTH',
-          intervalCount: 1,
-          status: 'ACTIVE',
-          createdAt: new Date('2026-01-01T00:00:00.000Z'),
-          canceledAt: null,
-          updatedAt: new Date('2026-01-01T00:00:00.000Z'),
-        },
-      ]);
+      subscriptionFindMany.mockResolvedValue(
+        separate([
+          {
+            memberId: 'm1',
+            priceAmount: 5_000,
+            interval: 'MONTH',
+            intervalCount: 1,
+            status: 'ACTIVE',
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            canceledAt: null,
+            updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+          },
+        ]),
+      );
 
       const result = await service.runReport('revenue-summary', { range: '7d' });
 
@@ -2975,21 +2997,23 @@ describe('ReportsService', () => {
 
     it('reports retention as the complement of the 30-day churn rate', async () => {
       const { service, subscriptionFindMany } = setup();
-      subscriptionFindMany.mockResolvedValue([
-        // Four live well before the window; one of them churns inside it → 25%.
-        ...Array.from({ length: 3 }, () => ({
-          status: 'ACTIVE',
-          createdAt: new Date('2026-01-01T00:00:00.000Z'),
-          canceledAt: null,
-          updatedAt: new Date('2026-01-01T00:00:00.000Z'),
-        })),
-        {
-          status: 'CANCELED',
-          createdAt: new Date('2026-01-01T00:00:00.000Z'),
-          canceledAt: new Date('2026-06-14T09:00:00.000Z'),
-          updatedAt: new Date('2026-06-14T09:00:00.000Z'),
-        },
-      ]);
+      subscriptionFindMany.mockResolvedValue(
+        separate([
+          // Four live well before the window; one of them churns inside it → 25%.
+          ...Array.from({ length: 3 }, () => ({
+            status: 'ACTIVE',
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            canceledAt: null,
+            updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+          })),
+          {
+            status: 'CANCELED',
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            canceledAt: new Date('2026-06-14T09:00:00.000Z'),
+            updatedAt: new Date('2026-06-14T09:00:00.000Z'),
+          },
+        ]),
+      );
 
       const result = await service.runReport('retention-and-churn', { range: '7d' });
 
