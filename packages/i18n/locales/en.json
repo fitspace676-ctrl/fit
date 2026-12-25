@@ -1260,7 +1260,9 @@
         "addNew": "Add new member",
         "addNewTitle": "Add member",
         "createAndAttach": "Create & attach",
-        "guestHint": "They will be added as a guest. Selling them a membership later makes them a member automatically."
+        "guestHint": "They will be added as a guest. Selling them a membership later makes them a member automatically.",
+        "heldCount": "{count, plural, one {# membership} other {# memberships}}, until {date}",
+        "heldShort": "{count, plural, one {# membership} other {# memberships}}"
       },
       "cart": {
         "heading": "Cart",
@@ -1325,12 +1327,12 @@
         "promoLabel": "Promo code",
         "promoPlaceholder": "Optional",
         "alreadySubscribed": "This membership has just changed. Close this window and open it again to see the new dates.",
-        "renewal": "They already hold this plan. The new period is added to its end: {from} to {until}.",
+        "renewal": "The member already holds {count, plural, one {# membership} other {# memberships}}. The new one is added as a separate membership and starts when the last one ends: {from} to {until}.",
         "packNeedsMember": "A pack is sold to a member. Choose one first.",
         "packUnavailable": "This pack is no longer on sale.",
         "startDate": "Membership start date",
         "startsOn": "The new membership starts on {date}.",
-        "heldUntil": "The member has a membership until {date}.",
+        "heldUntil": "The member holds {count, plural, one {# membership} other {# memberships}}, until {date}.",
         "startDateInvalid": "Pick today or a later day, within one year.",
         "startWhen": "When should it start?",
         "startChoice": {
@@ -2152,7 +2154,7 @@
         "packExtended": "Pack expiry changed",
         "upcomingMembership": "Upcoming membership",
         "startsOn": "Starts on",
-        "startsOnDate": "The membership is paid for and starts on {date}.",
+        "startsOnDate": "The membership is paid for: starts {date}, ends {until}.",
         "subStarts": "Starts: {date}",
         "subStatusUpcoming": "Not started yet",
         "changeStart": "Change start date",
@@ -2167,7 +2169,9 @@
         "extendNewEnd": "New end date: {date}",
         "extendSuccess": "Membership extended until {date}",
         "extendConfirm": "Extend",
-        "extendInvalid": "Enter a whole number of days from 1 to 3650 and a reason of at most 300 characters."
+        "extendInvalid": "Enter a whole number of days from 1 to 3650 and a reason of at most 300 characters.",
+        "heldCount": "The member holds {count, plural, one {# membership} other {# memberships}}; the last one ends {date}.",
+        "followedOn": "Ends {date}, then the next one starts"
       },
       "memberTabs": {
         "overview": "Overview",

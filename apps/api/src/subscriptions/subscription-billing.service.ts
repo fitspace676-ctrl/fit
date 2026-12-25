@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import * as Sentry from '@sentry/nestjs';
 import {
   AutomationTriggerType,
+  LIVE_SUBSCRIPTION_STATUSES,
   Prisma,
   SubscriptionStatus,
   applyEvent,
@@ -31,6 +32,7 @@ const BILLABLE_SUBSCRIPTION_SELECT = {
   id: true,
   gymId: true,
   memberId: true,
+  planId: true,
   status: true,
   priceAmount: true,
   currency: true,
@@ -282,6 +284,11 @@ export class SubscriptionBillingService {
       case 'skip':
         return;
       case 'cancel':
+        // The same plan is already bought to follow: this one simply ran out.
+        if (await this.isFollowed(sub)) {
+          if (await this.close(sub)) summary.expired += 1;
+          return;
+        }
         if (await this.cancel(sub, now)) {
           summary.canceled += 1;
           this.fireAutomation(sub, AutomationTriggerType.membership_cancelled);
@@ -493,6 +500,32 @@ export class SubscriptionBillingService {
     const { count } = await this.prisma.client.subscription.updateMany({
       where: { id: sub.id, currentPeriodEnd: sub.currentPeriodEnd, status: sub.status },
       data: { status: nextStatus },
+    });
+    return count > 0;
+  }
+
+  /** Whether the member holds the same plan beyond this period. */
+  private async isFollowed(sub: BillableRow): Promise<boolean> {
+    if (sub.planId === null) return false;
+    const next = await this.prisma.client.subscription.findFirst({
+      where: {
+        id: { not: sub.id },
+        gymId: sub.gymId,
+        memberId: sub.memberId,
+        planId: sub.planId,
+        status: { in: [...LIVE_SUBSCRIPTION_STATUSES] },
+        currentPeriodEnd: { gt: sub.currentPeriodEnd },
+      },
+      select: { id: true },
+    });
+    return next !== null;
+  }
+
+  /** End a period another one follows: over, but nobody cancelled anything. */
+  private async close(sub: BillableRow): Promise<boolean> {
+    const { count } = await this.prisma.client.subscription.updateMany({
+      where: { id: sub.id, currentPeriodEnd: sub.currentPeriodEnd, status: sub.status },
+      data: { status: SubscriptionStatus.EXPIRED },
     });
     return count > 0;
   }

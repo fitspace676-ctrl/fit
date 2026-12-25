@@ -977,6 +977,7 @@ function MembershipSummaryCard({
             ? t('detail.lastMembership')
             : t('detail.currentMembership')}
       </h3>
+      <HeldNote member={member} t={t} locale={locale} />
       {first ? (
         plans.map(
           (plan, index) =>
@@ -1024,6 +1025,34 @@ function MembershipSummaryCard({
 function shownPlans(member: MemberDetail): (MemberCurrentPlan | null)[] {
   const running = member.currentPlans ?? [];
   return running.length > 0 ? running : [member.currentPlan];
+}
+
+/** Says outright that the member holds more than one membership, and until when. */
+function HeldNote({ member, t, locale }: { member: MemberDetail; t: T; locale: string }) {
+  const timeZone = useGymTimeZone();
+  const held = (member.currentPlans ?? []).filter((plan) => !plan.periodEnded);
+  if (held.length < 2) return null;
+  const until = held.reduce(
+    (last, plan) => (plan.currentPeriodEnd > last ? plan.currentPeriodEnd : last),
+    '',
+  );
+  return (
+    <p {...stylex.props(styles.frozenPill)}>
+      {t('detail.heldCount', { count: held.length, date: formatDate(until, locale, timeZone) })}
+    </p>
+  );
+}
+
+/** Whether the same plan is already bought to begin when `plan` ends. */
+function isFollowed(plan: MemberCurrentPlan | null, member: MemberDetail): boolean {
+  return (member.currentPlans ?? []).some(
+    (other) =>
+      plan !== null &&
+      plan.planId !== null &&
+      other.subscriptionId !== plan.subscriptionId &&
+      other.planId === plan.planId &&
+      other.currentPeriodEnd > plan.currentPeriodEnd,
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -1119,10 +1148,12 @@ function MembershipPanel({
       <div {...stylex.props(styles.overviewSide)}>
         {/* A member may hold several plans at once: one card each, latest-ending
             first. With none running, the single card says what they last had. */}
+        <HeldNote member={member} t={t} locale={locale} />
         {shownPlans(member).map((plan, index) => (
           <CurrentPlanCard
             key={plan?.subscriptionId ?? index}
             plan={plan}
+            followed={isFollowed(plan, member)}
             memberId={member.id}
             currency={member.currency}
             canManageMembership={canManageMembership}
@@ -1222,6 +1253,7 @@ function BookingsCard({ member, t, locale }: { member: MemberDetail; t: T; local
 /** The "Current plan" panel — name / interval / price / renews + days-remaining + freeze. */
 function CurrentPlanCard({
   plan,
+  followed,
   memberId,
   currency,
   canManageMembership,
@@ -1229,6 +1261,8 @@ function CurrentPlanCard({
   locale,
 }: {
   plan: MemberCurrentPlan | null;
+  /** The same plan is already bought to begin when this one ends. */
+  followed: boolean;
   memberId: string;
   currency: string;
   canManageMembership: boolean;
@@ -1294,6 +1328,7 @@ function CurrentPlanCard({
           <p {...stylex.props(styles.mutedText)}>
             {t('detail.startsOnDate', {
               date: formatDate(plan.currentPeriodStart, locale, timeZone),
+              until: formatDate(plan.currentPeriodEnd, locale, timeZone),
             })}
           </p>
           {canManageMembership ? (
@@ -1309,7 +1344,9 @@ function CurrentPlanCard({
           <div {...stylex.props(styles.periodBlock)}>
             <div {...stylex.props(styles.periodHead)}>
               <span>
-                {t('detail.renews', { date: formatDate(plan.currentPeriodEnd, locale, timeZone) })}
+                {t(followed ? 'detail.followedOn' : 'detail.renews', {
+                  date: formatDate(plan.currentPeriodEnd, locale, timeZone),
+                })}
               </span>
               <span {...stylex.props(styles.periodDays)}>
                 {t('detail.daysLeft', { count: plan.daysRemaining })}

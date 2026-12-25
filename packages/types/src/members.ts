@@ -204,6 +204,10 @@ export interface MemberPlan {
   color: string | null;
   /** ISO instant the membership begins when it was bought for a later day, else `null`. */
   startsAt: string | null;
+  /** How many memberships the member holds, the ones bought for later included. */
+  heldCount?: number;
+  /** ISO instant the last of them ends. */
+  heldUntil?: string | null;
 }
 
 /**

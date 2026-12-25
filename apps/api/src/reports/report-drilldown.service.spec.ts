@@ -173,6 +173,18 @@ function redemption(
  */
 const MAY_WINDOW = { range: 'custom', from: '2026-05-16', to: '2026-06-15' } as const;
 
+/** Rows of different members, each with a period of its own unless the test names it. */
+function separate(rows: Record<string, unknown>[]): Record<string, unknown>[] {
+  return rows.map((row, index) => ({
+    memberId: `member-${index}`,
+    planId: 'plan-1',
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    currentPeriodStart: new Date('2026-01-01T00:00:00.000Z'),
+    currentPeriodEnd: new Date('2026-12-31T00:00:00.000Z'),
+    ...row,
+  }));
+}
+
 describe('ReportDrilldownService', () => {
   // Pin the clock so `resolveWindow('30d')` is a fixed [2026-05-16, 2026-06-15) day
   // window and every bucket key is deterministic.
@@ -391,22 +403,24 @@ describe('ReportDrilldownService', () => {
         { joinedAt: new Date('2026-06-02T00:00:00.000Z') }, // in window
       ]);
       gymMemberCount.mockResolvedValue(3);
-      subscriptionFindMany.mockResolvedValue([
-        {
-          memberId: 'm1',
-          status: SubscriptionStatus.ACTIVE,
-          createdAt: new Date('2026-04-01T00:00:00.000Z'),
-          canceledAt: null,
-          updatedAt: new Date('2026-04-01T00:00:00.000Z'),
-        },
-        {
-          memberId: 'm2',
-          status: SubscriptionStatus.CANCELED,
-          createdAt: new Date('2026-03-01T00:00:00.000Z'),
-          canceledAt: new Date('2026-05-25T00:00:00.000Z'),
-          updatedAt: new Date('2026-05-25T00:00:00.000Z'),
-        },
-      ]);
+      subscriptionFindMany.mockResolvedValue(
+        separate([
+          {
+            memberId: 'm1',
+            status: SubscriptionStatus.ACTIVE,
+            createdAt: new Date('2026-04-01T00:00:00.000Z'),
+            canceledAt: null,
+            updatedAt: new Date('2026-04-01T00:00:00.000Z'),
+          },
+          {
+            memberId: 'm2',
+            status: SubscriptionStatus.CANCELED,
+            createdAt: new Date('2026-03-01T00:00:00.000Z'),
+            canceledAt: new Date('2026-05-25T00:00:00.000Z'),
+            updatedAt: new Date('2026-05-25T00:00:00.000Z'),
+          },
+        ]),
+      );
 
       const result = await service.run('members', MAY_WINDOW);
 

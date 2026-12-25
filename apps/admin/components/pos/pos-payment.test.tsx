@@ -100,10 +100,15 @@ describe('PosPayment', () => {
     const from = '2026-12-31T10:00:00.000Z';
     fetchPosRenewalAction.mockResolvedValue({
       ok: true,
-      data: { renewal: { from, until: '2027-01-31T10:00:00.000Z' }, heldUntil: from },
+      data: {
+        renewal: { from, until: '2027-01-31T10:00:00.000Z' },
+        heldUntil: from,
+        heldCount: 2,
+      },
     });
     renderPayment({ id: 'member_test', name: 'Test Member' } as PosMemberRow);
     const notice = await screen.findByRole('status');
+    expect(notice).toHaveTextContent('already holds 2 memberships');
     expect(notice).toHaveTextContent('Dec 31, 2026');
     expect(notice).toHaveTextContent('Jan 31, 2027');
     await user.click(screen.getByRole('button', { name: /Front terminal/ }));

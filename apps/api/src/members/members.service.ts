@@ -2,6 +2,7 @@ import {
   activeMemberWhere,
   liveSubscriptionWhere,
   membershipPlanMix,
+  nothingBoughtNextWhere,
 } from '../common/live-membership.util';
 import {
   BadRequestException,
@@ -99,6 +100,7 @@ import { resolveEmailLocale } from '../mail/email-locale';
 import { emailStrings } from '../mail/email-strings';
 import {
   currentFirst,
+  runsUntil,
   isUpcoming,
   runningSubscriptionWhere,
 } from '../subscriptions/subscription-periods';
@@ -362,6 +364,7 @@ function focusWhere(
             status: live,
             currentPeriodStart: { lte: now },
             currentPeriodEnd: { gte: now, lte: new Date(now.getTime() + 7 * 86_400_000) },
+            ...nothingBoughtNextWhere(now),
           },
         },
       };
@@ -378,6 +381,7 @@ function focusWhere(
               gte: zonedDayStart(monthStart, zone),
               lt: zonedDayStart(next, zone),
             },
+            ...nothingBoughtNextWhere(now),
           },
         },
       };
@@ -1746,10 +1750,11 @@ export class MembersService {
 
   /** Project a queried membership row to the denormalised wire {@link MemberRow}. */
   private toRow(row: MemberRecord): MemberRow {
-    const sub = currentFirst(row.subscriptions, new Date())[0] ?? null;
-    const plan = this.toPlan(sub);
+    const now = new Date();
+    const sub = currentFirst(row.subscriptions, now)[0] ?? null;
+    const plan = this.toPlan(sub, row.subscriptions);
     const lastVisitAt = row.checkIns[0]?.checkedInAt.toISOString() ?? null;
-    const { nextBillingAt, billingState } = this.toBilling(sub);
+    const { nextBillingAt, billingState } = this.toBilling(sub, row.subscriptions);
 
     const display = memberDisplayFields(row);
     return {
@@ -1764,7 +1769,7 @@ export class MembersService {
         status: row.status,
         // In force now, by the same rule as `memberKindWhere` (the roster loads
         // the member's one live-status subscription).
-        hasLiveSubscription: sub !== null && isInForce(sub, new Date()),
+        hasLiveSubscription: sub !== null && isInForce(sub, now),
         hasFrozenMembership: sub?.status === SubscriptionStatus.FROZEN,
         // A live subscription is itself proof they have ever held one, so the
         // count only decides the lapsed-vs-guest split.
@@ -1796,10 +1801,19 @@ export class MembersService {
   }
 
   /** The live plan denormalised for the roster's PLAN cell, or `null` for none. */
-  private toPlan(sub: LiveSubscription | null): MemberPlan | null {
+  private toPlan(
+    sub: LiveSubscription | null,
+    all: readonly LiveSubscription[],
+  ): MemberPlan | null {
     if (!sub) {
       return null;
     }
+    const now = new Date();
+    const held = all.filter((other) => !periodEnded(other, now));
+    const heldUntil = held.reduce<Date | null>(
+      (last, other) => (last && last > other.currentPeriodEnd ? last : other.currentPeriodEnd),
+      null,
+    );
     return {
       planId: sub.planId,
       name: sub.plan?.name ?? 'No plan',
@@ -1808,7 +1822,9 @@ export class MembersService {
       priceAmount: sub.priceAmount,
       currency: sub.currency,
       detail: this.planDetail(sub),
-      startsAt: isUpcoming(sub, new Date()) ? sub.currentPeriodStart.toISOString() : null,
+      startsAt: isUpcoming(sub, now) ? sub.currentPeriodStart.toISOString() : null,
+      heldCount: held.length,
+      heldUntil: heldUntil?.toISOString() ?? null,
       // Stable per-member colour from the plan id, or the brand default.
       color: sub.planId ? this.planColor(sub.planId) : (PLAN_COLORS[0] ?? null),
     };
@@ -1839,10 +1855,13 @@ export class MembersService {
 
   /**
    * The NEXT-BILLING cell for the live subscription: a `paused` frozen sub, an
-   * `overdue` past-due one, else the `due` date at `currentPeriodEnd`. `none` (no
-   * date) when the member has no live subscription.
+   * `overdue` past-due one, else the `due` date at `currentPeriodEnd`, or at the end
+   * of what is already bought to follow it. `none` (no date) when the member has no live subscription.
    */
-  private toBilling(sub: LiveSubscription | null): {
+  private toBilling(
+    sub: LiveSubscription | null,
+    all: readonly LiveSubscription[],
+  ): {
     nextBillingAt: string | null;
     billingState: MemberBillingState;
   } {
@@ -1860,7 +1879,7 @@ export class MembersService {
     if (periodEnded(sub, new Date())) {
       return { nextBillingAt: sub.currentPeriodEnd.toISOString(), billingState: 'ended' };
     }
-    return { nextBillingAt: sub.currentPeriodEnd.toISOString(), billingState: 'due' };
+    return { nextBillingAt: runsUntil(sub, all).toISOString(), billingState: 'due' };
   }
 
   /** A deterministic swatch for a plan id (so the roster + detail agree per plan). */

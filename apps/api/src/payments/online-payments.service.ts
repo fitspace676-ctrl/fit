@@ -46,8 +46,7 @@ import { applyOrderStockMovements, type OrderStockLine } from '../products/order
 import {
   AlreadySubscribedError,
   MANUAL_PAY_PROVIDER,
-  applyRenewal,
-  nextManualPeriod,
+  continueSubscription,
   pushUpcoming,
   runningSubscriptionWhere,
   startSubscription,
@@ -908,7 +907,7 @@ export class OnlinePaymentsService {
       case 'subscription_start':
         return this.fulfilSubscriptionStart(tx, target, fulfilment, now ?? new Date());
       case 'subscription_renewal':
-        return this.fulfilSubscriptionRenewal(tx, target, fulfilment);
+        return this.fulfilSubscriptionRenewal(tx, target, fulfilment, now ?? new Date());
     }
   }
 
@@ -973,8 +972,8 @@ export class OnlinePaymentsService {
   }
 
   /**
-   * One manually paid period: advanced exactly as a successful renewal charge
-   * advances it (`applyRenewal`), guarded on the period end the order was opened
+   * One manually paid period: a membership of its own that follows the one still
+   * running, or that one paid up (`continueSubscription`), guarded on the period end the order was opened
    * for — so a second paid order for the same period, or a subscription that
    * lapsed / froze meanwhile, advances nothing (NEEDS_REVIEW).
    */
@@ -982,6 +981,7 @@ export class OnlinePaymentsService {
     tx: Prisma.TransactionClient,
     target: { gymId: string; memberId: string | null; orderId: string },
     fulfilment: Extract<OrderFulfilment, { kind: 'subscription_renewal' }>,
+    now: Date,
   ): Promise<FulfilmentEffects> {
     const sub = await tx.subscription.findFirst({
       where: { id: fulfilment.subscriptionId, gymId: target.gymId },
@@ -996,7 +996,7 @@ export class OnlinePaymentsService {
         currency: true,
         interval: true,
         intervalCount: true,
-        plan: { select: { name: true } },
+        plan: { select: { name: true, oneTime: true } },
       },
     });
     if (!sub || sub.memberId !== target.memberId) {
@@ -1008,35 +1008,26 @@ export class OnlinePaymentsService {
     if (!isLiveStatus(sub.status)) {
       throw new FulfilmentConflictError('subscription_not_payable');
     }
-    const { terms } = fulfilment;
-    const { nextPeriodStart, nextPeriodEnd } = nextManualPeriod(
-      sub.currentPeriodEnd,
-      terms?.interval ?? sub.interval,
-      terms?.intervalCount ?? sub.intervalCount,
-    );
-    const invoice = await applyRenewal(tx, this.invoices, {
-      sub: {
-        id: sub.id,
-        gymId: sub.gymId,
-        memberId: sub.memberId,
-        status: sub.status,
-        currentPeriodEnd: sub.currentPeriodEnd,
-        priceAmount: sub.priceAmount,
-        currency: sub.currency,
-        interval: sub.interval,
-        intervalCount: sub.intervalCount,
-        planName: sub.plan?.name ?? null,
-      },
-      nextPeriodStart,
-      nextPeriodEnd,
+    const terms = fulfilment.terms ?? {
+      priceAmount: sub.priceAmount,
+      currency: sub.currency,
+      interval: sub.interval,
+      intervalCount: sub.intervalCount,
+    };
+    const next = await continueSubscription(tx, this.invoices, {
+      sub: { ...sub, planName: sub.plan?.name ?? null },
+      terms,
+      oneTime: sub.plan?.oneTime ?? false,
       provider: MANUAL_PAY_PROVIDER,
       orderId: target.orderId,
-      terms,
+      now,
     });
     // Another writer advanced or moved it between the read and the update.
-    if (!invoice) throw new FulfilmentConflictError('period_already_paid');
-    await pushUpcoming(tx, { ...sub, from: sub.currentPeriodEnd, end: nextPeriodEnd }, new Date());
-    return { invoice, renewedSubscriptionId: sub.id };
+    if (!next) throw new FulfilmentConflictError('period_already_paid');
+    if (next.subscriptionId === sub.id) {
+      await pushUpcoming(tx, { ...sub, from: sub.currentPeriodEnd, end: next.periodEnd }, now);
+    }
+    return { invoice: next.invoice, renewedSubscriptionId: next.subscriptionId };
   }
 
   /** Post-commit announcements of a fulfilment (best-effort, never awaited). */

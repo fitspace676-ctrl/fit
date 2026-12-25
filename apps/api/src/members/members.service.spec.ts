@@ -10,6 +10,7 @@ import type {
   ListMembersQuery,
 } from '@fit/types';
 import * as argon2 from 'argon2';
+import { nothingBoughtNextWhere } from '../common/live-membership.util';
 import { MembersService } from './members.service';
 import type { SmsResult } from '../sms/sms.service';
 import type { AutomationExecutorService } from '../automation/automation-executor.service';
@@ -770,6 +771,7 @@ describe('MembersService', () => {
               status: { in: ['TRIAL', 'ACTIVE', 'PAST_DUE', 'FROZEN'] },
               currentPeriodStart: { lte: now },
               currentPeriodEnd: { gte: now, lte: new Date('2026-12-21T06:00:00.000Z') },
+              ...nothingBoughtNextWhere(now),
             },
           },
         });
@@ -789,6 +791,7 @@ describe('MembersService', () => {
                 gte: new Date('2026-11-30T20:00:00.000Z'),
                 lt: new Date('2026-12-31T20:00:00.000Z'),
               },
+              ...nothingBoughtNextWhere(now),
             },
           },
         });

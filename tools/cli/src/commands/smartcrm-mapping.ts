@@ -410,6 +410,22 @@ export function tbilisiEndOfDay(value: string): Date {
       : new Date(instant(value).getTime() + 4 * 60 * 60 * 1000).toISOString().slice(0, 10);
   return new Date(`${day}T23:59:59.999+04:00`);
 }
+/**
+ * A package's length in days as a plan period. The source only counts days, and its
+ * "6 months" is 192 of them, so a number close to whole months or years reads as
+ * those; anything else keeps its exact weeks or days.
+ */
+export function packagePeriod(days: number) {
+  const years = Math.round(days / 365);
+  if (years > 0 && Math.abs(days - years * 365) <= years * 5)
+    return { interval: 'YEAR' as const, intervalCount: years };
+  const months = Math.round(days / 30.44);
+  if (months > 0 && Math.abs(days - months * 30.44) <= months * 2)
+    return { interval: 'MONTH' as const, intervalCount: months };
+  if (days > 0 && days % 7 === 0) return { interval: 'WEEK' as const, intervalCount: days / 7 };
+  return { interval: 'DAY' as const, intervalCount: Math.max(1, days) };
+}
+
 export function packageSubscriptionDetails(pkg: SmartCrmData['packages'][number]) {
   const weekdays = [
     'ორშაბათი',
@@ -436,7 +452,7 @@ export function packageSubscriptionDetails(pkg: SmartCrmData['packages'][number]
   }
   features.push('ვიზიტების ბალანსი და წვდომის საათები სისტემაში ავტომატურად არ კონტროლდება.');
   return {
-    interval: pkg.daysCount >= 300 ? ('YEAR' as const) : ('MONTH' as const),
+    ...packagePeriod(pkg.daysCount),
     features,
     description: features.join('\n'),
   };
@@ -455,7 +471,7 @@ export function soldSubscriptionDetails(
   return {
     priceAmount: minorUnits(sale.paidAmount),
     currency: 'GEL',
-    interval: packageSubscriptionDetails(pkg).interval,
+    ...packagePeriod(pkg.daysCount),
     currentPeriodStart: instant(sale.activationDate ?? sale.soldAt),
     currentPeriodEnd: tbilisiEndOfDay(sale.endDate),
     cancelAtPeriodEnd: true,

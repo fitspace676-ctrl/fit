@@ -237,7 +237,23 @@ describe('Smart CRM pure mapping', () => {
     expect(details.interval).toBe('MONTH');
     expect(details.description).toContain('ორშაბათი: 07:00–15:00');
     expect(details.features).toContain('ვიზიტების ლიმიტი: 8');
-    expect(packageSubscriptionDetails({ ...pkg, daysCount: 365 }).interval).toBe('YEAR');
+    for (const [daysCount, interval, intervalCount] of [
+      [1, 'DAY', 1],
+      [10, 'DAY', 10],
+      [14, 'WEEK', 2],
+      [30, 'MONTH', 1],
+      [31, 'MONTH', 1],
+      [45, 'DAY', 45],
+      [90, 'MONTH', 3],
+      [192, 'MONTH', 6],
+      [365, 'YEAR', 1],
+      [1000, 'MONTH', 33],
+    ] as const) {
+      expect(packageSubscriptionDetails({ ...pkg, daysCount })).toMatchObject({
+        interval,
+        intervalCount,
+      });
+    }
     const sale = {
       sourceId: '1',
       clientSourceId: '1',

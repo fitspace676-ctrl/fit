@@ -20,6 +20,7 @@ import {
   reportWindowInput,
 } from '@fit/types';
 import { atLocation, memberAtLocation } from '../common/location-filter.util';
+import { joinFollowed } from '../subscriptions/subscription-periods';
 import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import { TenantContext } from '../common/tenant/tenant.context';
 import { GymLocaleService } from '../gyms/gym-locale.service';
@@ -602,7 +603,7 @@ export class ReportDrilldownService {
    * as a percentage of the subscriptions active at that bucket's start.
    */
   private async members(win: ReportWindow, locationId?: string): Promise<ComputedDrilldown> {
-    const [members, subscriptions, totalMembers] = await Promise.all([
+    const [members, held, totalMembers] = await Promise.all([
       this.prisma.client.gymMember.findMany({
         where: { role: Role.MEMBER, joinedAt: { lt: win.end }, ...atLocation(locationId) },
         select: { joinedAt: true },
@@ -614,16 +615,21 @@ export class ReportDrilldownService {
         where: memberAtLocation(locationId),
         select: {
           memberId: true,
+          planId: true,
           status: true,
           createdAt: true,
           canceledAt: true,
           updatedAt: true,
+          currentPeriodStart: true,
+          currentPeriodEnd: true,
         },
       }),
       this.prisma.client.gymMember.count({
         where: { role: Role.MEMBER, ...atLocation(locationId) },
       }),
     ]);
+    // A plan bought again to follow itself is a renewal, never a member lost.
+    const subscriptions = joinFollowed(held);
 
     // New members over time + the pre-window baseline for the cumulative column.
     const newOverTime = emptyBuckets(win, win.zone);

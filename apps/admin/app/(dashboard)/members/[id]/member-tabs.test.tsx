@@ -201,6 +201,41 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('the same plan bought twice', () => {
+  it('shows two memberships, one starting when the other ends', () => {
+    gymZone.current = 'Asia/Tbilisi';
+    const next: MemberCurrentPlan = {
+      ...extensionPlan,
+      subscriptionId: 'sub_next',
+      currentPeriodStart: extensionPlan.currentPeriodEnd,
+      currentPeriodEnd: '2026-08-01T00:00:00.000Z',
+      upcoming: true,
+    };
+    render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <ThemeProvider initial="light">
+          <ToastProvider>
+            <MemberTabs
+              member={memberDetail({
+                currentPlan: extensionPlan,
+                currentPlans: [extensionPlan, next],
+              })}
+              canManageMembership
+              canSellCredits={false}
+              canExtendPacks={false}
+              creditPacks={[]}
+            />
+          </ToastProvider>
+        </ThemeProvider>
+      </NextIntlClientProvider>,
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Membership' }));
+    expect(screen.getByText(/holds 2 memberships; the last one ends Aug 1, 2026/)).toBeVisible();
+    expect(screen.getByText('Ends Jul 1, 2026, then the next one starts')).toBeVisible();
+    expect(screen.getByText(/starts Jul 1, 2026, ends Aug 1, 2026/)).toBeVisible();
+  });
+});
+
 describe('membership extension dialog', () => {
   function clock() {
     vi.useFakeTimers({ toFake: ['Date'] });

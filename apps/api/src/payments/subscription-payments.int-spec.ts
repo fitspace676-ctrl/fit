@@ -403,15 +403,23 @@ describe('Subscriptions paid through Flitt (integration)', () => {
         reason: 'period_already_paid',
       });
 
+      // The days already paid for stay in force, and the period bought waits behind them.
       const after = await prisma.subscription.findUniqueOrThrow({ where: { id: sub.id } });
-      expect(after.status).toBe(SubscriptionStatus.ACTIVE);
-      expect(after.provider).toBe('flitt');
-      // The days already paid for stay in force: the start does not jump ahead.
-      expect(after.currentPeriodStart.getTime()).toBe(sub.currentPeriodStart.getTime());
-      expect(after.currentPeriodEnd.getTime()).toBe(
-        addInterval(periodEnd, SubscriptionInterval.MONTH).getTime(),
-      );
-      const renewalInvoices = await prisma.invoice.findMany({ where: { subscriptionId: sub.id } });
+      expect(after.currentPeriodStart).toEqual(sub.currentPeriodStart);
+      expect(after.currentPeriodEnd).toEqual(sub.currentPeriodEnd);
+      const next = await prisma.subscription.findMany({
+        where: { memberId, id: { not: sub.id } },
+      });
+      expect(next).toHaveLength(1);
+      expect(next[0]).toMatchObject({
+        status: SubscriptionStatus.ACTIVE,
+        provider: 'flitt',
+        currentPeriodStart: periodEnd,
+        currentPeriodEnd: addInterval(periodEnd, SubscriptionInterval.MONTH),
+      });
+      const renewalInvoices = await prisma.invoice.findMany({
+        where: { subscriptionId: next[0]!.id },
+      });
       expect(renewalInvoices).toHaveLength(1);
       expect(renewalInvoices[0]!.orderId).toBe(payment.orderId);
     });
@@ -420,7 +428,7 @@ describe('Subscriptions paid through Flitt (integration)', () => {
       ['long before it ends', {}],
       ['bought at the desk', { provider: 'stub' }],
       ['paused', { status: SubscriptionStatus.FROZEN }],
-    ])('extends a membership from its own end: %s', async (_name, over) => {
+    ])('sells what follows a membership from its own end: %s', async (_name, over) => {
       const periodEnd = new Date(Date.now() + 20 * DAY_MS);
       const sub = await makeSubscription({ periodEnd, ...over });
       const until = addInterval(periodEnd, SubscriptionInterval.MONTH);
@@ -440,8 +448,14 @@ describe('Subscriptions paid through Flitt (integration)', () => {
       await expect(approve(payment.orderId)).resolves.toEqual({ kind: 'captured' });
       const after = await prisma.subscription.findUniqueOrThrow({ where: { id: sub.id } });
       expect(after.status).toBe(sub.status);
-      expect(after.currentPeriodStart.getTime()).toBe(sub.currentPeriodStart.getTime());
-      expect(after.currentPeriodEnd.getTime()).toBe(until.getTime());
+      expect(after.currentPeriodEnd).toEqual(periodEnd);
+      const next = await prisma.subscription.findFirstOrThrow({
+        where: { memberId, id: { not: sub.id } },
+      });
+      expect(next).toMatchObject({ currentPeriodStart: periodEnd, currentPeriodEnd: until });
+      // Two memberships now; only the last can be bought again.
+      const both = await asTenant(caller(), () => me.getMySubscription());
+      expect(both.subscriptions?.map((held) => held.payment?.canPayNow)).toEqual([false, true]);
     });
 
     it('sells the next period at the plan’s price today, not the one first paid', async () => {
@@ -469,10 +483,12 @@ describe('Subscriptions paid through Flitt (integration)', () => {
         data: { priceAmount: PRICE * 3 },
       });
       await expect(approve(payment.orderId, PRICE * 2)).resolves.toEqual({ kind: 'captured' });
-      const invoice = await prisma.invoice.findFirstOrThrow({ where: { subscriptionId: sub.id } });
-      expect(invoice.amount).toBe(PRICE * 2);
-      const after = await prisma.subscription.findUniqueOrThrow({ where: { id: sub.id } });
+      const after = await prisma.subscription.findFirstOrThrow({
+        where: { memberId, id: { not: sub.id } },
+        include: { invoices: true },
+      });
       expect(after.priceAmount).toBe(PRICE * 2);
+      expect(after.invoices.map((invoice) => invoice.amount)).toEqual([PRICE * 2]);
     });
 
     it('lets a past-due member pay and reactivates the membership', async () => {

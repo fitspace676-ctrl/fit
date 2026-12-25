@@ -62,6 +62,8 @@ import { resolveEmailLocale } from '../mail/email-locale';
 import { OPENING_COUNT_NOTE } from '../products/admin-products.service';
 import { parseBranchCounts } from '../products/order-stock';
 import { atLocation, memberAtLocation } from '../common/location-filter.util';
+import { nothingBoughtNextWhere } from '../common/live-membership.util';
+import { joinFollowed, runsUntil } from '../subscriptions/subscription-periods';
 import {
   localizeColumns,
   localizeDefinition,
@@ -1756,7 +1758,7 @@ export class ReportsService {
    * not the period's takings per head, which would swing with every retail sale.
    */
   private async revenueSummary(win: ReportWindow, locationId?: string): Promise<ReportRow[]> {
-    const [payments, refunds, subscriptions] = await Promise.all([
+    const [payments, refunds, held] = await Promise.all([
       this.prisma.client.payment.findMany({
         where: {
           status: PaymentStatus.CAPTURED,
@@ -1774,17 +1776,14 @@ export class ReportsService {
         // above follows the till. Two columns, two rules, never summed.
         where: memberAtLocation(locationId),
         select: {
-          memberId: true,
+          ...CHAIN_SELECT,
           priceAmount: true,
           interval: true,
           intervalCount: true,
-          status: true,
-          createdAt: true,
-          canceledAt: true,
-          updatedAt: true,
         },
       }),
     ]);
+    const subscriptions = joinFollowed(held);
 
     const revenue = emptyBuckets(win, win.zone);
     for (const payment of payments) {
@@ -2019,14 +2018,13 @@ export class ReportsService {
   ): Promise<ReportRow[]> {
     const now = new Date();
     const forward = forwardWindow(win, now);
-    const subscriptions = await this.prisma.client.subscription.findMany({
+    const held = await this.prisma.client.subscription.findMany({
       where: { status: { in: [...LIVE_SUB_STATUSES] }, ...memberAtLocation(locationId) },
       select: {
-        status: true,
+        ...CHAIN_SELECT,
         priceAmount: true,
         interval: true,
         intervalCount: true,
-        currentPeriodEnd: true,
         cancelAtPeriodEnd: true,
         plan: { select: { name: true } },
         member: {
@@ -2036,7 +2034,7 @@ export class ReportsService {
       take: DETAIL_ROW_LIMIT,
     });
 
-    const rows = subscriptions.map((sub) => {
+    const rows = joinFollowed(held).map((sub) => {
       const renews = !sub.cancelAtPeriodEnd && sub.status !== SubscriptionStatus.TRIAL;
       // Every charge scheduled before the window closes, stepping the calendar
       // by the billing interval - a monthly plan renewing on the 5th charges
@@ -3042,7 +3040,7 @@ export class ReportsService {
       }),
       this.prisma.client.subscription.findMany({
         where: memberAtLocation(locationId),
-        select: { status: true, canceledAt: true, updatedAt: true },
+        select: CHAIN_SELECT,
       }),
     ]);
 
@@ -3060,7 +3058,7 @@ export class ReportsService {
     }
 
     const cancelled = emptyBuckets(win, win.zone);
-    for (const sub of subscriptions) {
+    for (const sub of joinFollowed(subscriptions)) {
       const at = churnMoment(sub);
       if (!at || at < win.start || at >= win.end) {
         continue;
@@ -3103,10 +3101,10 @@ export class ReportsService {
   private async retentionAndChurn(win: ReportWindow, locationId?: string): Promise<ReportRow[]> {
     const subscriptions = await this.prisma.client.subscription.findMany({
       where: memberAtLocation(locationId),
-      select: { status: true, createdAt: true, canceledAt: true, updatedAt: true },
+      select: CHAIN_SELECT,
     });
 
-    const churnedAt = subscriptions.map((sub) => ({ sub, at: churnMoment(sub) }));
+    const churnedAt = joinFollowed(subscriptions).map((sub) => ({ sub, at: churnMoment(sub) }));
 
     /** Churn over the `days` ending at `end`, or null when nobody was live at its start. */
     const rollingChurn = (end: Date, days: number): number | null => {
@@ -3192,7 +3190,7 @@ export class ReportsService {
           status: s.values.membershipStatuses[view.status] ?? view.status,
           lastVisit: last ? isoDate(last, win.zone) : null,
           daysSince: last ? Math.floor((now.getTime() - last.getTime()) / DAY_MS) : null,
-          expiresOn: view.current ? isoDate(view.current.currentPeriodEnd, win.zone) : null,
+          expiresOn: view.expiresAt ? isoDate(view.expiresAt, win.zone) : null,
           renewal: view.nextRenewal
             ? isoDate(view.nextRenewal, win.zone)
             : (s.values.membershipStatuses[view.status] ?? view.status),
@@ -3225,6 +3223,7 @@ export class ReportsService {
         status: { in: [...LIVE_SUB_STATUSES] },
         currentPeriodStart: { lte: now },
         currentPeriodEnd: { gte: now, lt: until },
+        ...nothingBoughtNextWhere(now),
         ...memberAtLocation(locationId),
       },
       select: {
@@ -3294,7 +3293,7 @@ export class ReportsService {
           : view.current
             ? isoDate(view.current.createdAt, win.zone)
             : null,
-        expiresOn: view.current ? isoDate(view.current.currentPeriodEnd, win.zone) : null,
+        expiresOn: view.expiresAt ? isoDate(view.expiresAt, win.zone) : null,
         lastVisit: last ? isoDate(last, win.zone) : null,
         visits: member._count.checkIns,
         value: view.current?.priceAmount ?? null,
@@ -4022,6 +4021,18 @@ const RETENTION_GROUP_ORDER: readonly RetentionGroup[] = [
   'noVisit',
 ];
 
+/** What {@link joinFollowed} and {@link churnMoment} read of a subscription. */
+const CHAIN_SELECT = {
+  memberId: true,
+  planId: true,
+  status: true,
+  createdAt: true,
+  canceledAt: true,
+  updatedAt: true,
+  currentPeriodStart: true,
+  currentPeriodEnd: true,
+} as const;
+
 /** One subscription as the member reports read it. */
 interface MemberSubscription {
   status: SubscriptionStatus;
@@ -4099,19 +4110,30 @@ function memberSelect(win: ReportWindow) {
 function assessMembership(
   member: Pick<MemberView, 'joinedAt' | 'subscriptions'>,
   now: Date,
-): { status: MembershipStatusKey; current: MemberSubscription | null; nextRenewal: Date | null } {
+): {
+  status: MembershipStatusKey;
+  current: MemberSubscription | null;
+  nextRenewal: Date | null;
+  /** When it runs out, what is bought to follow it included. */
+  expiresAt: Date | null;
+} {
   const held = member.subscriptions.filter((sub) => LIVE_SUB_STATUSES.includes(sub.status));
   // One bought for a later day speaks for the member only when none has begun.
   const live = held.find((sub) => sub.currentPeriodStart <= now) ?? held[0];
   const current = live ?? member.subscriptions[0] ?? null;
-  if (!current) return { status: 'none', current: null, nextRenewal: null };
+  if (!current) return { status: 'none', current: null, nextRenewal: null, expiresAt: null };
 
-  const renews = !current.cancelAtPeriodEnd && current.status !== SubscriptionStatus.TRIAL;
-  const daysLeft = (current.currentPeriodEnd.getTime() - now.getTime()) / DAY_MS;
+  const expiresAt = live ? runsUntil(live, held) : current.currentPeriodEnd;
+  /** The one whose end is the end: the last bought to follow, or the current itself. */
+  const last =
+    held.find((sub) => sub.currentPeriodEnd.getTime() === expiresAt.getTime()) ?? current;
+
+  const renews = !last.cancelAtPeriodEnd && last.status !== SubscriptionStatus.TRIAL;
+  const daysLeft = (expiresAt.getTime() - now.getTime()) / DAY_MS;
   const nextRenewal =
     renews &&
     (current.status === SubscriptionStatus.ACTIVE || current.status === SubscriptionStatus.PAST_DUE)
-      ? current.currentPeriodEnd
+      ? expiresAt
       : null;
 
   let status: MembershipStatusKey;
@@ -4135,7 +4157,7 @@ function assessMembership(
         status = 'new';
       else status = 'active';
   }
-  return { status, current, nextRenewal };
+  return { status, current, nextRenewal, expiresAt };
 }
 
 /** The retention group a member belongs to, if any - see {@link membersAtRisk}. */

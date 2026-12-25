@@ -5,7 +5,9 @@ import { parseFulfilment } from '../payments/order-fulfilment';
 import {
   AlreadySubscribedError,
   applyRenewal,
+  joinFollowed,
   nextManualPeriod,
+  runsUntil,
   startSubscription,
   type RenewalClient,
   type SubscriptionStartClient,
@@ -128,6 +130,53 @@ describe('applyRenewal', () => {
 
     expect(issued).toBeNull();
     expect(issue).not.toHaveBeenCalled();
+  });
+});
+
+describe('a plan bought again to follow itself', () => {
+  const at = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
+  const link = (from: string, to: string, over: Record<string, unknown> = {}) => ({
+    memberId: 'm1',
+    planId: 'p1' as string | null,
+    status: SubscriptionStatus.ACTIVE as SubscriptionStatus,
+    createdAt: at('2026-01-01'),
+    currentPeriodStart: at(from),
+    currentPeriodEnd: at(to),
+    ...over,
+  });
+
+  it('reads as one unbroken membership, and nothing else does', () => {
+    const first = link('2026-01-01', '2026-02-01', { status: SubscriptionStatus.EXPIRED });
+    const second = link('2026-02-01', '2026-03-01', { createdAt: at('2026-01-20') });
+    const third = link('2026-03-01', '2026-04-01', { createdAt: at('2026-01-21') });
+    const gap = link('2026-05-01', '2026-06-01');
+    const otherPlan = link('2026-04-01', '2026-05-01', { planId: 'p2' });
+    const otherMember = link('2026-04-01', '2026-05-01', { memberId: 'm2' });
+    const joined = joinFollowed([third, gap, otherPlan, first, otherMember, second]);
+    expect(joined).toHaveLength(4);
+    expect(joined[0]).toMatchObject({
+      status: SubscriptionStatus.ACTIVE,
+      createdAt: first.createdAt,
+      currentPeriodStart: first.currentPeriodStart,
+      currentPeriodEnd: third.currentPeriodEnd,
+    });
+  });
+
+  it('is paused while the one in force is', () => {
+    const [joined] = joinFollowed([
+      link('2026-01-01', '2026-02-01', { status: SubscriptionStatus.FROZEN }),
+      link('2026-02-01', '2026-03-01'),
+    ]);
+    expect(joined!.status).toBe(SubscriptionStatus.FROZEN);
+  });
+
+  it('runs until the last one with no gap before it', () => {
+    const now = link('2026-01-01', '2026-02-01');
+    const next = link('2026-02-01', '2026-03-01');
+    const later = link('2026-03-05', '2026-04-05');
+    const ended = link('2026-03-01', '2026-04-01', { status: SubscriptionStatus.CANCELED });
+    expect(runsUntil(now, [later, next, ended, now])).toEqual(next.currentPeriodEnd);
+    expect(runsUntil(now, [now])).toEqual(now.currentPeriodEnd);
   });
 });
 
