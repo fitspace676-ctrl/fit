@@ -103,12 +103,18 @@ export function PosBoard({
   paymentMethods,
   receipt,
   initialMember,
+  initialMembership = null,
+  initialStart = null,
 }: {
   intakeConfig: MemberIntakeConfig | null;
   paymentMethods: GymPaymentMethod[];
   receipt: GymReceiptSettings;
   /** Attached on arrival when the till was opened from this member's page. */
   initialMember: PosMemberRow | null;
+  /** The plan to put in the cart for that member, when they were just added with one. */
+  initialMembership?: PosMembershipRow | null;
+  /** The start day chosen with that plan (`YYYY-MM-DD`). */
+  initialStart?: string | null;
 }) {
   const addItem = usePosCart((state) => state.addItem);
   const setMember = usePosCart((state) => state.setMember);
@@ -124,6 +130,8 @@ export function PosBoard({
 
   const [selectedMember, setSelectedMember] = useState<PosMemberRow | null>(null);
   const [isPaying, setIsPaying] = useState(false);
+  /** The start day the add-member form asked for; it belongs to that one sale. */
+  const [plannedStart, setPlannedStart] = useState<string | null>(null);
   const productSearchRef = useRef<HTMLInputElement>(null);
   const memberSearchRef = useRef<HTMLInputElement>(null);
 
@@ -223,20 +231,28 @@ export function PosBoard({
     (member: PosMemberRow | null) => {
       setSelectedMember(member);
       setMember(member?.id);
+      setPlannedStart(null);
     },
     [setMember],
   );
 
   useEffect(() => {
     if (!initialMember) return;
+    if (initialMembership) {
+      // An unfinished cart must not be charged to the member just added.
+      clear();
+      onAddMembership(initialMembership);
+    }
     onSelectMember(initialMember);
+    if (initialMembership) setPlannedStart(initialStart);
     // Consumed: the next sale on this till must not start with the same member.
     window.history.replaceState(null, '', window.location.pathname);
-  }, [initialMember, onSelectMember]);
+  }, [initialMember, initialMembership, initialStart, clear, onAddMembership, onSelectMember]);
 
   const resetSale = useCallback(() => {
     clear();
     setSelectedMember(null);
+    setPlannedStart(null);
     setIsPaying(false);
   }, [clear]);
 
@@ -267,7 +283,7 @@ export function PosBoard({
       <Card padding="none" xstyle={styles.productPane}>
         <ProductGrid
           searchRef={productSearchRef}
-          initialCatalogue={initialMember ? 'services' : 'memberships'}
+          initialCatalogue={initialMember && !initialMembership ? 'services' : 'memberships'}
           onAdd={onAdd}
           onAddMembership={onAddMembership}
           onAddService={onAddService}
@@ -307,6 +323,7 @@ export function PosBoard({
       {isPaying ? (
         <PosPayment
           member={selectedMember}
+          plannedStart={plannedStart}
           methods={paymentMethods}
           receipt={receipt}
           onClose={() => setIsPaying(false)}

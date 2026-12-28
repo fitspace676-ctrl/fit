@@ -14,7 +14,7 @@ import { getServerSession } from '@/lib/session';
 import { memberIntakeConfig } from '@/lib/member-intake';
 import { fetchGymSettings, fetchMemberIntake, fetchPaymentMethods } from '@/lib/api';
 import { Icon } from '@/components/ui';
-import { fetchPosMemberAction } from './actions';
+import { fetchPosMemberAction, fetchPosMembershipAction } from './actions';
 import { PosBoard } from '@/components/pos/pos-board';
 
 export const metadata: Metadata = {
@@ -152,9 +152,9 @@ const styles = stylex.create({
 export default async function PosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ member?: string }>;
+  searchParams: Promise<{ member?: string; plan?: string; start?: string }>;
 }) {
-  const { member: memberId } = await searchParams;
+  const { member: memberId, plan: planId, start } = await searchParams;
   const t = await getTranslations('admin.pos');
   const session = await getServerSession();
   const canSell = session !== null && roleHasPermission(session.role, Permission.PosAccess);
@@ -177,14 +177,16 @@ export default async function PosPage({
   // One settings round trip serves the whole till. Falling back to schema defaults
   // keeps the POS usable if it fails: every payment method accepted, the add-member
   // drawer asking for the built-in fields. A dead settings call must not close the desk.
-  const [settings, methodList, intake, initialMember] = await Promise.all([
+  const [settings, methodList, intake, initialMember, initialMembership] = await Promise.all([
     fetchGymSettings().catch(() => null),
     fetchPaymentMethods().catch(() => null),
     // Read from its own route: `/gyms/settings` is owner-only, so the front desk
     // would otherwise always get the default form, whatever the owner configured.
     canAddMember ? fetchMemberIntake().catch(() => null) : null,
-    // Opened from a member's page to sell them a pack.
+    // Opened from a member's page to sell them a pack, or from the add-member form
+    // to take the payment for the plan chosen there.
     memberId ? fetchPosMemberAction(memberId) : null,
+    memberId && planId ? fetchPosMembershipAction(planId) : null,
   ]);
 
   // The till's add-member drawer hosts the roster's own form, so it needs the same
@@ -234,6 +236,8 @@ export default async function PosPage({
         paymentMethods={paymentMethods}
         receipt={receipt}
         initialMember={initialMember}
+        initialMembership={initialMembership}
+        initialStart={start ?? null}
       />
     </div>
   );

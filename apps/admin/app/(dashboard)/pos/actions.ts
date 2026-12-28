@@ -7,6 +7,7 @@ import {
   recordPosSaleSchema,
   roleHasPermission,
   sendReceiptSchema,
+  type AdminSubscriptionPlanRow,
   type HeldMemberships,
   type PosProductRow,
   type MemberStanding,
@@ -367,7 +368,15 @@ export interface PosMembershipRow {
 /** Every plan at once (the contract's ceiling) — a gym has a handful, filtered in memory. */
 const MEMBERSHIP_RESULT_LIMIT = 100;
 
-/** Days per renewal cadence, for the card's duration badge. */
+function toPosMembership(plan: AdminSubscriptionPlanRow): PosMembershipRow {
+  return {
+    id: plan.id,
+    name: plan.name,
+    priceAmount: plan.priceAmount,
+    currency: plan.currency,
+    durationDays: approximatePlanPeriodDays(plan.interval, plan.intervalCount),
+  };
+}
 
 /**
  * The gym's sellable memberships for the POS catalogue — its **active** subscription
@@ -390,19 +399,22 @@ export async function fetchPosMembershipsAction(): Promise<ActionResult<PosMembe
     return {
       ok: true,
       // Only the plans the gym offers at the till; the billing board keeps the rest.
-      data: data
-        .filter((plan) => plan.visiblePos)
-        .map((plan) => ({
-          id: plan.id,
-          name: plan.name,
-          priceAmount: plan.priceAmount,
-          currency: plan.currency,
-          durationDays: approximatePlanPeriodDays(plan.interval, plan.intervalCount),
-        })),
+      data: data.filter((plan) => plan.visiblePos).map(toPosMembership),
     };
   } catch (error) {
     return { ok: false, error: toMessage(error) };
   }
+}
+
+/** One active plan by id, for a till opened to sell it; `null` when it cannot be sold. */
+export async function fetchPosMembershipAction(id: string): Promise<PosMembershipRow | null> {
+  if (!(await sessionHas(Permission.BillingRead))) return null;
+  return fetchSubscriptionPlans({ limit: MEMBERSHIP_RESULT_LIMIT, status: 'ACTIVE' })
+    .then(({ data }) => {
+      const plan = data.find((entry) => entry.id === id);
+      return plan ? toPosMembership(plan) : null;
+    })
+    .catch(() => null);
 }
 
 /** A catalogue service as the POS Services tab renders it. */

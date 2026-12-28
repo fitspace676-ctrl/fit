@@ -566,12 +566,15 @@ const styles = stylex.create({
  */
 export function PosPayment({
   member,
+  plannedStart = null,
   methods,
   receipt,
   onClose,
   onCompleted,
 }: {
   member: PosMemberRow | null;
+  /** The start day already chosen for the membership (`YYYY-MM-DD`), offered first. */
+  plannedStart?: string | null;
   /** The gym's active payment methods, in till order. */
   methods: GymPaymentMethod[];
   receipt: GymReceiptSettings;
@@ -636,10 +639,13 @@ export function PosPayment({
     any: heldUntilDay !== null && heldUntilDay >= today,
   });
   /** The start the operator chose; the usual one until they do. */
-  const [pickedChoice, setPickedChoice] = useState<MembershipStartChoice | null>(null);
+  const startsLater = plannedStart !== null && plannedStart > today;
+  const [pickedChoice, setPickedChoice] = useState<MembershipStartChoice | null>(
+    startsLater ? 'DATE' : null,
+  );
   const startChoice = pickedChoice ?? startChoices[0]!;
   /** The day picked by the operator; empty while the earliest possible one stands. */
-  const [pickedStart, setPickedStart] = useState('');
+  const [pickedStart, setPickedStart] = useState(startsLater ? plannedStart : '');
   const renewFromDay = held?.renewal ? gymDay(held.renewal.from) : null;
   // A plan still held cannot start before it ends, so its end is the earliest day.
   const earliestStart = renewFromDay && renewFromDay > today ? renewFromDay : today;
