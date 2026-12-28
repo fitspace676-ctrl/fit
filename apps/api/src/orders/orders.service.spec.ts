@@ -12,7 +12,7 @@ import type { LoyaltyPointsService } from '../loyalty/loyalty-points.service';
 import type { SubscriptionEnrollmentService } from '../subscriptions/subscription-enrollment.service';
 import type { PromoRedemptionService } from '../marketing/promo-redemption.service';
 import type { AutomationExecutorService } from '../automation/automation-executor.service';
-import { OrdersService, utcDayRange } from './orders.service';
+import { membershipCharge, OrdersService, utcDayRange } from './orders.service';
 
 /** The automation executor — dispatch is fire-and-forget, so tests read its calls. */
 function automationStub() {
@@ -110,10 +110,12 @@ function branchStockStore(products: unknown[]) {
 }
 
 /** Enrolment stub — the membership-sale tests assert against its calls. */
+const SOLD = { subscription: { id: 'sub-1' }, invoice: { id: 'inv-1' } };
+
 function enrollmentStub(
-  enrollMember = vi.fn().mockResolvedValue({}),
+  sellToMember = vi.fn().mockResolvedValue(SOLD),
 ): SubscriptionEnrollmentService {
-  return { enrollMember } as unknown as SubscriptionEnrollmentService;
+  return { sellToMember } as unknown as SubscriptionEnrollmentService;
 }
 
 const input: SendReceiptInput = {
@@ -204,7 +206,9 @@ function setup(over?: {
   );
   const branchStock = branchStockStore(over?.productFindMany ?? []);
   const packCreate = vi.fn((_args: unknown) => Promise.resolve({ id: 'cp-1' }));
+  const invoiceUpdateMany = vi.fn((_args: unknown) => Promise.resolve({ count: 1 }));
   const tx = {
+    invoice: { updateMany: invoiceUpdateMany },
     creditPack: { create: packCreate },
     order: { create: orderCreate, findFirst: saleOrderFindFirst },
     location: { findFirst: defaultLocationFindFirst },
@@ -250,7 +254,7 @@ function setup(over?: {
       $transaction,
     },
   } as unknown as TenantPrismaService;
-  const enrollMember = over?.enrollMember ?? vi.fn().mockResolvedValue({});
+  const enrollMember = over?.enrollMember ?? vi.fn().mockResolvedValue(SOLD);
   const enrollment = enrollmentStub(enrollMember);
   const { automation, dispatchForGym } = automationStub();
   return {
@@ -268,6 +272,7 @@ function setup(over?: {
       automation,
     ),
     enrollMember,
+    invoiceUpdateMany,
     sendReceiptEmail,
     findUnique,
     gymFindFirst,
@@ -647,14 +652,59 @@ describe('OrdersService.recordSale', () => {
 
   it('enrols the member on the plan when the sale carries one', async () => {
     const { service, enrollMember, orderCreate } = setup();
+    const plan = { name: 'Gold', quantity: 1, unitPrice: 800, amount: 800 };
 
-    await service.recordSale({ ...saleInput, planId: 'plan-1' });
+    await service.recordSale({
+      ...saleInput,
+      receipt: { ...saleInput.receipt, items: [plan], discountTotal: 200, total: 600 },
+      planId: 'plan-1',
+    });
 
     expect(enrollMember).toHaveBeenCalledWith('mem-1', 'plan-1', {
       renewFrom: undefined,
       startDate: undefined,
+      charged: 600,
     });
     expect(orderCreate).toHaveBeenCalled();
+  });
+
+  it('ties the membership invoice to the order, then announces the payment', async () => {
+    const { service, invoiceUpdateMany, dispatchForGym } = setup();
+
+    await service.recordSale({ ...saleInput, planId: 'plan-1' });
+
+    expect(invoiceUpdateMany).toHaveBeenCalledWith({
+      where: { id: 'inv-1' },
+      data: { orderId: 'order-1' },
+    });
+    expect(dispatchForGym).toHaveBeenCalledWith('gym-1', 'payment_received', {
+      entityId: 'inv-1',
+      entityType: 'invoice',
+    });
+  });
+
+  it('sells a free trial, which has no invoice to tie', async () => {
+    const enrollMember = vi.fn().mockResolvedValue({ ...SOLD, invoice: null });
+    const { service, invoiceUpdateMany, orderCreate } = setup({ enrollMember });
+
+    await service.recordSale({ ...saleInput, planId: 'plan-1' });
+
+    expect(orderCreate).toHaveBeenCalled();
+    expect(invoiceUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses an archived service before the member is enrolled', async () => {
+    const { service, enrollMember } = setup({ services: [{ id: 'svc-1', status: 'ARCHIVED' }] });
+    const line = { ...saleInput.receipt.items[0]!, productId: null, serviceId: 'svc-1' };
+
+    await expect(
+      service.recordSale({
+        ...saleInput,
+        receipt: { ...saleInput.receipt, items: [...saleInput.receipt.items, line] },
+        planId: 'plan-1',
+      }),
+    ).rejects.toThrow('archived');
+    expect(enrollMember).not.toHaveBeenCalled();
   });
 
   it('enrols before taking the money, so a refused enrolment leaves no payment', async () => {
@@ -677,6 +727,36 @@ describe('OrdersService.recordSale', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(enrollMember).not.toHaveBeenCalled();
     expect(orderCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe('membershipCharge', () => {
+  const line = (name: string, amount: number, ids = {}) => ({
+    name,
+    quantity: 1,
+    unitPrice: amount,
+    amount,
+    ...ids,
+  });
+
+  it('takes the cart discount off the membership', () => {
+    expect(membershipCharge([line('Gold', 50000)], 45000)).toBe(45000);
+  });
+
+  it('leaves out what was sold with it and shares the discount between them', () => {
+    const lines = [line('Card', 2000, { productId: 'p1' }), line('Gold', 18000)];
+    expect(membershipCharge(lines, 20000)).toBe(18000);
+    expect(membershipCharge(lines, 10000)).toBe(9000);
+  });
+
+  it('does not take a pack of sessions for the membership', () => {
+    const lines = [line('10 sessions', 30000), line('Gold', 18000)];
+    expect(membershipCharge(lines, 48000, '10 sessions')).toBe(18000);
+  });
+
+  it('is nothing for a sale given away, and unknown without a membership line', () => {
+    expect(membershipCharge([line('Gold', 0)], 0)).toBe(0);
+    expect(membershipCharge([line('Card', 2000, { productId: 'p1' })], 2000)).toBeUndefined();
   });
 });
 

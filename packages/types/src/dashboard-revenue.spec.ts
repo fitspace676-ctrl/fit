@@ -14,7 +14,7 @@ function response() {
     projectionWindow: '7',
     currency: 'GEL',
     kpis: { totalRevenue: 120_00, mrr: 80_00, revenuePerMember: 40_00, outstandingTotal: 15_00 },
-    revenueOverTime: [{ label: '2026-08-01', recurring: 80_00, oneOff: 40_00 }],
+    revenueOverTime: [{ label: '2026-08-01', value: 120_00 }],
     mrrOverTime: [{ label: '2026-08-01', value: 80_00 }],
     projected: {
       total: 60_00,

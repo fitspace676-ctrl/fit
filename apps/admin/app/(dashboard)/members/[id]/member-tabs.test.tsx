@@ -230,7 +230,9 @@ describe('the same plan bought twice', () => {
       </NextIntlClientProvider>,
     );
     fireEvent.click(screen.getByRole('tab', { name: 'Membership' }));
-    expect(screen.getByText(/holds 2 memberships; the last one ends Aug 1, 2026/)).toBeVisible();
+    expect(
+      screen.getByText(/^1 active, 1 upcoming memberships; the last one ends Aug 1, 2026/),
+    ).toBeVisible();
     expect(screen.getByText('Ends Jul 1, 2026, then the next one starts')).toBeVisible();
     expect(screen.getByText(/starts Jul 1, 2026, ends Aug 1, 2026/)).toBeVisible();
   });

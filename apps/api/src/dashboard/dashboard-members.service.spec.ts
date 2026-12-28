@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { InvoiceStatus, PaymentStatus, Role, SubscriptionStatus } from '@fit/db';
+import { PaymentStatus, Role, SubscriptionStatus } from '@fit/db';
 import type { DashboardMembersQuery } from '@fit/types';
 import { DashboardMembersService } from './dashboard-members.service';
 import type { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
@@ -57,7 +57,6 @@ function setup(
     subscriptions?: unknown[];
     paymentsTotal?: number;
     paymentsRefunded?: number;
-    invoicesTotal?: number;
     memberCount?: number;
   } = {},
   locales: GymLocaleService = stubLocale(),
@@ -73,15 +72,11 @@ function setup(
       refundedAmount: rows.paymentsRefunded ?? null,
     },
   });
-  const invoiceFindMany = vi.fn().mockResolvedValue({
-    _sum: { amount: rows.invoicesTotal ?? null },
-  });
   const prisma = {
     client: {
       gymMember: { findMany: memberFindMany, count: memberCount },
       subscription: { findMany: subscriptionFindMany },
       payment: { aggregate: paymentFindMany },
-      invoice: { aggregate: invoiceFindMany },
     },
   } as unknown as TenantPrismaService;
 
@@ -91,7 +86,6 @@ function setup(
     memberCount,
     subscriptionFindMany,
     paymentFindMany,
-    invoiceFindMany,
   };
 }
 
@@ -242,30 +236,17 @@ describe('DashboardMembersService.get — retention', () => {
 describe('DashboardMembersService.get — LTV', () => {
   afterEach(() => vi.clearAllMocks());
 
-  it('sums member payments and subscription invoices over the member count', async () => {
+  it('divides what members paid, net of refunds, by the member count', async () => {
     const { service } = setup({
       memberCount: 2,
       paymentsTotal: 10_000,
       paymentsRefunded: 1_000,
-      invoicesTotal: 5_000,
     });
 
     const result = await service.get(QUERY);
 
-    // (10_000 - 1_000) + 5_000 = 14_000 over 2 members.
-    expect(result.kpis.avgLtv).toBe(7_000);
-  });
-
-  // An admin-raised invoice may name an order that ALSO has a captured payment.
-  // Counting both would count that money twice, so the invoice read filters
-  // `orderId: null` — assert the filter, since the double-count is invisible in
-  // a total that happens to look plausible.
-  it('reads only invoices with no linked order', async () => {
-    const { service, invoiceFindMany } = setup();
-    await service.get(QUERY);
-
-    const args = invoiceFindMany.mock.calls[0]?.[0] as { where: Record<string, unknown> };
-    expect(args.where).toMatchObject({ orderId: null, status: InvoiceStatus.PAID });
+    // 10_000 - 1_000 = 9_000 over 2 members.
+    expect(result.kpis.avgLtv).toBe(4_500);
   });
 
   // Guest and walk-in revenue belongs to no member's lifetime.
@@ -296,16 +277,6 @@ describe('DashboardMembersService.get — LTV', () => {
       where: { order: Record<string, unknown> };
     };
     expect(args.where.order).toMatchObject({ member: { deletedAt: null } });
-  });
-
-  it('excludes PAID invoices of trashed members from the LTV numerator', async () => {
-    const { service, invoiceFindMany } = setup();
-    await service.get(QUERY);
-
-    const args = invoiceFindMany.mock.calls[0]?.[0] as {
-      where: Record<string, unknown>;
-    };
-    expect(args.where).toMatchObject({ member: { deletedAt: null } });
   });
 });
 
@@ -449,13 +420,12 @@ describe('DashboardMembersService.get — LTV at scale', () => {
   afterEach(() => vi.clearAllMocks());
 
   it('asks Postgres for the sums rather than for the rows', async () => {
-    const { service, paymentFindMany, invoiceFindMany } = setup();
+    const { service, paymentFindMany } = setup();
     await service.get(QUERY);
 
     expect(paymentFindMany.mock.calls[0]?.[0]).toMatchObject({
       _sum: { amount: true, refundedAmount: true },
     });
-    expect(invoiceFindMany.mock.calls[0]?.[0]).toMatchObject({ _sum: { amount: true } });
     // No `select` and no `take`: an aggregate returns one row whatever the size
     // of the table, which is the whole point.
     expect(paymentFindMany.mock.calls[0]?.[0]).not.toHaveProperty('select');
@@ -523,7 +493,7 @@ describe('DashboardMembersService.get — the branch filter', () => {
   // by another population's size — a wrong average, not a smaller one. Both halves
   // therefore take the member hop.
   it('narrows the LTV numerator by the BUYER, so it matches its denominator', async () => {
-    const { service, paymentFindMany, invoiceFindMany } = setup();
+    const { service, paymentFindMany } = setup();
 
     await service.get({ ...QUERY, locationId: 'loc_1' });
 
@@ -531,12 +501,5 @@ describe('DashboardMembersService.get — the branch filter', () => {
     const paymentOrder = wheres(paymentFindMany)[0]?.order as Record<string, unknown> | undefined;
     expect(paymentOrder).not.toHaveProperty('locationId');
     expect(paymentOrder?.member).toMatchObject({ locationId: 'loc_1' });
-
-    // The invoice half keeps `orderId: null` as its double-count guard — which is
-    // exactly why it takes the member hop too: that set has no order to reach a
-    // branch through, and a relation filter on one would match nothing.
-    expect(wheres(invoiceFindMany)[0]).not.toHaveProperty('order');
-    expect(wheres(invoiceFindMany)[0]?.orderId).toBeNull();
-    expect(wheres(invoiceFindMany)[0]?.member).toMatchObject({ locationId: 'loc_1' });
   });
 });

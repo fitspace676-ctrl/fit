@@ -1924,6 +1924,7 @@ export class ReportsService {
             location: { select: { name: true } },
             payment: {
               select: {
+                status: true,
                 method: true,
                 provider: true,
                 createdAt: true,
@@ -1941,13 +1942,21 @@ export class ReportsService {
     return invoices.map((invoice) => {
       const settled =
         invoice.status === InvoiceStatus.PAID || invoice.status === InvoiceStatus.REFUNDED;
-      const paid = settled ? invoice.amount : 0;
+      // Paid is money received: an invoice marked paid with no payment behind it
+      // counts as nothing.
+      const received =
+        invoice.order?.payment?.status === PaymentStatus.CAPTURED ||
+        invoice.order?.payment?.status === PaymentStatus.REFUNDED;
+      const paid = settled && received ? invoice.amount : 0;
       // The desk's words for the raw states: a failed charge is overdue whatever
       // its date; a pending one is overdue past its due date, upcoming before it,
       // and simply unpaid when it never had one.
       let status: string;
-      if (invoice.status === InvoiceStatus.PAID) status = s.values.invoiceStatuses.paid ?? 'Paid';
-      else if (invoice.status === InvoiceStatus.REFUNDED) {
+      if (invoice.status === InvoiceStatus.PAID) {
+        status = received
+          ? (s.values.invoiceStatuses.paid ?? 'Paid')
+          : (s.values.invoiceStatuses.noPayment ?? 'No payment');
+      } else if (invoice.status === InvoiceStatus.REFUNDED) {
         status = s.values.invoiceStatuses.refunded ?? 'Refunded';
       } else if (invoice.status === InvoiceStatus.CANCELLED) {
         status = s.values.invoiceStatuses.cancelled ?? 'Cancelled';
@@ -1965,14 +1974,13 @@ export class ReportsService {
         (orderItems ||
           invoice.description ||
           (s.values.invoiceTypes[invoice.type] ?? invoice.type));
-      // A till or shop sale carries its payment; a subscription charge is
-      // collected online and has no payment row of its own.
+      // How it was paid; a subscription still owed is one to be paid online.
       const method = invoice.order?.payment
         ? paymentLabel(s, invoice.order.payment)
-        : invoice.subscription
+        : invoice.subscription && !settled
           ? s.values.channelOnline
           : '';
-      const paidAt = settled ? (invoice.order?.payment?.createdAt ?? invoice.issuedAt) : null;
+      const paidAt = paid > 0 ? (invoice.order?.payment?.createdAt ?? null) : null;
       return {
         invoice: invoice.number,
         member: invoice.member
@@ -1983,10 +1991,7 @@ export class ReportsService {
         dueDate: invoice.dueDate ? isoDate(invoice.dueDate, win.zone) : null,
         amount: invoice.amount,
         paid,
-        outstanding:
-          invoice.status === InvoiceStatus.REFUNDED || invoice.status === InvoiceStatus.CANCELLED
-            ? 0
-            : invoice.amount - paid,
+        outstanding: settled || invoice.status === InvoiceStatus.CANCELLED ? 0 : invoice.amount,
         status,
         method,
         paidAt: paidAt ? isoDate(paidAt, win.zone) : null,

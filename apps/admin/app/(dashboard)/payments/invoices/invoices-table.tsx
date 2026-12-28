@@ -2,7 +2,12 @@
 
 import { useState, useTransition } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { georgianInvoiceDescription, type AdminInvoiceRow, type InvoiceStatus } from '@fit/types';
+import {
+  georgianInvoiceDescription,
+  invoiceDiscount,
+  type AdminInvoiceRow,
+  type InvoiceStatus,
+} from '@fit/types';
 import { Badge, Card, type BadgeTone } from '@fit/ui-kit';
 import { Icon, useToast } from '@/components/ui';
 import { adminPath } from '@/lib/base-path';
@@ -124,6 +129,7 @@ export function InvoicesTable({
             {invoices.map((invoice) => {
               const unpaid = invoice.status === 'PENDING' || invoice.status === 'FAILED';
               const overdue = unpaid && isOverdue(invoice.dueDate);
+              const discount = invoiceDiscount(invoice);
               return (
                 <tr
                   key={invoice.id}
@@ -187,6 +193,14 @@ export function InvoicesTable({
                   </td>
                   <td className={`${TD_CLASS} text-right font-mono tabular-nums`}>
                     {formatPrice(invoice.amount, invoice.currency, locale)}
+                    {discount ? (
+                      <span className="block whitespace-nowrap text-[11px] text-ink-500 dark:text-ink-400">
+                        {t('table.discount', {
+                          price: formatPrice(discount.price, invoice.currency, locale),
+                          percent: discount.percent,
+                        })}
+                      </span>
+                    ) : null}
                   </td>
                   <td className={`${TD_CLASS} text-right`}>
                     <div className="inline-flex items-center gap-1">

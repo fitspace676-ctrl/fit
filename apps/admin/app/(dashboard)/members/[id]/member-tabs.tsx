@@ -7,6 +7,7 @@ import * as stylex from '@stylexjs/stylex';
 import {
   staffFreezeSubscriptionSchema,
   extendSubscriptionSchema,
+  invoiceDiscount,
   MAX_START_DAYS_AHEAD,
   type CreditPackSummary,
   type MemberActivity,
@@ -19,6 +20,7 @@ import { Badge, Button, Card, Dialog, Field, Meter, TextareaField } from '@fit/u
 import { Icon, useToast, type IconName } from '@/components/ui';
 import { MarkPaidButton } from '../../payments/invoices/mark-paid-button';
 import { adminPath } from '@/lib/base-path';
+import { useHeldText } from '@/lib/held-memberships';
 import { useTheme } from '@/components/theme/theme-provider';
 import {
   addMemberNoteAction,
@@ -1030,6 +1032,7 @@ function shownPlans(member: MemberDetail): (MemberCurrentPlan | null)[] {
 /** Says outright that the member holds more than one membership, and until when. */
 function HeldNote({ member, t, locale }: { member: MemberDetail; t: T; locale: string }) {
   const timeZone = useGymTimeZone();
+  const heldText = useHeldText();
   const held = (member.currentPlans ?? []).filter((plan) => !plan.periodEnded);
   if (held.length < 2) return null;
   const until = held.reduce(
@@ -1038,7 +1041,14 @@ function HeldNote({ member, t, locale }: { member: MemberDetail; t: T; locale: s
   );
   return (
     <p {...stylex.props(styles.frozenPill)}>
-      {t('detail.heldCount', { count: held.length, date: formatDate(until, locale, timeZone) })}
+      {t('detail.heldCount', {
+        held: heldText({
+          heldCount: held.length,
+          heldFrozen: held.filter((plan) => !plan.upcoming && plan.status === 'FROZEN').length,
+          heldUpcoming: held.filter((plan) => plan.upcoming).length,
+        }),
+        date: formatDate(until, locale, timeZone),
+      })}
     </p>
   );
 }
@@ -1908,6 +1918,20 @@ function PaymentsPanel({ member, t, locale }: { member: MemberDetail; t: T; loca
   );
 }
 
+/** The price before the discount, for an invoice that was sold with one. */
+function InvoiceDiscount({ invoice, t }: { invoice: MemberDetail['invoices'][number]; t: T }) {
+  const discount = invoiceDiscount(invoice);
+  if (!discount) return null;
+  return (
+    <p {...stylex.props(styles.rowSub)}>
+      {t('detail.invoiceDiscount', {
+        price: formatAmount(discount.price, invoice.currency),
+        percent: discount.percent,
+      })}
+    </p>
+  );
+}
+
 /** Invoices — the member's numbered invoices (status + PDF download), newest first. */
 function InvoicesPanel({
   member,
@@ -1938,6 +1962,7 @@ function InvoicesPanel({
                     {formatDate(invoice.issuedAt, locale)} ·{' '}
                     {t(`detail.invoiceStatus.${invoice.status}`)}
                   </p>
+                  <InvoiceDiscount invoice={invoice} t={t} />
                 </div>
                 {canMarkPaid && invoice.payable ? <MarkPaidButton invoice={invoice} /> : null}
                 {/* Download proxy is a root-relative admin route handler, not a data

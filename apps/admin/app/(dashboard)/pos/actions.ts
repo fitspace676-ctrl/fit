@@ -7,6 +7,7 @@ import {
   recordPosSaleSchema,
   roleHasPermission,
   sendReceiptSchema,
+  type HeldMemberships,
   type PosProductRow,
   type MemberStanding,
   type MemberRow,
@@ -51,7 +52,7 @@ export interface PosCategoryRow {
  * the member profile doesn't carry an avatar yet (lands with T4.3) — but the
  * field is on the contract so the UI and a later API can agree without a change.
  */
-export interface PosMemberRow {
+export interface PosMemberRow extends HeldMemberships {
   id: string;
   name: string;
   phone: string | null;
@@ -63,8 +64,6 @@ export interface PosMemberRow {
    * operator actually has to answer, and a name and a phone alone cannot.
    */
   planName: string | null;
-  /** How many memberships they hold, the ones bought for later included. */
-  heldCount?: number;
   /** ISO instant the last of them ends. */
   heldUntil?: string | null;
   /** Unsettled invoices, summed — the till's "owes" badge; `null` when clear. */
@@ -122,6 +121,8 @@ function toPosMember(row: MemberRow): PosMemberRow {
     photoUrl: null,
     planName: row.plan?.name ?? row.planName,
     heldCount: row.plan?.heldCount,
+    heldFrozen: row.plan?.heldFrozen,
+    heldUpcoming: row.plan?.heldUpcoming,
     heldUntil: row.plan?.heldUntil,
     outstanding: row.outstanding,
     kind: row.kind,

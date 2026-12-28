@@ -17,6 +17,7 @@
 
 import { z } from 'zod';
 import type { StaffRole } from './staff';
+import type { HeldMemberships } from './subscriptions';
 
 /**
  * A member's standing within the gym, mirroring the Prisma `GymMemberStatus`
@@ -185,7 +186,7 @@ export type ExportMembersQuery = z.infer<typeof exportMembersQuerySchema>;
  * "paused" / "overdue" / a lari price), and `color` a hex swatch for the row dot.
  * `null` when the member holds no live subscription.
  */
-export interface MemberPlan {
+export interface MemberPlan extends HeldMemberships {
   /** Catalogue plan id, or `null` for a live subscription whose plan was deleted. */
   planId: string | null;
   /** Plan name (`"No plan"` when the subscription's plan was deleted). */
@@ -204,8 +205,6 @@ export interface MemberPlan {
   color: string | null;
   /** ISO instant the membership begins when it was bought for a later day, else `null`. */
   startsAt: string | null;
-  /** How many memberships the member holds, the ones bought for later included. */
-  heldCount?: number;
   /** ISO instant the last of them ends. */
   heldUntil?: string | null;
 }
@@ -402,6 +401,8 @@ export interface MemberInvoice {
   number: string;
   /** Amount in minor currency units (tetri). */
   amount: number;
+  /** What a discount took off the price, see `invoiceDiscount`. */
+  discountAmount: number;
   currency: string;
   /** Settlement state — `PAID` / `PENDING` / `FAILED` / `REFUNDED` / `CANCELLED`. */
   status: string;

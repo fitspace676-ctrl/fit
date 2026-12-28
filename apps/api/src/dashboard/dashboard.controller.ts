@@ -139,10 +139,9 @@ export class DashboardController {
    *
    * `locationId` narrows every figure here, under TWO attributions the caller
    * should know apart: takings and the location breakdown follow the ORDER's
-   * branch (the till that rang the sale up), while the recurring stream, MRR, the
+   * branch (the till that rang the sale up), while MRR, the
    * projection and the outstanding snapshot follow the MEMBER's home branch. Both
-   * partition the gym, so `kpis.totalRevenue` — one branch's takings plus its
-   * members' recurring — is a real branch figure rather than the composite it was;
+   * partition the gym;
    * see {@link DashboardRevenueService} for the full table and the pinned spec. The
    * Zod schema `.catch`es unknown values to the defaults rather than raising a 400.
    */

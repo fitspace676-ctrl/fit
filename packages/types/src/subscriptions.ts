@@ -110,17 +110,25 @@ export const subscriptionRenewalQuerySchema = z.object({
   planId: z.string().min(1),
 });
 
+/** How many memberships a member holds now, and how many of those are not in force. */
+export interface HeldMemberships {
+  /** All of them: running, paused, and bought for later. */
+  heldCount?: number;
+  /** Of {@link heldCount}, the paused ones. */
+  heldFrozen?: number;
+  /** Of {@link heldCount}, the ones bought for later that have not begun. */
+  heldUpcoming?: number;
+}
+
 /**
  * What selling `planId` to a member who still holds it would do: they get a second
  * membership, from `from` (the end of the last one) to `until`. `null` when they do not hold it
  * and the sale starts a new membership today.
  */
-export interface SubscriptionRenewalPreview {
+export interface SubscriptionRenewalPreview extends HeldMemberships {
   renewal: { from: string; until: string } | null;
   /** When the last of the member's memberships ends, of any plan; `null` for none. */
   heldUntil: string | null;
-  /** How many memberships they hold, the ones bought for later included. */
-  heldCount?: number;
 }
 
 /** A calendar day of the gym (`YYYY-MM-DD`) a membership starts on. */

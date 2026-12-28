@@ -81,6 +81,8 @@ export interface IssueInvoiceInput {
   orderId?: string | null;
   /** Charged amount in the currency's MINOR units (cents/tetri). */
   amount: number;
+  /** What a discount took off the price to make it {@link amount}; none by default. */
+  discountAmount?: number;
   /** ISO-4217 currency, snapshotted from the charge. */
   currency: string;
   /** Settlement state; defaults to `PAID` (the stub-settled MVP charge). */
@@ -196,6 +198,7 @@ export class InvoiceService {
         year,
         seq,
         amount: input.amount,
+        discountAmount: input.discountAmount ?? 0,
         currency: input.currency,
         status: input.status ?? InvoiceStatus.PAID,
         type: input.type ?? InvoiceType.OTHER,
