@@ -9,15 +9,19 @@ import { usePathname } from 'next/navigation';
  * wordmark rises in beneath it, holds, and the overlay lifts away to reveal
  * the page. Chosen from three directions by a judged design round.
  *
- * Timeline (ms from first paint), kept short so the page's own content (the
- * hero, and with it the Largest Contentful Paint) is not held back:
- *   0-220     the F mark assembles from its two vector halves: the upper
- *             piece glides in from the right, the lower from the left, 50ms
+ * Timeline (ms from the first style pass). Long enough to be watched, short
+ * enough not to keep the visitor waiting; at 620ms in total (Nov 2026) the logo
+ * stood whole for barely 150ms and the splash read as a flicker:
+ *   0-250     blank canvas: the clock starts before the first frame reaches
+ *             the screen, so a slow load eats this and not the build.
+ *   250-1200  the F mark assembles from its two vector halves: the upper
+ *             piece glides in from the right, the lower from the left, 150ms
  *             apart, on an ease-out with no overshoot.
- *   280-420   a thin light glint sweeps across the assembled mark.
- *   290-430   the mark settles to its lockup size.
- *   310-430   the brand wordmark rises in from a mask.
- *   490-610   the logo lifts and fades; the overlay is clipped away upward,
+ *   1100-1600 a thin light glint sweeps across the assembled mark.
+ *   1150-1600 the mark settles to its lockup size.
+ *   1200-1650 the brand wordmark rises in from a mask.
+ *   1650-1900 the full lockup holds.
+ *   1900-2320 the logo lifts and fades; the overlay is clipped away upward,
  *             led by a 1px brand-gradient edge with a soft shadow under it.
  *
  * It plays on the homepage only; every other page opens straight away.
@@ -29,8 +33,8 @@ import { usePathname } from 'next/navigation';
  * lockup shows still, then fades.
  */
 
-const TOTAL_MS = 620;
-const REDUCED_MS = 400;
+const TOTAL_MS = 2340;
+const REDUCED_MS = 1000;
 
 /** Long, soft ease-out (expo-like): fast start, no overshoot, no bounce. */
 const GLIDE = 'cubic-bezier(.16,1,.3,1)';
@@ -43,18 +47,18 @@ const F_TOP = '207,0 791,0 653,185 314,185 237,297 0,299';
 const F_BOTTOM = '237,297 717,297 592,455 387,455 187,742 72,538';
 
 const CSS = `
-.fcl { clip-path: inset(0 0 0 0); animation: fcl-lift 112ms cubic-bezier(.76,0,.24,1) 498ms both, fcl-gone 1ms linear 612ms both; }
-.fcl-stack { animation: fcl-stack-out 84ms cubic-bezier(.5,0,.75,0) 490ms both; }
-.fcl-mark { animation: fcl-settle 140ms cubic-bezier(.65,0,.35,1) 290ms both; }
-.fcl-p { animation: fcl-in 220ms ${GLIDE} both; will-change: transform, opacity; }
-.fcl-top    { --fx: 180px;  --fy: -40px; animation-delay: 0ms; }
-.fcl-bottom { --fx: -180px; --fy: 40px;  animation-delay: 50ms; }
-.fcl-shine { animation: fcl-shine 140ms cubic-bezier(.4,0,.2,1) 280ms both; }
-.fcl-word { animation: fcl-rise 120ms ${GLIDE} 310ms both; }
+.fcl { clip-path: inset(0 0 0 0); animation: fcl-lift 400ms cubic-bezier(.76,0,.24,1) 1920ms both, fcl-gone 1ms linear 2330ms both; }
+.fcl-stack { animation: fcl-stack-out 300ms cubic-bezier(.5,0,.75,0) 1900ms both; }
+.fcl-mark { animation: fcl-settle 450ms cubic-bezier(.65,0,.35,1) 1150ms both; }
+.fcl-p { animation: fcl-in 800ms ${GLIDE} both; will-change: transform, opacity; }
+.fcl-top    { --fx: 180px;  --fy: -40px; animation-delay: 250ms; }
+.fcl-bottom { --fx: -180px; --fy: 40px;  animation-delay: 400ms; }
+.fcl-shine { animation: fcl-shine 500ms cubic-bezier(.4,0,.2,1) 1100ms both; }
+.fcl-word { animation: fcl-rise 450ms ${GLIDE} 1200ms both; }
 /* Wordmark line from the supplied 989 × 288 full logo. */
 .fcl-word span { display: block; width: 200px; height: 35px; background-repeat: no-repeat; background-size: 300px auto; background-position: -100px -27px; }
 html.fcl-seen .fcl, html.fcl-seen .fcl-edge { display: none; }
-.fcl-edge { animation: fcl-edge 112ms cubic-bezier(.76,0,.24,1) 498ms both, fcl-gone 1ms linear 612ms both; }
+.fcl-edge { animation: fcl-edge 400ms cubic-bezier(.76,0,.24,1) 1920ms both, fcl-gone 1ms linear 2330ms both; }
 .fcl-edge::before {
   content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
   background: linear-gradient(90deg, transparent, #2f7896 25%, #286982 50%, #1f4a72 75%, transparent);
@@ -90,13 +94,13 @@ html.fcl-seen .fcl, html.fcl-seen .fcl-edge { display: none; }
    thread, and a phone still busy rendering the page can stall it mid-way,
    leaving the overlay over the landing. Opacity runs on the compositor. */
 @media (max-width: 767px) {
-  .fcl { animation: fcl-fade 76ms ease-out 498ms both, fcl-gone 1ms linear 576ms both; }
+  .fcl { animation: fcl-fade 300ms ease-out 1950ms both, fcl-gone 1ms linear 2260ms both; }
   .fcl-edge { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .fcl-stack, .fcl-mark, .fcl-p, .fcl-shine, .fcl-word { animation: none; }
   .fcl-shine, .fcl-edge { display: none; }
-  .fcl { animation: fcl-fade 120ms linear 200ms both, fcl-gone 1ms linear 330ms both; }
+  .fcl { animation: fcl-fade 240ms linear 700ms both, fcl-gone 1ms linear 950ms both; }
 }
 `;
 
