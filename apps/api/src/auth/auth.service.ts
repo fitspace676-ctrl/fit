@@ -171,6 +171,8 @@ interface SignInAccount {
   emailVerifiedAt: Date | null;
   isSuperAdmin: boolean;
   credentials: StoredCredential[];
+  /** The gyms where this account is a working trainer (see {@link isTrainerAccount}). */
+  memberships?: { gymId: string }[];
 }
 
 /** The projection that fills a {@link SignInAccount}. */
@@ -189,6 +191,15 @@ const SIGN_IN_ACCOUNT_SELECT = {
       phone: true,
       gym: { select: { slug: true, name: true, status: true } },
     },
+  },
+  memberships: {
+    where: {
+      role: Role.TRAINER,
+      status: GymMemberStatus.ACTIVE,
+      archivedAt: null,
+      deletedAt: null,
+    },
+    select: { gymId: true },
   },
 } satisfies Prisma.UserSelect;
 
@@ -213,6 +224,25 @@ function ownCredential(account: SignInAccount): StoredCredential | null {
     return null;
   }
   return account.credentials.find((c) => c.gymId === realm.gymId) ?? null;
+}
+
+/**
+ * Whether this is the staff account of a trainer who works at its gym, and can
+ * sign in (its address is verified).
+ *
+ * The one staff role a sign-in with no audience prefers over the same person's
+ * member account: the mobile app sends no audience and has a trainer's view, so
+ * a trainer whose one password opens both accounts must land there. The app has
+ * no screens for the other staff roles, so for them the member account still wins.
+ */
+function isTrainerAccount(account: SignInAccount): boolean {
+  const realm = parseRealm(account.realm);
+  return (
+    realm?.kind === 'gym' &&
+    realm.audience === 'staff' &&
+    Boolean(ownCredential(account)?.emailVerifiedAt) &&
+    (account.memberships ?? []).some((membership) => membership.gymId === realm.gymId)
+  );
 }
 
 /** The single `401` every password failure collapses to. */
@@ -1454,14 +1484,16 @@ export class AuthService {
    *
    *   • On a gym host (`gymSlug` from the body, else `tenantSlug` from the host):
    *     that gym's account in the requested `audience`, or, with no audience (a
-   *     client from before the split), its member account first and its staff
-   *     account second. Nothing else: a Downtown password typed on Riverside's
+   *     client from before the split, or the mobile app), its member account first
+   *     and its staff account second, except that a trainer's staff account wins
+   *     when the password opens both. Nothing else: a Downtown password typed on Riverside's
    *     site is a `401`, and so is a staff password typed with `audience:
    *     'member'`. A super-admin may still use the platform password on a gym
    *     host (any audience but `member`) and gets the tenant-less session.
    *   • With no gym named at all (the mobile app, `app.<root>`): the password is
    *     checked against every account in the audience (no audience: member and
-   *     staff, member preferred within a gym) in a live gym. One gym matched
+   *     staff, member preferred within a gym unless the staff one is a trainer's)
+   *     in a live gym. One gym matched
    *     signs in there; several answer `409 GYM_SELECTION_REQUIRED` listing
    *     *only the gyms the password unlocked*, so the client can ask which one
    *     and sign in again naming it. A super-admin's platform password wins when
@@ -1595,7 +1627,12 @@ export class AuthService {
 
     const realms = gym ? signInRealms(gym.id, audience) : [];
     const slots = audience ? 1 : 2;
-    const attempts: { hash: string | null; match: AccountMatch | null; slot: number }[] = [];
+    const attempts: {
+      hash: string | null;
+      match: AccountMatch | null;
+      slot: number;
+      trainer?: boolean;
+    }[] = [];
     // One attempt per account in the slot, and one dummy for an empty slot. An
     // address has at most one account per slot; a phone number may have several.
     const NO_ACCOUNT = [undefined];
@@ -1606,6 +1643,7 @@ export class AuthService {
         const credential = account ? ownCredential(account) : null;
         attempts.push({
           slot: index,
+          trainer: account ? isTrainerAccount(account) : false,
           hash: credential?.passwordHash ?? null,
           match:
             account && credential
@@ -1632,6 +1670,12 @@ export class AuthService {
     const first = unlocked[0];
     if (!first) {
       return null;
+    }
+    // No audience named and the password opens a trainer's staff account: that one,
+    // even when the same password opens their member account too.
+    const trainer = audience ? undefined : unlocked.find((attempt) => attempt.trainer);
+    if (trainer) {
+      return trainer.match;
     }
     // A phone number can sit on several accounts of one realm (a member who
     // registered twice), and one password can open more than one of them. An
@@ -1673,7 +1717,8 @@ export class AuthService {
         }
         return [{ account, credential, audience: realm.audience }];
       })
-      // Member accounts first, so a gym where both match lands on the member one.
+      // Member accounts first, so a gym where both match lands on the member one
+      // (a trainer's staff account excepted, see below).
       .sort((a, b) => Number(a.audience === 'staff') - Number(b.audience === 'staff'));
     const candidates = withPassword.filter((c) => c.credential.gym.status === GymStatus.ACTIVE);
 
@@ -1726,7 +1771,13 @@ export class AuthService {
         held.audience === candidate.audience &&
         !held.credential.emailVerifiedAt &&
         candidate.credential.emailVerifiedAt;
-      if (!held || better) {
+      // As on a named gym: with no audience, a trainer's staff account wins.
+      const trainer =
+        !audience &&
+        held !== undefined &&
+        !isTrainerAccount(held.account) &&
+        isTrainerAccount(candidate.account);
+      if (!held || better || trainer) {
         byGym.set(candidate.credential.gymId, candidate);
       }
     });

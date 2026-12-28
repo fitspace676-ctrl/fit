@@ -1816,6 +1816,58 @@ describe('AuthService', () => {
       expect(ctx.issueTokenPair).toHaveBeenCalledWith('user-dm', expect.anything());
     });
 
+    describe('one password on a trainer staff account and on their member account', () => {
+      const trainerAccount = (
+        overrides: Partial<StoredCredential> = {},
+        gymId = 'gym-downtown',
+      ) => ({
+        ...gymAccount('user-ds', 'downtown', 'staff', 'same-hash', overrides),
+        memberships: [{ gymId }],
+      });
+      const member = gymAccount('user-dm', 'downtown', 'member', 'same-hash');
+
+      beforeEach(() => {
+        passwords({ 'same-hash': 'supersecret' });
+        membership(ctx, { hasAny: true, hasActive: true });
+        ctx.gymMemberFindMany.mockResolvedValue([scopeMembership('downtown', Role.TRAINER)]);
+      });
+
+      it('with no audience, signs in the trainer on a named gym and with none named', async () => {
+        ctx.findMany.mockResolvedValue([member, trainerAccount()]);
+
+        await ctx.service.login(VALID_LOGIN, 'downtown');
+        await ctx.service.login(VALID_LOGIN);
+
+        expect(ctx.issueTokenPair).toHaveBeenCalledTimes(2);
+        for (const n of [1, 2]) {
+          expect(ctx.issueTokenPair).toHaveBeenNthCalledWith(
+            n,
+            'user-ds',
+            expect.objectContaining({ role: Role.TRAINER }),
+          );
+        }
+      });
+
+      it("audience 'member' (the member website) still opens the member account", async () => {
+        ctx.findMany.mockResolvedValue([member, trainerAccount()]);
+
+        await ctx.service.login({ ...VALID_LOGIN, audience: 'member' }, 'downtown');
+
+        expect(ctx.issueTokenPair).toHaveBeenCalledWith('user-dm', expect.anything());
+      });
+
+      it('an unverified trainer account, or a trainer elsewhere, does not win', async () => {
+        for (const staff of [
+          trainerAccount({ emailVerifiedAt: null }),
+          trainerAccount({}, 'gym-riverside'),
+        ]) {
+          ctx.findMany.mockResolvedValue([member, staff]);
+          await ctx.service.login(VALID_LOGIN, 'downtown');
+          expect(ctx.issueTokenPair).toHaveBeenLastCalledWith('user-dm', expect.anything());
+        }
+      });
+    });
+
     it('spends the same KDF work on a gym host whether or not any account exists', async () => {
       // No audience: the member slot, the staff slot and the super-admin slot.
       ctx.findMany.mockResolvedValue([]);
