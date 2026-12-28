@@ -396,6 +396,23 @@ describe('per-gym, per-audience accounts (integration)', () => {
       });
       const shared = await h.auth.login({ email: EMAIL, password: DOWNTOWN_PASSWORD }, 'downtown');
       expect(claimsOf(shared.accessToken)).toMatchObject({ sub: downtownMember });
+
+      // Unless the staff account is a trainer's: the app opens on their view.
+      const setStaff = (data: { role?: Role; status?: GymMemberStatus }) =>
+        prisma.gymMember.updateMany({ where: { userId: downtownStaff, gymId: downtownId }, data });
+      await setStaff({ role: Role.TRAINER });
+      for (const slug of ['downtown', undefined]) {
+        const trainer = await h.auth.login({ email: EMAIL, password: DOWNTOWN_PASSWORD }, slug);
+        expect(claimsOf(trainer.accessToken)).toMatchObject({
+          sub: downtownStaff,
+          role: Role.TRAINER,
+        });
+      }
+
+      // A trainer who no longer works there is a member again.
+      await setStaff({ status: GymMemberStatus.SUSPENDED });
+      const former = await h.auth.login({ email: EMAIL, password: DOWNTOWN_PASSWORD }, 'downtown');
+      expect(claimsOf(former.accessToken)).toMatchObject({ sub: downtownMember });
     });
 
     it('with no gym named, the staff password signs in only without a member audience', async () => {
