@@ -4,7 +4,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { en, ka } from '@fit/i18n';
 import { gymMemberIntakeSettingsSchema, updateMemberSchema } from '@fit/types';
 import { MemberForm, type MemberFormInitial } from './member-form';
-import { createMemberAction, updateMemberAction } from './actions';
+import { createMemberAction, listActivePlanOptionsAction, updateMemberAction } from './actions';
 
 /**
  * The console's active branch, as the top-bar switcher reports it. Hoisted so the
@@ -51,7 +51,8 @@ vi.mock('./actions', () => ({
   updateMemberAction: vi.fn(() => Promise.resolve({ ok: true, data: { id: 'm-1' } })),
   listActivePlanOptionsAction: vi.fn(() => Promise.resolve([])),
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push }) }));
 
 /** A member already on file, enrolled from the first of the month. */
 const existing: MemberFormInitial = {
@@ -436,4 +437,38 @@ describe('MemberForm — sign-in email', () => {
       expect(screen.queryByRole('alert')).toBeNull();
     },
   );
+});
+
+describe('MemberForm, a plan chosen on create', () => {
+  afterEach(() => vi.clearAllMocks());
+
+  it('takes the new member and the plan to the till instead of enrolling them unpaid', async () => {
+    vi.mocked(listActivePlanOptionsAction).mockResolvedValueOnce([
+      {
+        id: 'plan-1',
+        name: 'Standard',
+        priceAmount: 7500,
+        currency: 'GEL',
+        interval: 'MONTH',
+        intervalCount: 1,
+      },
+    ]);
+    const onSuccess = vi.fn();
+    renderWithIntl(<MemberForm mode="create" onSuccess={onSuccess} />);
+    await screen.findByRole('option', { name: 'Standard' });
+
+    const type = (label: RegExp, value: string) =>
+      fireEvent.change(screen.getAllByLabelText(label)[0]!, { target: { value } });
+    type(/^First name|^Name/, 'Luka');
+    type(/Start date/, '2027-01-05');
+    type(/Membership plan/, 'plan-1');
+    fireEvent.submit(
+      screen.getByRole('button', { name: 'Create and take payment' }).closest('form')!,
+    );
+
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    expect(push).toHaveBeenCalledWith('/pos?member=m-1&plan=plan-1&start=2027-01-05');
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(createMemberAction).mock.calls[0]![0].planId).toBeUndefined();
+  });
 });

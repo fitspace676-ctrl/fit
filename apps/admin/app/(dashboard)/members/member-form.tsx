@@ -506,9 +506,6 @@ export function MemberForm(props: Props) {
         phone,
         status,
         ...profile,
-        // Both are '' whenever the enrolment block is hidden, so the till never
-        // silently enrols anyone in a plan its operator could not see.
-        planId: planId || undefined,
         paymentMethod: paymentMethod || undefined,
         // '' in "All locations" mode, where the API picks the gym's default branch.
         locationId: locationId || undefined,
@@ -519,7 +516,13 @@ export function MemberForm(props: Props) {
         } else setError(result.error);
         return;
       }
-      if (props.onSuccess) {
+      if (planId) {
+        // The till sells the plan, so the payment and its invoice are recorded.
+        const sale = new URLSearchParams({ member: result.data.id, plan: planId });
+        if (startDate) sale.set('start', startDate);
+        props.onSuccess?.(result.data);
+        router.push(`/pos?${sale}`);
+      } else if (props.onSuccess) {
         props.onSuccess(result.data);
         router.refresh();
       } else {
@@ -993,7 +996,10 @@ export function MemberForm(props: Props) {
             label={
               pending
                 ? t('form.saving')
-                : (submitLabel ?? (isEdit ? t('form.saveChanges') : t('form.createMember')))
+                : (submitLabel ??
+                  (isEdit
+                    ? t('form.saveChanges')
+                    : t(planId ? 'form.createAndPay' : 'form.createMember')))
             }
           />
           {props.onCancel ? (
