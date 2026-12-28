@@ -605,9 +605,7 @@
           "monthly": "Last 12 months"
         },
         "kpi": {
-          "totalRevenue": "Total revenue",
-          "takings": "Revenue",
-          "invoicedHint": "+ {amount} in invoices paid with no payment",
+          "totalRevenue": "Revenue",
           "mrr": "Recurring / mo",
           "revenuePerMember": "Per member",
           "outstandingTotal": "Outstanding"
@@ -615,11 +613,9 @@
         "kpiCaption": "{window} · revenue is captured payments, as on the overview and Sales · recurring and outstanding are current, not windowed",
         "trend": {
           "title": "Revenue over time",
-          "caption": "Captured payments against invoices settled with no payment",
-          "chartAria": "Revenue per period, captured payments against invoices settled with no payment",
-          "total": "Total",
-          "recurring": "Invoices, no payment",
-          "oneOff": "Captured payments",
+          "caption": "Payments received, net of refunds. An unpaid invoice is not revenue.",
+          "chartAria": "Payments received per period",
+          "received": "Payments received",
           "empty": "No revenue in this window."
         },
         "mrr": {
@@ -656,7 +652,7 @@
         },
         "byLocation": {
           "title": "Revenue by location",
-          "caption": "Sales & POS only. A subscription names no location.",
+          "caption": "Payments received, by the location of the sale.",
           "empty": "No located revenue in this window."
         },
         "loadError": "Couldn't load revenue.",
@@ -1261,8 +1257,7 @@
         "addNewTitle": "Add member",
         "createAndAttach": "Create & attach",
         "guestHint": "They will be added as a guest. Selling them a membership later makes them a member automatically.",
-        "heldCount": "{count, plural, one {# membership} other {# memberships}}, until {date}",
-        "heldShort": "{count, plural, one {# membership} other {# memberships}}"
+        "heldCount": "{held}, the last one ends {date}"
       },
       "cart": {
         "heading": "Cart",
@@ -1327,12 +1322,12 @@
         "promoLabel": "Promo code",
         "promoPlaceholder": "Optional",
         "alreadySubscribed": "This membership has just changed. Close this window and open it again to see the new dates.",
-        "renewal": "The member already holds {count, plural, one {# membership} other {# memberships}}. The new one is added as a separate membership and starts when the last one ends: {from} to {until}.",
+        "renewal": "The member already holds {held} {count, plural, one {membership} other {memberships}}. The new one is added as a separate membership and starts when the last one ends: {from} to {until}.",
         "packNeedsMember": "A pack is sold to a member. Choose one first.",
         "packUnavailable": "This pack is no longer on sale.",
         "startDate": "Membership start date",
         "startsOn": "The new membership starts on {date}.",
-        "heldUntil": "The member holds {count, plural, one {# membership} other {# memberships}}, until {date}.",
+        "heldUntil": "The member holds {held} {count, plural, one {membership} other {memberships}}; {count, plural, one {it} other {the last one}} ends {date}.",
         "startDateInvalid": "Pick today or a later day, within one year.",
         "startWhen": "When should it start?",
         "startChoice": {
@@ -1847,6 +1842,11 @@
       "hasSession": "The trainer has a personal session at that time: {when}. Pick another time or cancel it first."
     },
     "members": {
+      "held": {
+        "active": "{count, number} active",
+        "frozen": "{count, number} frozen",
+        "upcoming": "{count, number} upcoming"
+      },
       "list": {
         "title": "Members",
         "subtitle": "Your gym’s member roster.",
@@ -2047,6 +2047,7 @@
           "CANCELLED": "Cancelled"
         },
         "download": "Download",
+        "invoiceDiscount": "Price {price}, {percent}% off",
         "downloadInvoice": "Download invoice PDF",
         "noNotes": "No comments yet.",
         "subStarted": "Started {date}",
@@ -2170,7 +2171,7 @@
         "extendSuccess": "Membership extended until {date}",
         "extendConfirm": "Extend",
         "extendInvalid": "Enter a whole number of days from 1 to 3650 and a reason of at most 300 characters.",
-        "heldCount": "The member holds {count, plural, one {# membership} other {# memberships}}; the last one ends {date}.",
+        "heldCount": "{held} memberships; the last one ends {date}.",
         "followedOn": "Ends {date}, then the next one starts"
       },
       "memberTabs": {
@@ -4765,6 +4766,7 @@
           "status": "Status",
           "actions": "Actions"
         },
+        "discount": "Price {price}, {percent}% off",
         "overdue": "overdue",
         "view": "View",
         "viewAria": "View invoice {number}",

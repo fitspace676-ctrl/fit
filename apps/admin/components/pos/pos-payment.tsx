@@ -33,6 +33,7 @@ import {
   usePosCart,
 } from '@/stores/pos-cart-store';
 import { useGymTimeZone } from '@/components/gym-timezone';
+import { useHeldText } from '@/lib/held-memberships';
 import { usePaymentMethodText } from '@/lib/use-payment-method-text';
 import { createDateTimeFormat, defaultLocale } from '@fit/i18n';
 
@@ -578,6 +579,7 @@ export function PosPayment({
   onCompleted: () => void;
 }) {
   const t = useTranslations('admin.pos.payment');
+  const heldText = useHeldText();
   const items = usePosCart((state) => state.items);
   const total = usePosCart(selectTotal);
   const subtotal = usePosCart(selectSubtotal);
@@ -872,7 +874,11 @@ export function PosPayment({
                   ) : null}
                   {!held.renewal && heldUntilDay && heldUntilDay > today ? (
                     <p {...stylex.props(styles.heldNote)}>
-                      {t('heldUntil', { count: held.heldCount ?? 1, date: day(held.heldUntil!) })}
+                      {t('heldUntil', {
+                        count: held.heldCount ?? 1,
+                        held: heldText(held),
+                        date: day(held.heldUntil!),
+                      })}
                     </p>
                   ) : null}
                   {!startDateValid ? (
@@ -884,6 +890,7 @@ export function PosPayment({
                       {renewal
                         ? t('renewal', {
                             count: held.heldCount ?? 1,
+                            held: heldText(held),
                             from: day(renewal.from),
                             until: day(renewal.until),
                           })

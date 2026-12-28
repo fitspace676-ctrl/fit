@@ -71,6 +71,23 @@ function soldPosition(line: ReceiptLine): string | null {
   return line.productId ? encodeVariantRef(line.productId, line.variantIndex ?? null) : null;
 }
 
+/**
+ * What the member paid for the membership on a sale: its line's share of the total
+ * once the cart discount and the promo code are off, so products sold with it are not
+ * billed as membership. `undefined` (the plan's own price) when no line is one.
+ */
+export function membershipCharge(
+  lines: ReceiptLine[],
+  chargedTotal: number,
+  packName?: string,
+): number | undefined {
+  const own = lines.filter((line) => !line.productId && !line.serviceId);
+  const line = own.find((candidate) => candidate.name !== packName) ?? own[0];
+  if (!line) return undefined;
+  const sum = lines.reduce((total, { amount }) => total + amount, 0);
+  return sum > 0 ? Math.round((line.amount * chargedTotal) / sum) : 0;
+}
+
 /** Map the wire settlement method to the persisted Prisma enum. */
 const TO_DB_METHOD: Record<PaymentMethod, DbPaymentMethod> = {
   cash: DbPaymentMethod.CASH,
@@ -172,8 +189,9 @@ export class OrdersService {
    * deliberate: enrolment is the step that can legitimately refuse (a member who
    * already holds a live subscription is a `409`), and refusing before the drawer
    * opens is far better than taking payment for a membership that cannot be created.
-   * Enrolment mints its own membership invoice; revenue is counted from the captured
-   * payment, so the two do not double-count.
+   * Enrolment mints the membership's own invoice, for the amount really paid (after
+   * the discounts); the order's transaction then links it to the order, which is what
+   * keeps the reports from counting the payment and the invoice as two sums.
    *
    * The sold units also leave on-hand stock here, in the same transaction as the
    * money — a sale at the counter is no less a sale than one through the online
@@ -251,20 +269,6 @@ export class OrdersService {
       });
     }
 
-    // Enrol first — see the note above on why this precedes the payment.
-    if (planId && memberId) {
-      const { subscription } = await this.enrollment.enrollMember(memberId, planId, {
-        renewFrom: input.renewFrom,
-        startDate: input.startDate,
-      });
-      if (input.renewFrom) {
-        void this.automation.dispatchForGym(gymId, AutomationTriggerType.membership_renewed, {
-          entityId: subscription.id,
-          entityType: 'subscription',
-        });
-      }
-    }
-
     // A service line must name an ACTIVE service of this gym. Resolved once for
     // every distinct id on the receipt; the tenant-scoped client makes another
     // gym's service simply not found.
@@ -290,10 +294,6 @@ export class OrdersService {
       }
     }
 
-    // The order, its lines, and the payment are written in one transaction so a
-    // partial sale can never land. `gymId` is stamped by the tenant extension at
-    // runtime and passed explicitly here to satisfy the create input's static type
-    // (mirroring the other tenant-scoped writes).
     // A till sale mixes catalogues: memberships when a plan was rung up, retail
     // otherwise. The code is checked against whichever it is, so a products-only
     // code cannot discount a membership sold at the desk.
@@ -312,11 +312,33 @@ export class OrdersService {
     const promoDiscount = promo?.discount ?? 0;
     const chargedTotal = receipt.total - promoDiscount;
 
+    // Enrol before the money is recorded, once nothing else can refuse the sale — see
+    // the note above. The invoice carries what the member pays, not the plan's price.
+    let invoice: { id: string } | null = null;
+    if (planId && memberId) {
+      const sold = await this.enrollment.sellToMember(memberId, planId, {
+        renewFrom: input.renewFrom,
+        startDate: input.startDate,
+        charged: membershipCharge(receipt.items, chargedTotal, pack?.name),
+      });
+      invoice = sold.invoice;
+      if (input.renewFrom) {
+        void this.automation.dispatchForGym(gymId, AutomationTriggerType.membership_renewed, {
+          entityId: sold.subscription.id,
+          entityType: 'subscription',
+        });
+      }
+    }
+
     // Who rang this sale, resolved before the transaction opens so the lookup does
     // not hold a write transaction open (same reason the promo is resolved above).
     const soldById = await this.currentStaffId();
     const actor = this.tenant.userId ?? null;
 
+    // The order, its lines, and the payment are written in one transaction so a
+    // partial sale can never land. `gymId` is stamped by the tenant extension at
+    // runtime and passed explicitly here to satisfy the create input's static type
+    // (mirroring the other tenant-scoped writes).
     const sale = await this.prisma.client.$transaction(async (tx) => {
       const order = await tx.order.create({
         data: {
@@ -363,6 +385,12 @@ export class OrdersService {
         },
         select: { id: true },
       });
+
+      // The membership's invoice belongs to this sale: without the link its money
+      // would be counted twice, once as the payment and once as the invoice.
+      if (invoice) {
+        await tx.invoice.updateMany({ where: { id: invoice.id }, data: { orderId: order.id } });
+      }
 
       if (pack && memberId) {
         await mintCreditPack(tx, {
@@ -432,6 +460,15 @@ export class OrdersService {
 
       return { orderId: order.id, paymentId: payment.id };
     });
+
+    // Announced only now that the invoice is tied to its payment, so the message can
+    // say how the member paid.
+    if (invoice) {
+      void this.automation.dispatchForGym(gymId, AutomationTriggerType.payment_received, {
+        entityId: invoice.id,
+        entityType: 'invoice',
+      });
+    }
 
     // Award loyalty points for a member's paid sale (T12.10) once the sale has
     // durably committed. Best-effort and out-of-band: the service no-ops when the

@@ -198,6 +198,18 @@ describe('InvoicePdfService', () => {
     expect(text).toContain('Premium - ყოველთვიური განახლება');
   });
 
+  it('shows the price, the discount and what was paid when the sale had one', async () => {
+    const text = visibleText(
+      await service.render({ ...BASE, amount: 31500, discountAmount: 13500 }),
+    );
+
+    expect(text).toContain('450.00 GEL');
+    expect(text).toContain('ფასდაკლება 30%');
+    expect(text).toContain('-135.00 GEL');
+    expect(text).toContain('315.00');
+    expect(visibleText(await service.render(BASE))).not.toContain('ფასდაკლება');
+  });
+
   it('is entirely in Georgian — no English labels or month names', async () => {
     const text = visibleText(await service.render(BASE));
 

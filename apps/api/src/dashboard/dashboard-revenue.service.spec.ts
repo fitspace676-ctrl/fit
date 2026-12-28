@@ -34,7 +34,6 @@ function day(offset: number): Date {
 function setup(
   rows: {
     payments?: unknown[];
-    paidInvoices?: unknown[];
     unsettled?: unknown[];
     subscriptions?: unknown[];
     locations?: number;
@@ -42,13 +41,7 @@ function setup(
   locales: GymLocaleService = stubLocale(),
 ) {
   const paymentFindMany = vi.fn().mockResolvedValue(rows.payments ?? []);
-  // The two invoice reads are distinguished by their `where.status` shape: the
-  // paid read names one status, the unsettled read names an `in` list.
-  const invoiceFindMany = vi.fn((args: { where: { status: unknown } }) =>
-    Promise.resolve(
-      args.where.status === InvoiceStatus.PAID ? (rows.paidInvoices ?? []) : (rows.unsettled ?? []),
-    ),
-  );
+  const invoiceFindMany = vi.fn().mockResolvedValue(rows.unsettled ?? []);
   const subscriptionFindMany = vi.fn().mockResolvedValue(rows.subscriptions ?? []);
   const locationCount = vi.fn().mockResolvedValue(rows.locations ?? 1);
 
@@ -80,10 +73,6 @@ function payment(over: Record<string, unknown> = {}) {
   };
 }
 
-function invoice(over: Record<string, unknown> = {}) {
-  return { amount: 50_00, currency: 'GEL', issuedAt: day(-1), ...over };
-}
-
 function subscription(over: Record<string, unknown> = {}) {
   return {
     memberId: 'm1',
@@ -113,32 +102,22 @@ describe('DashboardRevenueService', () => {
     vi.clearAllMocks();
   });
 
-  /* -- Streams --------------------------------------------------------- */
+  /* -- Revenue --------------------------------------------------------- */
 
-  // The whole double-count guard: a POS order mints a Payment AND may mint an
-  // Invoice carrying its orderId. Only `orderId: null` invoices are recurring.
-  it('reads subscription revenue with orderId null, so order invoices cannot double-count', async () => {
-    const { service, invoiceFindMany } = setup({});
-    await service.get(QUERY);
-    const paidRead = invoiceFindMany.mock.calls.find(
-      ([args]) => args.where.status === InvoiceStatus.PAID,
-    );
-    expect(paidRead?.[0]).toMatchObject({ where: { orderId: null } });
-  });
-
-  it('splits the trend into recurring and one-off, net of refunds', async () => {
-    const { service } = setup({
+  // An invoice can be raised ten times over without anybody paying it.
+  it('counts money received, net of refunds, and reads no paid invoice', async () => {
+    const { service, invoiceFindMany } = setup({
       payments: [payment({ amount: 100_00, refundedAmount: 20_00, createdAt: day(-1) })],
-      paidInvoices: [invoice({ amount: 50_00, issuedAt: day(-1) })],
+      unsettled: [{ amount: 50_00, status: InvoiceStatus.PENDING, dueDate: null }],
     });
     const result = await service.get(QUERY);
     const bucket = result.revenueOverTime.find((point) => point.label === '2026-08-06');
-    expect(bucket).toEqual({ label: '2026-08-06', recurring: 50_00, oneOff: 80_00 });
-    expect(result.kpis.totalRevenue).toBe(130_00);
-    // The headline the console shows is the overview's and Sales' money; the
-    // invoices settled with no payment row are reported beside it.
-    expect(result.kpis.takings).toBe(80_00);
-    expect(result.kpis.invoicedWithoutPayment).toBe(50_00);
+    expect(bucket).toEqual({ label: '2026-08-06', value: 80_00 });
+    expect(result.kpis.totalRevenue).toBe(80_00);
+    expect(invoiceFindMany).toHaveBeenCalledTimes(1);
+    expect(invoiceFindMany.mock.calls[0]?.[0]).toMatchObject({
+      where: { status: { in: [InvoiceStatus.PENDING, InvoiceStatus.FAILED] } },
+    });
   });
 
   // 31, not 30: `resolveWindow('30d')` opens 30x24h before a mid-day "now", and
@@ -150,7 +129,7 @@ describe('DashboardRevenueService', () => {
     expect(result.revenueOverTime).toHaveLength(31);
     expect(result.revenueOverTime[0]?.label).toBe('2026-07-08');
     expect(result.revenueOverTime[30]?.label).toBe('2026-08-07');
-    expect(result.revenueOverTime.every((p) => p.recurring === 0 && p.oneOff === 0)).toBe(true);
+    expect(result.revenueOverTime.every((p) => p.value === 0)).toBe(true);
     expect(result.mrrOverTime).toHaveLength(31);
   });
 
@@ -429,7 +408,7 @@ describe('DashboardRevenueService — the gym clock', () => {
 
     const { service: utc } = setup({ payments: [payment({ createdAt: lateNight })] });
     expect(
-      (await utc.get(QUERY)).revenueOverTime.find((p) => p.label === '2026-08-05')?.oneOff,
+      (await utc.get(QUERY)).revenueOverTime.find((p) => p.label === '2026-08-05')?.value,
     ).toBe(100_00);
 
     const { service: gym } = setup(
@@ -437,8 +416,8 @@ describe('DashboardRevenueService — the gym clock', () => {
       stubLocale('GEL', 'Asia/Tbilisi'),
     );
     const series = (await gym.get(QUERY)).revenueOverTime;
-    expect(series.find((p) => p.label === '2026-08-06')?.oneOff).toBe(100_00);
-    expect(series.find((p) => p.label === '2026-08-05')?.oneOff).toBe(0);
+    expect(series.find((p) => p.label === '2026-08-06')?.value).toBe(100_00);
+    expect(series.find((p) => p.label === '2026-08-05')?.value).toBe(0);
   });
 
   // The series must stay dense and gap-free whichever calendar it is drawn on —
@@ -506,20 +485,14 @@ describe('DashboardRevenueService.get — the branch filter', () => {
     expect(select.select?.order).toBeUndefined();
   });
 
-  // The recurring stream takes the OTHER rule — the member's home branch — but
-  // since Stage 5 reads it off `Invoice.locationId`, stamped at issue time, rather
-  // than hopping through `member`.
-  //
-  // Inverted twice now, and each inversion kept the same property: the ORDER path
-  // must never appear on an invoice read. `Invoice{PAID, orderId: null}` is exactly
-  // the set an `{ order: { is: { locationId } } }` filter cannot see, so that path
-  // is not merely unindexed here — it matches nothing at all.
-  it('narrows both invoice reads on the invoice’s own branch, never through the order', async () => {
+  // What is owed takes the OTHER rule: the member's home branch, frozen on
+  // `Invoice.locationId` at issue time. The order path must never appear here.
+  it('narrows the unsettled invoices on their own branch, never through the order', async () => {
     const { service, invoiceFindMany } = setup({});
 
     await service.get({ ...QUERY, locationId: 'loc_1' });
 
-    expect(invoiceFindMany).toHaveBeenCalledTimes(2);
+    expect(invoiceFindMany).toHaveBeenCalledTimes(1);
     for (const where of wheres(invoiceFindMany)) {
       expect(where).not.toHaveProperty('order');
       // No member hop either: the column is a SNAPSHOT of the member's branch at
@@ -528,19 +501,6 @@ describe('DashboardRevenueService.get — the branch filter', () => {
       expect(where).not.toHaveProperty('member');
       expect(where.locationId).toBe('loc_1');
     }
-  });
-
-  // The `outstanding` read MIXES order-backed and subscription invoices, so
-  // "order branch if it has one, member branch otherwise" is available and is the
-  // trap — a total whose attribution changes row by row means nothing. Pinned as
-  // ONE rule for both kinds.
-  it('uses the same rule for order-backed and subscription invoices', async () => {
-    const { service, invoiceFindMany } = setup({});
-
-    await service.get({ ...QUERY, locationId: 'loc_1' });
-
-    const [recurring, outstanding] = wheres(invoiceFindMany);
-    expect(recurring?.locationId).toEqual(outstanding?.locationId);
   });
 
   // MRR, the projection and the live-member denominator all read subscriptions,
@@ -576,30 +536,6 @@ describe('DashboardRevenueService.get — the branch filter', () => {
     expect(locationCount.mock.calls[0]?.[0]).toEqual({
       where: { status: LocationStatus.ACTIVE },
     });
-  });
-
-  // The pinned spec for the composite the register flagged. It is no longer a
-  // branch figure plus a gym-wide one: with a branch selected `totalRevenue` is
-  // that branch's takings PLUS the recurring revenue of the members homed at it.
-  // Two attributions in one sum, deliberately — both partition the gym, so the
-  // branches still add back to the gym-wide total exactly once.
-  it('totalRevenue sums this branch’s takings with its members’ recurring', async () => {
-    const { service } = setup({
-      payments: [
-        {
-          amount: 100_00,
-          refundedAmount: 0,
-          currency: 'GEL',
-          createdAt: day(-1),
-          location: { name: 'Downtown' },
-        },
-      ],
-      paidInvoices: [{ amount: 40_00, currency: 'GEL', issuedAt: day(-1) }],
-    });
-
-    const result = await service.get({ ...QUERY, locationId: 'loc_1' });
-
-    expect(result.kpis.totalRevenue).toBe(140_00);
   });
 
   it('sends no branch clause when no branch is selected', async () => {

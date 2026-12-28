@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import PDFDocument from 'pdfkit';
-import { georgianInvoiceDescription, type GymBusinessSettings } from '@fit/types';
+import { georgianInvoiceDescription, invoiceDiscount, type GymBusinessSettings } from '@fit/types';
 
 /** Everything the invoice document renders — a flat snapshot, no DB access here. */
 export interface InvoicePdfData {
@@ -14,6 +14,8 @@ export interface InvoicePdfData {
   description: string;
   /** Charged amount in the currency's MINOR units (cents/tetri). */
   amount: number;
+  /** What a discount took off the price, MINOR units; the line shows the price before it. */
+  discountAmount?: number;
   /** ISO-4217 currency, snapshotted from the charge. */
   currency: string;
   /** Issuing gym's display name (the "Issued by" party). */
@@ -222,7 +224,8 @@ export class InvoicePdfService {
     y += 14;
 
     const description = georgianInvoiceDescription(data.description) || 'აბონემენტის გადასახადი';
-    const money = formatMoney(data.amount, data.currency);
+    const discount = invoiceDiscount(data);
+    const money = formatMoney(discount?.price ?? data.amount, data.currency);
     doc.fillColor(INK).font(FONT_BODY).fontSize(11);
     const descriptionHeight = doc.heightOfString(description, { width: descriptionWidth });
     doc.text(description, left, y, { width: descriptionWidth });
@@ -231,6 +234,15 @@ export class InvoicePdfService {
       .fontSize(11)
       .text(money, amountX, y + 1, { width: amountWidth, align: 'right', lineBreak: false });
     y += Math.max(descriptionHeight, 14) + 14;
+    if (discount) {
+      const off = formatMoney(data.discountAmount ?? 0, data.currency);
+      doc.fillColor(INK_SECONDARY).font(FONT_BODY).fontSize(11);
+      doc.text(`ფასდაკლება ${discount.percent}%`, left, y, { width: descriptionWidth });
+      doc
+        .font(FONT_MONO)
+        .text(`-${off}`, amountX, y + 1, { width: amountWidth, align: 'right', lineBreak: false });
+      y += 28;
+    }
     hairline(doc, left, right, y);
     y += 24;
 

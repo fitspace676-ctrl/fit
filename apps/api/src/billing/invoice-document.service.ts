@@ -29,6 +29,7 @@ const INVOICE_PDF_SELECT = {
   issuedAt: true,
   description: true,
   amount: true,
+  discountAmount: true,
   currency: true,
   pdfUrl: true,
   gym: { select: { name: true, settings: true } },
@@ -90,6 +91,7 @@ export class InvoiceDocumentService {
       issuedAt: invoice.issuedAt,
       description: invoice.description,
       amount: invoice.amount,
+      discountAmount: invoice.discountAmount,
       currency: invoice.currency,
       gymName: invoice.gym.name,
       // Settings → Business info, printed under the gym name. Read at render time

@@ -41,12 +41,9 @@ const TILE_LOOK: Record<(typeof TILES)[number], { icon: IconName }> = {
  */
 function tileSeries(key: (typeof TILES)[number], data: DashboardRevenueResponse) {
   switch (key) {
-    // The tile IS this series' sum over the window: the captured-payment stream
-    // when the API splits it out (see `RevenueKpiStrip`), else both streams.
+    // The tile IS this series' sum over the window.
     case 'totalRevenue':
-      return data.kpis.takings === undefined
-        ? data.revenueOverTime.map((p) => p.recurring + p.oneOff)
-        : data.revenueOverTime.map((p) => p.oneOff);
+      return data.revenueOverTime.map((p) => p.value);
     // The tile IS this series' last point.
     case 'mrr':
       return data.mrrOverTime.map((p) => p.value);
@@ -75,17 +72,11 @@ export function RevenueKpiStrip({
       caption={t('kpiCaption', { window: windowLabel ?? t(`window.${granularity}`) })}
       tiles={TILES.map((key, i) => {
         const series = tileSeries(key, data);
-        const takings = key === 'totalRevenue' ? kpis.takings : undefined;
-        const invoiced = kpis.invoicedWithoutPayment ?? 0;
         return {
           icon: TILE_LOOK[key].icon,
           art: i === 0 ? ('c-coins' as const) : undefined,
-          label: takings === undefined ? t(`kpi.${key}`) : t('kpi.takings'),
-          value: money.format((takings ?? kpis[key]) / 100),
-          hint:
-            takings !== undefined && invoiced > 0
-              ? t('kpi.invoicedHint', { amount: money.format(invoiced / 100) })
-              : undefined,
+          label: t(`kpi.${key}`),
+          value: money.format(kpis[key] / 100),
           sparkline: series && <Sparkline values={series} onFill={i === 0} />,
         };
       })}

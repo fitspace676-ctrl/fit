@@ -71,24 +71,6 @@ export type DashboardRevenueQuery = z.infer<typeof dashboardRevenueQuerySchema>;
 /* -------------------------------------------------------------------------- */
 
 /**
- * One bucket of the revenue trend, split by stream.
- *
- * The two are disjoint by construction: `recurring` counts subscription invoices
- * (`orderId: null`) and `oneOff` counts captured order payments, so no money
- * movement lands in both. Kept as two numbers rather than one total because they
- * move for different reasons and are fixed by different actions.
- */
-export const revenueStreamPointSchema = z.object({
-  /** Bucket start, `YYYY-MM-DD`. */
-  label: z.string(),
-  /** Subscription charges settled in this bucket. */
-  recurring: z.number(),
-  /** Till, shop and session-pack takings, net of refunds. */
-  oneOff: z.number(),
-});
-export type RevenueStreamPoint = z.infer<typeof revenueStreamPointSchema>;
-
-/**
  * The tab's four headline figures, all in MINOR units.
  *
  * Two are windowed and two are not, which the strip's caption states rather than
@@ -97,19 +79,11 @@ export type RevenueStreamPoint = z.infer<typeof revenueStreamPointSchema>;
  * does not stop being owed because the chart is showing last week.
  */
 export const revenueKpisSchema = z.object({
-  /** `takings + invoicedWithoutPayment`. */
+  /**
+   * Money received in the window: captured payments, net of refunds, as on the
+   * overview and the Sales tab. An invoice nobody paid is never part of it.
+   */
   totalRevenue: z.number(),
-  /**
-   * Captured payments in the window, net of refunds — the same money the overview
-   * and the Sales tab count, and what the console heads this tab with. Optional
-   * only for older APIs.
-   */
-  takings: z.number().optional(),
-  /**
-   * PAID invoices with no order (membership charges settled with no payment row)
-   * issued in the window. Not in the overview's or the Sales tab's figure.
-   */
-  invoicedWithoutPayment: z.number().optional(),
   mrr: z.number(),
   revenuePerMember: z.number(),
   outstandingTotal: z.number(),
@@ -173,7 +147,7 @@ export const dashboardRevenueResponseSchema = z.object({
   currency: z.string(),
   kpis: revenueKpisSchema,
   /** Net takings per bucket, split by stream — dense. */
-  revenueOverTime: z.array(revenueStreamPointSchema),
+  revenueOverTime: z.array(reportSeriesPointSchema),
   /** Monthly value of the paid base at each bucket's start — dense. */
   mrrOverTime: z.array(reportSeriesPointSchema),
   projected: projectedRevenueSchema,

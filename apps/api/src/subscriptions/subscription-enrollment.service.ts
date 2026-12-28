@@ -24,7 +24,7 @@ import {
   type PaymentAction,
   type PaymentReturnTarget,
 } from '@fit/types';
-import { InvoiceService } from '../billing/invoice.service';
+import { InvoiceService, type IssuedInvoice } from '../billing/invoice.service';
 import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import { TenantContext } from '../common/tenant/tenant.context';
 import { addZonedDays, zonedDayStart, zonedIsoDate } from '../reports/zoned-time.util';
@@ -37,6 +37,7 @@ import {
   AlreadySubscribedError,
   MANUAL_PAY_PROVIDER,
   continueSubscription,
+  heldCounts,
   isUpcoming,
   movedPeriodEnd,
   nextManualPeriod,
@@ -56,6 +57,21 @@ const ENROLLABLE_PLAN_SELECT = {
   oneTime: true,
   trialDays: true,
 } satisfies Prisma.SubscriptionPlanSelect;
+
+/** What a staff sale of a plan may settle beyond the plan itself. */
+export interface MembershipSaleTerms {
+  /** The end of the held membership this one follows. */
+  renewFrom?: string;
+  /** The day it begins, when not today. */
+  startDate?: string;
+  /** What the member paid for it (minor units), when a discount made it less than the plan's price. */
+  charged?: number;
+}
+
+/** A sold membership and the invoice it was billed with (`null` for a free trial). */
+export interface MembershipSale extends EnrollSubscriptionResponse {
+  invoice: IssuedInvoice | null;
+}
 
 interface EnrollablePlan {
   id: string;
@@ -236,7 +252,7 @@ export class SubscriptionEnrollmentService {
     if (mode.mode === 'stub') {
       return {
         kind: 'enrolled',
-        response: await this.enroll(memberId, planId, STUB_PROVIDER, startsAt),
+        response: this.announced(await this.enroll(memberId, planId, STUB_PROVIDER, startsAt)),
       };
     }
 
@@ -244,7 +260,9 @@ export class SubscriptionEnrollmentService {
     if (plan.trialDays > 0) {
       return {
         kind: 'enrolled',
-        response: await this.enroll(memberId, planId, MANUAL_PAY_PROVIDER, startsAt),
+        response: this.announced(
+          await this.enroll(memberId, planId, MANUAL_PAY_PROVIDER, startsAt),
+        ),
       };
     }
 
@@ -329,8 +347,28 @@ export class SubscriptionEnrollmentService {
   async enrollMember(
     memberId: string,
     planId: string,
-    { renewFrom, startDate }: { renewFrom?: string; startDate?: string } = {},
+    terms: MembershipSaleTerms = {},
   ): Promise<EnrollSubscriptionResponse> {
+    return this.announced(await this.sellToMember(memberId, planId, terms));
+  }
+
+  /** Announce a committed sale's invoice, when it has one, and answer with the membership. */
+  private announced({ subscription, invoice }: MembershipSale): EnrollSubscriptionResponse {
+    if (invoice) this.invoices.announcePaid({ gymId: this.requireGymId() }, invoice);
+    return { subscription };
+  }
+
+  /**
+   * {@link enrollMember} for a sale that records its own order. The invoice comes
+   * back with the membership and is NOT announced: the till links it to the order it
+   * is about to write and announces it then, so a message about the payment can name
+   * how it was paid.
+   */
+  async sellToMember(
+    memberId: string,
+    planId: string,
+    { renewFrom, startDate, charged }: MembershipSaleTerms = {},
+  ): Promise<MembershipSale> {
     const member = await this.prisma.client.gymMember.findFirst({
       where: { id: memberId },
       select: { id: true },
@@ -342,11 +380,11 @@ export class SubscriptionEnrollmentService {
       });
     }
     if (renewFrom) {
-      const renewed = await this.renew(member.id, planId, new Date(renewFrom));
+      const renewed = await this.renew(member.id, planId, new Date(renewFrom), charged);
       if (renewed) return renewed;
     }
     const startsAt = await this.resolveStart(member.id, planId, startDate);
-    return this.enroll(member.id, planId, STUB_PROVIDER, startsAt);
+    return this.enroll(member.id, planId, STUB_PROVIDER, startsAt, charged);
   }
 
   /**
@@ -492,27 +530,26 @@ export class SubscriptionEnrollmentService {
   async previewRenewal(memberId: string, planId: string): Promise<SubscriptionRenewalPreview> {
     const plan = await this.loadEnrollablePlan(this.prisma.client, planId);
     const now = new Date();
-    const [running, last, heldCount] = await Promise.all([
+    const [running, all] = await Promise.all([
       this.latestRunning(this.prisma.client, memberId, planId, now),
-      this.prisma.client.subscription.findFirst({
+      this.prisma.client.subscription.findMany({
         where: { memberId, ...runningSubscriptionWhere(now) },
         orderBy: { currentPeriodEnd: 'desc' },
-        select: { currentPeriodEnd: true },
-      }),
-      this.prisma.client.subscription.count({
-        where: { memberId, ...runningSubscriptionWhere(now) },
+        select: { status: true, currentPeriodStart: true, currentPeriodEnd: true },
       }),
     ]);
-    const heldUntil = last?.currentPeriodEnd.toISOString() ?? null;
-    if (!running) return { renewal: null, heldUntil, heldCount };
+    const held = {
+      heldUntil: all[0]?.currentPeriodEnd.toISOString() ?? null,
+      ...heldCounts(all, now),
+    };
+    if (!running) return { renewal: null, ...held };
     const next = nextManualPeriod(running.currentPeriodEnd, plan.interval, plan.intervalCount);
     return {
       renewal: {
         from: running.currentPeriodEnd.toISOString(),
         until: next.nextPeriodEnd.toISOString(),
       },
-      heldUntil,
-      heldCount,
+      ...held,
     };
   }
 
@@ -526,7 +563,8 @@ export class SubscriptionEnrollmentService {
     memberId: string,
     planId: string,
     periodEnd: Date,
-  ): Promise<EnrollSubscriptionResponse | null> {
+    charged?: number,
+  ): Promise<MembershipSale | null> {
     const gymId = this.requireGymId();
     const renewed = await this.prisma.client.$transaction(async (tx) => {
       const plan = await this.loadEnrollablePlan(tx, planId);
@@ -547,6 +585,7 @@ export class SubscriptionEnrollmentService {
         terms,
         oneTime: plan.oneTime,
         provider: running.provider,
+        charged,
         now,
       });
       if (!next) throw this.alreadySubscribed();
@@ -558,8 +597,7 @@ export class SubscriptionEnrollmentService {
       return { row, invoice: next.invoice };
     });
     if (!renewed) return null;
-    this.invoices.announcePaid({ gymId }, renewed.invoice);
-    return { subscription: this.toEnrolled(renewed.row) };
+    return { subscription: this.toEnrolled(renewed.row), invoice: renewed.invoice };
   }
 
   /**
@@ -581,7 +619,8 @@ export class SubscriptionEnrollmentService {
     planId: string,
     provider: string = STUB_PROVIDER,
     startsAt?: Date,
-  ): Promise<EnrollSubscriptionResponse> {
+    charged?: number,
+  ): Promise<MembershipSale> {
     const gymId = this.requireGymId();
 
     const { row, invoice } = await this.prisma.client.$transaction(async (tx) => {
@@ -608,6 +647,7 @@ export class SubscriptionEnrollmentService {
           oneTime: plan.oneTime,
           trialDays: plan.trialDays,
           provider,
+          charged,
           now: new Date(),
           startsAt,
         });
@@ -626,11 +666,9 @@ export class SubscriptionEnrollmentService {
       }
     });
 
-    // Announce the first period's payment only now that the transaction committed:
-    // a rolled-back enrolment (a lost race, a failed insert) never fires it.
-    if (invoice) this.invoices.announcePaid({ gymId }, invoice);
-
-    return { subscription: this.toEnrolled(row) };
+    // Returned, not announced: the caller does it once everything it writes has
+    // committed, so a rolled-back enrolment never fires a payment message.
+    return { subscription: this.toEnrolled(row), invoice };
   }
 
   /**

@@ -23,6 +23,7 @@ import {
 import { Badge, Card, type BadgeTone } from '@fit/ui-kit';
 import { Icon } from '@/components/ui';
 import { ListPager } from '@/components/list-pager';
+import { useHeldText } from '@/lib/held-memberships';
 
 /** Debounce (ms) before a keystroke fires a new product search. */
 const SEARCH_DEBOUNCE_MS = 200;
@@ -455,7 +456,7 @@ export function ProductGrid({
   selectedMemberId: string | null;
 }) {
   const t = useTranslations('admin.pos.products');
-  const held = useTranslations('admin.pos.member');
+  const heldText = useHeldText();
   const locationId = usePosCart((state) => state.locationId);
   const itemCount = usePosCart((state) => state.items.length);
   const [catalogue, setCatalogue] = useState<Catalogue>(initialCatalogue);
@@ -909,9 +910,7 @@ export function ProductGrid({
                       </td>
                       <td {...stylex.props(styles.td, !member.planName && styles.memberMuted)}>
                         {member.planName ?? '-'}
-                        {(member.heldCount ?? 0) > 1
-                          ? ` · ${held('heldShort', { count: member.heldCount! })}`
-                          : null}
+                        {(member.heldCount ?? 0) > 1 ? ` · ${heldText(member)}` : null}
                       </td>
                       <td {...stylex.props(styles.td)}>
                         <span {...stylex.props(styles.statusWrap)}>

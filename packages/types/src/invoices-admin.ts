@@ -159,6 +159,8 @@ export interface AdminInvoiceRow {
   type: InvoiceType;
   description: string;
   amount: number;
+  /** What a discount took off the price, see {@link invoiceDiscount}. */
+  discountAmount: number;
   currency: string;
   /**
    * The branch the invoice was raised at, denormalised off `Invoice.location` —
@@ -216,6 +218,16 @@ export interface SendInvoiceEmailResponse {
   sent: boolean;
   /** The address the invoice went to. */
   to: string;
+}
+
+/** The price an invoice started from and the whole percent taken off, or null without a discount. */
+export function invoiceDiscount(invoice: {
+  amount: number;
+  discountAmount?: number;
+}): { price: number; percent: number } | null {
+  if (!invoice.discountAmount) return null;
+  const price = invoice.amount + invoice.discountAmount;
+  return { price, percent: Math.round((invoice.discountAmount * 100) / price) };
 }
 
 /**

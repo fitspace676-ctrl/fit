@@ -8,6 +8,7 @@ import { lookupPosMembersAction, type PosMemberRow } from '@/app/(dashboard)/pos
 import { createDateTimeFormat } from '@fit/i18n';
 import { useGymTimeZone } from '@/components/gym-timezone';
 import { Icon } from '@/components/ui';
+import { useHeldText } from '@/lib/held-memberships';
 import type { MemberIntakeConfig } from '@/lib/member-intake';
 import { PosAddMemberDrawer } from './pos-add-member-drawer';
 
@@ -40,6 +41,8 @@ const styles = stylex.create({
     fontWeight: 600,
     color: 'var(--color-text-primary)',
   },
+  // The end date is the point of the line, so it wraps instead of being cut off.
+  selectedHeld: { whiteSpace: 'normal' },
   selectedContact: {
     margin: 0,
     overflow: 'hidden',
@@ -239,6 +242,7 @@ export function MemberLookup({
   onSelect: (member: PosMemberRow | null) => void;
 }) {
   const t = useTranslations('admin.pos.member');
+  const heldText = useHeldText();
   const locale = useLocale();
   const timeZone = useGymTimeZone();
   const [query, setQuery] = useState('');
@@ -296,9 +300,9 @@ export function MemberLookup({
             {selectedMember.phone ?? selectedMember.email}
           </p>
           {(selectedMember.heldCount ?? 0) > 1 && selectedMember.heldUntil ? (
-            <p {...stylex.props(styles.selectedContact)}>
+            <p {...stylex.props(styles.selectedContact, styles.selectedHeld)}>
               {t('heldCount', {
-                count: selectedMember.heldCount!,
+                held: heldText(selectedMember),
                 date: createDateTimeFormat(locale, { dateStyle: 'medium', timeZone }).format(
                   new Date(selectedMember.heldUntil),
                 ),

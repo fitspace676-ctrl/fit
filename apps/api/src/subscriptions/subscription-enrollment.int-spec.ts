@@ -144,6 +144,8 @@ describe('SubscriptionEnrollmentService (integration)', () => {
       renewal: null,
       heldUntil: null,
       heldCount: 0,
+      heldFrozen: 0,
+      heldUpcoming: 0,
     });
 
     const first = await desk(() => service.enrollMember(memberId, planAId));
@@ -180,6 +182,8 @@ describe('SubscriptionEnrollmentService (integration)', () => {
     const preview = await desk(() => service.previewRenewal(memberId, planAId));
     expect(preview).toMatchObject({
       heldCount: 2,
+      heldFrozen: 0,
+      heldUpcoming: 1,
       heldUntil: second.subscription.currentPeriodEnd,
       renewal: { from: second.subscription.currentPeriodEnd },
     });
@@ -192,6 +196,25 @@ describe('SubscriptionEnrollmentService (integration)', () => {
       orderBy: { createdAt: 'asc' },
     });
     expect(invoices.map((invoice) => invoice.amount)).toEqual([12000, 15000, 15000]);
+  });
+
+  it('bills a discounted sale for what was paid and keeps the plan price for the renewal', async () => {
+    const desk = <T>(run: () => Promise<T>) => asTenant(member(gymAId, userId), run);
+    const first = await desk(() => service.sellToMember(memberId, planAId, { charged: 9000 }));
+    const next = await desk(() =>
+      service.sellToMember(memberId, planAId, {
+        renewFrom: first.subscription.currentPeriodEnd,
+        charged: 0,
+      }),
+    );
+    expect([first.subscription.priceAmount, next.subscription.priceAmount]).toEqual([12000, 12000]);
+    const billed = await Promise.all(
+      [first, next].map((sale) =>
+        prisma.invoice.findUniqueOrThrow({ where: { id: sale.invoice!.id } }),
+      ),
+    );
+    expect(billed.map((invoice) => invoice.amount)).toEqual([9000, 0]);
+    expect(billed.map((invoice) => invoice.discountAmount)).toEqual([3000, 12000]);
   });
 
   describe('a start date', () => {

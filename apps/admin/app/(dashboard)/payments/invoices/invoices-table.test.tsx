@@ -48,6 +48,7 @@ function invoiceRow(overrides: Partial<AdminInvoiceRow> = {}): AdminInvoiceRow {
     type: 'MEMBERSHIP',
     description: 'January membership',
     amount: 5000,
+    discountAmount: 0,
     currency: 'GEL',
     locationName: 'Riverside',
     issuedAt: '2026-01-05T00:00:00.000Z',

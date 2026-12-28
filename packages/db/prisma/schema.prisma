@@ -3233,6 +3233,8 @@ model Invoice {
   year           Int
   seq            Int
   amount         Int           @default(0)
+  /// What the sale took off the price, minor units: the price was `amount` plus this.
+  discountAmount Int           @default(0)
   currency       String        @default("USD")
   status         InvoiceStatus @default(PAID)
   /// The billed category (see {@link InvoiceType}). Chosen by staff on a hand-raised

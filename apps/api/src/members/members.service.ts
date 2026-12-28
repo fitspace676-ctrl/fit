@@ -100,6 +100,7 @@ import { resolveEmailLocale } from '../mail/email-locale';
 import { emailStrings } from '../mail/email-strings';
 import {
   currentFirst,
+  heldCounts,
   runsUntil,
   isUpcoming,
   runningSubscriptionWhere,
@@ -1823,7 +1824,7 @@ export class MembersService {
       currency: sub.currency,
       detail: this.planDetail(sub),
       startsAt: isUpcoming(sub, now) ? sub.currentPeriodStart.toISOString() : null,
-      heldCount: held.length,
+      ...heldCounts(held, now),
       heldUntil: heldUntil?.toISOString() ?? null,
       // Stable per-member colour from the plan id, or the brand default.
       color: sub.planId ? this.planColor(sub.planId) : (PLAN_COLORS[0] ?? null),
@@ -1987,6 +1988,7 @@ export class MembersService {
           id: true,
           number: true,
           amount: true,
+          discountAmount: true,
           currency: true,
           status: true,
           issuedAt: true,
@@ -2077,6 +2079,7 @@ export class MembersService {
       id: i.id,
       number: i.number,
       amount: i.amount,
+      discountAmount: i.discountAmount,
       currency: i.currency,
       status: i.status,
       payable: isPayableByHand(i),

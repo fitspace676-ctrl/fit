@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { GymMemberStatus, InvoiceStatus, PaymentStatus, Role, SubscriptionStatus } from '@fit/db';
+import { GymMemberStatus, PaymentStatus, Role, SubscriptionStatus } from '@fit/db';
 import {
   MEMBERSHIP_STATUSES,
   type DashboardMembersQuery,
@@ -87,10 +87,8 @@ interface MemberTimelineRow extends SubscriptionTimelineRow {
  *     halves therefore ask the same question — "what have the members who call
  *     this branch home ever paid us" — which is what a lifetime value is.
  *
- * The invoice half of that numerator keeps `orderId: null` as its double-count
- * guard; that set has no order to reach a branch through, which is exactly why the
- * member hop is the only honest path and why every invoice read in this codebase
- * now uses it.
+ * That numerator is payments only: an invoice is a document, and one can be raised
+ * without anybody paying it.
  *
  * The console's caption for this tab —
  *
@@ -118,7 +116,7 @@ export class DashboardMembersService {
     const { win, period } = resolveSegmentWindow(query, zone, now);
     const lookbackMs = RETENTION_DAYS[query.retentionWindow] * DAY_MS;
 
-    const [members, subscriptionRows, memberCount, payments, invoices] = await Promise.all([
+    const [members, subscriptionRows, memberCount, payments] = await Promise.all([
       // Joiners in the window: the same population as the overview's new-member
       // KPI (non-deleted MEMBERs by `joinedAt`), so the two figures agree.
       this.prisma.client.gymMember.findMany({
@@ -167,16 +165,6 @@ export class DashboardMembersService {
           },
         },
         _sum: { amount: true, refundedAmount: true },
-      }),
-      // `orderId: null` stops an invoice raised against an order being counted
-      // alongside that order's captured payment.
-      this.prisma.client.invoice.aggregate({
-        where: {
-          status: InvoiceStatus.PAID,
-          orderId: null,
-          ...memberAtLocation(query.locationId, { deletedAt: null }),
-        },
-        _sum: { amount: true },
       }),
     ]);
 
@@ -264,9 +252,7 @@ export class DashboardMembersService {
     /* -- Snapshots ------------------------------------------------------- */
 
     // `_sum` is null when nothing matched — worth the same as zero here.
-    const grossFromMembers = (payments._sum.amount ?? 0) - (payments._sum.refundedAmount ?? 0);
-    const fromSubscriptions = invoices._sum.amount ?? 0;
-    const lifetime = grossFromMembers + fromSubscriptions;
+    const lifetime = (payments._sum.amount ?? 0) - (payments._sum.refundedAmount ?? 0);
 
     const newSignups = members.length;
 

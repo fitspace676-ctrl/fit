@@ -228,6 +228,7 @@ const EN: ReportStrings = {
     cardPos: 'Card / POS',
     invoiceStatuses: {
       paid: 'Paid',
+      noPayment: 'No payment',
       unpaid: 'Unpaid',
       overdue: 'Overdue',
       upcoming: 'Upcoming',
@@ -1132,6 +1133,7 @@ const KA: ReportStrings = {
     cardPos: 'ბარათი / სალარო',
     invoiceStatuses: {
       paid: 'გადახდილი',
+      noPayment: 'გადახდა არ ფიქსირდება',
       unpaid: 'გადაუხდელი',
       overdue: 'ვადაგადაცილებული',
       upcoming: 'მოსალოდნელი',

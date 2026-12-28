@@ -10,6 +10,7 @@ import {
   trialBillingPeriod,
   type SubscriptionInterval,
 } from '@fit/db';
+import type { HeldMemberships } from '@fit/types';
 import type { InvoiceService, InvoiceTxClient, IssuedInvoice } from '../billing/invoice.service';
 
 /**
@@ -68,6 +69,19 @@ export function runningSubscriptionWhere(now: Date): Prisma.SubscriptionWhereInp
 /** A membership bought for a later day: paid for, not in force until its period begins. */
 export function isUpcoming(sub: { currentPeriodStart: Date }, now: Date): boolean {
   return sub.currentPeriodStart > now;
+}
+
+/** {@link HeldMemberships} of the memberships a member holds now. */
+export function heldCounts(
+  held: readonly { status: SubscriptionStatus; currentPeriodStart: Date }[],
+  now: Date,
+): Required<HeldMemberships> {
+  const begun = held.filter((sub) => !isUpcoming(sub, now));
+  return {
+    heldCount: held.length,
+    heldFrozen: begun.filter((sub) => sub.status === SubscriptionStatus.FROZEN).length,
+    heldUpcoming: held.length - begun.length,
+  };
 }
 
 /**
@@ -185,6 +199,11 @@ export interface SubscriptionStartClient extends InvoiceTxClient {
   };
 }
 
+/** What an invoice says of a period: the money paid, and what a discount took off. */
+function billed(priceAmount: number, charged = priceAmount) {
+  return { amount: charged, discountAmount: Math.max(0, priceAmount - charged) };
+}
+
 export interface StartSubscriptionInput {
   gymId: string;
   memberId: string;
@@ -194,6 +213,8 @@ export interface StartSubscriptionInput {
   /** Snapshotted terms: the price per period in MINOR units, currency and cadence. */
   priceAmount: number;
   currency: string;
+  /** What was really paid for this period when a sale discounted it; the invoice carries it. */
+  charged?: number;
   interval: SubscriptionInterval;
   /** How many `interval`s one period lasts; `1` when absent. */
   intervalCount?: number;
@@ -307,7 +328,7 @@ export async function startSubscription(
         memberId: input.memberId,
         subscriptionId,
         orderId: input.orderId ?? null,
-        amount: input.priceAmount,
+        ...billed(input.priceAmount, input.charged),
         currency: input.currency,
         type: InvoiceType.MEMBERSHIP,
         description: subscriptionInvoiceDescription(
@@ -449,6 +470,8 @@ export async function applyRenewal(
     orderId?: string | null;
     /** The terms the new period was sold on, when they may differ from its own ({@link renewalTerms}). */
     terms?: SubscriptionTerms;
+    /** What was really paid for this period when a sale discounted it; the invoice carries it. */
+    charged?: number;
     now?: Date;
   },
 ): Promise<IssuedInvoice | null> {
@@ -478,7 +501,7 @@ export async function applyRenewal(
     memberId: sub.memberId,
     subscriptionId: sub.id,
     orderId: input.orderId ?? null,
-    amount: sub.priceAmount,
+    ...billed(sub.priceAmount, input.charged),
     currency: sub.currency,
     type: InvoiceType.MEMBERSHIP,
     description: subscriptionInvoiceDescription(
@@ -510,6 +533,8 @@ export async function continueSubscription(
     oneTime: boolean;
     provider: string;
     orderId?: string | null;
+    /** What was really paid for this period when a sale discounted it; the invoice carries it. */
+    charged?: number;
     now: Date;
   },
 ): Promise<{ subscriptionId: string; periodEnd: Date; invoice: IssuedInvoice } | null> {
@@ -525,6 +550,7 @@ export async function continueSubscription(
       ...next,
       provider: input.provider,
       orderId: input.orderId,
+      charged: input.charged,
       terms,
       now,
     });
@@ -548,6 +574,7 @@ export async function continueSubscription(
       trialDays: 0,
       provider: input.provider,
       orderId: input.orderId,
+      charged: input.charged,
       now,
       startsAt: sub.currentPeriodEnd,
       renewal: true,

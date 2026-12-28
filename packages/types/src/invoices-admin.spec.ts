@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createInvoiceSchema,
   georgianInvoiceDescription,
+  invoiceDiscount,
   listAdminInvoicesQuerySchema,
 } from './invoices-admin';
 
@@ -91,6 +92,20 @@ describe('listAdminInvoicesQuerySchema', () => {
   it('refuses an empty branch rather than treating it as all branches', () => {
     expect(listAdminInvoicesQuerySchema.safeParse({ locationId: '' }).success).toBe(false);
     expect(listAdminInvoicesQuerySchema.safeParse({ locationId: '   ' }).success).toBe(false);
+  });
+});
+
+describe('invoiceDiscount', () => {
+  it('gives the price before the discount and the percent taken off', () => {
+    expect(invoiceDiscount({ amount: 31500, discountAmount: 13500 })).toEqual({
+      price: 45000,
+      percent: 30,
+    });
+    expect(invoiceDiscount({ amount: 0, discountAmount: 2000 })?.percent).toBe(100);
+  });
+
+  it('is nothing for an invoice at full price', () => {
+    expect(invoiceDiscount({ amount: 45000, discountAmount: 0 })).toBeNull();
   });
 });
 
