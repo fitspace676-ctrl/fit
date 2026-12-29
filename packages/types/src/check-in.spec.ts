@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cardScanSchema,
   checkInRowSchema,
   checkInStatsQuerySchema,
   listTodayCheckInsQuerySchema,
@@ -76,5 +77,15 @@ describe('check-in query schemas', () => {
   it('reject an empty branch rather than reading it as "every branch"', () => {
     expect(listTodayCheckInsQuerySchema.safeParse({ locationId: '' }).success).toBe(false);
     expect(checkInStatsQuerySchema.safeParse({ locationId: '' }).success).toBe(false);
+  });
+});
+
+describe('cardScanSchema', () => {
+  it('takes a card or a member, never both or neither', () => {
+    const parse = (body: object) => cardScanSchema.safeParse({ direction: 'IN', ...body }).success;
+    expect(parse({ cardNumber: '7654321' })).toBe(true);
+    expect(parse({ gymMemberId: 'gm-1' })).toBe(true);
+    expect(parse({})).toBe(false);
+    expect(parse({ cardNumber: '7654321', gymMemberId: 'gm-1' })).toBe(false);
   });
 });

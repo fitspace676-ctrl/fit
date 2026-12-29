@@ -1646,9 +1646,13 @@ export class MembersService {
 
     const search = query.search?.trim();
     if (search) {
+      // Every word must match, so a surname typed before the name finds them too.
+      const words = search
+        .split(/\s+/)
+        .map((word): Prisma.UserWhereInput => ({ name: { contains: word, mode: 'insensitive' } }));
       const user: Prisma.UserWhereInput = {
         OR: [
-          { name: { contains: search, mode: 'insensitive' } },
+          words.length === 1 ? words[0]! : { AND: words },
           { email: { contains: search, mode: 'insensitive' } },
         ],
       };

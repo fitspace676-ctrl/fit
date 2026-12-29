@@ -2473,9 +2473,9 @@ export async function recordCheckIn(input: RecordCheckInInput): Promise<RecordCh
   return unwrap<RecordCheckInResponse>(res);
 }
 
-/** `POST /admin/check-ins/card` — a card tapped on the desk's reader, for entry or exit. */
+/** `POST /admin/check-ins/card` — a card tapped at the desk, or a member found by name, for entry or exit. */
 export async function scanCard(
-  input: Pick<CardScanInput, 'cardNumber' | 'direction'> & Partial<CardScanInput>,
+  input: Pick<CardScanInput, 'direction'> & Partial<CardScanInput>,
 ): Promise<CardScanResponse> {
   const res = await fetch(`${apiBaseUrl()}/admin/check-ins/card`, {
     method: 'POST',

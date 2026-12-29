@@ -129,6 +129,25 @@ describe('CheckInService.scanCard (Postgres)', () => {
     expect(await scan('7654321', 'IN')).toMatchObject({ result: 'ENTERED' });
   });
 
+  it('records the entry and exit of a member picked by name, only in the own gym', async () => {
+    const pick = (gymMemberId: string, direction: CardScanDirection) =>
+      asTenant(state, () => service.scanCard({ gymMemberId, direction, confirm: false }));
+    expect(await pick(memberId, 'IN')).toMatchObject({
+      result: 'ENTERED',
+      member: { id: memberId },
+    });
+    expect(await pick(memberId, 'OUT')).toMatchObject({ result: 'LEFT' });
+
+    const other = await prisma.gymMember.findFirstOrThrow({ where: { id: { not: memberId } } });
+    await expect(pick(other.id, 'IN')).rejects.toMatchObject({
+      response: { code: 'MEMBER_NOT_FOUND' },
+    });
+    await prisma.gymMember.update({ where: { id: memberId }, data: { deletedAt: new Date() } });
+    await expect(pick(memberId, 'IN')).rejects.toMatchObject({
+      response: { code: 'MEMBER_NOT_FOUND' },
+    });
+  });
+
   it('refuses a card nobody in the gym holds, and one of a removed member', async () => {
     await expect(scan('1111111', 'IN')).rejects.toMatchObject({
       response: { code: 'CARD_NOT_FOUND' },

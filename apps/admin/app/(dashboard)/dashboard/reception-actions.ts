@@ -17,6 +17,9 @@ type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string };
 /** How many matches the desk's search shows. */
 const SEARCH_LIMIT = 6;
 
+/** Who a desk scan is for: the card tapped, or the member staff picked. */
+export type ScanTarget = { cardNumber: string } | { gymMemberId: string };
+
 export interface CheckInCandidate {
   id: string;
   name: string;
@@ -106,29 +109,32 @@ export async function checkInMemberAction(
 }
 
 /**
- * One tap of a member's card at the desk (`POST /admin/check-ins/card`,
- * `MemberWrite`). `confirm` records an entry the first tap held back.
+ * One tap of a member's card at the desk, or the member staff found by name
+ * (`POST /admin/check-ins/card`, `MemberWrite`). `confirm` records an entry the first tap held back.
  */
-export async function scanCardAction(input: {
-  cardNumber: string;
-  direction: CardScanDirection;
-  locationId: string | null;
-  confirm?: boolean;
-}): Promise<ActionResult<CardScanResponse>> {
+export async function scanCardAction(
+  input: ScanTarget & {
+    direction: CardScanDirection;
+    locationId: string | null;
+    confirm?: boolean;
+  },
+): Promise<ActionResult<CardScanResponse>> {
   const t = await getTranslations('admin.dashboard.cardDesk');
   if (!(await sessionHas(Permission.MemberWrite))) {
     return { ok: false, error: t('notAuthorized') };
   }
   try {
     const data = await scanCard({
-      cardNumber: input.cardNumber,
+      ...('cardNumber' in input
+        ? { cardNumber: input.cardNumber }
+        : { gymMemberId: input.gymMemberId }),
       direction: input.direction,
       confirm: input.confirm ?? false,
       ...(input.locationId ? { locationId: input.locationId } : {}),
     });
     return { ok: true, data };
   } catch (error) {
-    if (error instanceof ApiError && error.message === 'CARD_NOT_FOUND') {
+    if ('cardNumber' in input && error instanceof ApiError && error.message === 'CARD_NOT_FOUND') {
       return { ok: false, error: t('unknownCard', { card: input.cardNumber }) };
     }
     return { ok: false, error: t('failed') };
