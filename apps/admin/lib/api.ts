@@ -293,6 +293,8 @@ import type {
   ListRedemptionsResponse,
   ListAdminTrainerReviewsResponse,
   SetReviewVisibilityResponse,
+  RefundOrderInput,
+  RefundOrderResponse,
 } from '@fit/types';
 import { TENANT_MISMATCH_CODE, reportQueryParams } from '@fit/types';
 import type { GymIntegration } from '@fit/types';
@@ -3009,6 +3011,23 @@ export async function fetchOrder(id: string): Promise<AdminOrderDetail> {
     cache: 'no-store',
   });
   return unwrap<AdminOrderDetail>(res);
+}
+
+/**
+ * `POST /orders/:id/refund` — refund all or part of a sale. An online payment goes
+ * back through its provider; any other is only recorded.
+ */
+export async function refundOrder(
+  id: string,
+  body: RefundOrderInput,
+): Promise<RefundOrderResponse> {
+  const res = await fetch(`${apiBaseUrl()}/orders/${encodeURIComponent(id)}/refund`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify(body),
+    cache: 'no-store',
+  });
+  return unwrap<RefundOrderResponse>(res);
 }
 
 /**
