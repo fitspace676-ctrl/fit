@@ -17,7 +17,7 @@ import type {
   MemberIntakeField,
   MemberStatus,
 } from '@fit/types';
-import { Button, Card } from '@fit/ui-kit';
+import { Avatar, Button, Card } from '@fit/ui-kit';
 import { Icon } from '@/components/ui';
 import { useActiveLocation } from '@/components/active-location';
 import {
@@ -33,10 +33,13 @@ import {
   type CreatedMember,
   type PlanOption,
 } from './actions';
+import { PhotoEditor } from './photo-editor';
 
 const styles = stylex.create({
   /** Icon size inside a kit `Button`. */
   kitGlyph: { height: '1rem', width: '1rem' },
+  photoRow: { display: 'flex', alignItems: 'center', gap: '1rem' },
+  photoControls: { flexGrow: 1, minWidth: 0 },
   form: {
     display: 'flex',
     flexDirection: 'column',
@@ -399,6 +402,10 @@ export function MemberForm(props: Props) {
   const { locationId: activeLocationId, locations } = useActiveLocation();
   const [locationId, setLocationId] = useState(isEdit ? '' : (activeLocationId ?? ''));
 
+  // Create-only: an existing member's photo is changed on their page.
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+
   // Create-only membership enrolment.
   const [planOptions, setPlanOptions] = useState<PlanOption[]>([]);
   const [planId, setPlanId] = useState('');
@@ -506,6 +513,7 @@ export function MemberForm(props: Props) {
         phone,
         status,
         ...profile,
+        photoUrl: photoUrl ?? undefined,
         paymentMethod: paymentMethod || undefined,
         // '' in "All locations" mode, where the API picks the gym's default branch.
         locationId: locationId || undefined,
@@ -542,6 +550,21 @@ export function MemberForm(props: Props) {
           <Text type="label" weight="semibold" color="secondary" display="block">
             {t('form.contactSection')}
           </Text>
+          {isEdit ? null : (
+            <div {...stylex.props(styles.photoRow)}>
+              <Avatar name={composeName(name, surname)} src={photoUrl} size={64} />
+              <div {...stylex.props(styles.photoControls)}>
+                <PhotoEditor
+                  hasPhoto={photoUrl !== null}
+                  onBusyChange={setPhotoBusy}
+                  onChange={(next) => {
+                    setPhotoUrl(next);
+                    return Promise.resolve(null);
+                  }}
+                />
+              </div>
+            </div>
+          )}
           {show('name') && (
             <TextInput
               label={t('form.name')}
@@ -992,6 +1015,7 @@ export function MemberForm(props: Props) {
             size={props.onCancel ? 'page' : 'block'}
             icon={<Icon name="plus" {...stylex.props(styles.kitGlyph)} />}
             loading={pending}
+            disabled={photoBusy}
             xstyle={props.onCancel ? styles.actionButton : undefined}
             label={
               pending

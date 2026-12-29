@@ -26,6 +26,7 @@ import {
   listMembersQuerySchema,
   sendMemberEmailSchema,
   sendMemberSmsSchema,
+  setMemberPhotoSchema,
   updateMemberSchema,
   updateMemberTaskSchema,
   type BulkExportMembersResponse,
@@ -35,6 +36,7 @@ import {
   type ListMembersResponse,
   type SendMemberEmailResponse,
   type SendMemberSmsResponse,
+  type SetMemberPhotoResponse,
   setMemberKindSchema,
   type SetMemberStatusResponse,
   type UpdateMemberResponse,
@@ -43,6 +45,7 @@ import { RequirePermissions } from '../common/decorators/require-permissions.dec
 import { PermissionsGuard } from '../common/rbac/permissions.guard';
 import { TenantGuard } from '../common/tenant/tenant.guard';
 import { parseAcceptLanguage } from '../mail/email-locale';
+import { MemberPhotoService } from './member-photo.service';
 import { MembersService } from './members.service';
 
 /** MIME type for a `.xlsx` workbook. */
@@ -61,7 +64,10 @@ const XLSX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.spreads
 @Controller('members')
 @UseGuards(TenantGuard, PermissionsGuard)
 export class MembersController {
-  constructor(private readonly members: MembersService) {}
+  constructor(
+    private readonly members: MembersService,
+    private readonly photos: MemberPhotoService,
+  ) {}
 
   /**
    * `GET /members?page&limit&search&status&planId&sort&dir` — one filtered,
@@ -146,6 +152,17 @@ export class MembersController {
   @RequirePermissions(Permission.MemberWrite)
   async update(@Param('id') id: string, @Body() body: unknown): Promise<UpdateMemberResponse> {
     return this.members.updateMember(id, parse(updateMemberSchema, body));
+  }
+
+  /**
+   * `PATCH /members/:id/photo` — set the member's photo to one uploaded through
+   * `POST /uploads`, or remove it with `{ photoUrl: null }`.
+   */
+  @Patch(':id/photo')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.MemberWrite)
+  async setPhoto(@Param('id') id: string, @Body() body: unknown): Promise<SetMemberPhotoResponse> {
+    return this.photos.setPhoto(id, parse(setMemberPhotoSchema, body).photoUrl);
   }
 
   /**

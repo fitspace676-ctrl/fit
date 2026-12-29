@@ -106,6 +106,7 @@ import {
   runningSubscriptionWhere,
 } from '../subscriptions/subscription-periods';
 import { buildMemberMergeValues } from './member-merge-values';
+import { assertMemberPhoto } from './member-photo.service';
 import {
   personalIdPasswordAfterEdit,
   startingPassword,
@@ -482,6 +483,7 @@ export class MembersService {
     }
 
     await this.assertIntakeSatisfied(input);
+    assertMemberPhoto(this.tenant.gymId, input.photoUrl);
 
     // Resolved before the transaction so a bad branch fails fast, without having
     // opened one — and so the fallback lookup is not repeated per retry.
@@ -529,6 +531,7 @@ export class MembersService {
           gymId: this.tenant.gymId,
           role: Role.MEMBER,
           status,
+          photoUrl: input.photoUrl,
           locationId: homeLocationId,
           ...this.profileWriteData(input),
         },

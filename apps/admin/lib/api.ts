@@ -176,6 +176,7 @@ import type {
   WorkingNowResponse,
   SetLocationStatusResponse,
   MakeDefaultLocationResponse,
+  SetMemberPhotoResponse,
   SetMemberStatusResponse,
   SendMemberEmailInput,
   SendMemberEmailResponse,
@@ -480,6 +481,20 @@ export async function updateMember(
     cache: 'no-store',
   });
   return unwrap<UpdateMemberResponse>(res);
+}
+
+/** `PATCH /members/:id/photo` — set the member's uploaded photo, or remove it with `null`. */
+export async function setMemberPhoto(
+  id: string,
+  photoUrl: string | null,
+): Promise<SetMemberPhotoResponse> {
+  const res = await fetch(`${apiBaseUrl()}/members/${encodeURIComponent(id)}/photo`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify({ photoUrl }),
+    cache: 'no-store',
+  });
+  return unwrap<SetMemberPhotoResponse>(res);
 }
 
 /** `POST /members/:id/deactivate` — set the member's status to `SUSPENDED`. */

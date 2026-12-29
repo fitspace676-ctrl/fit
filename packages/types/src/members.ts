@@ -677,6 +677,20 @@ const editableText = (max: number) =>
  * *requires* a national id, but a staff-created member may legitimately not have
  * one on file yet.
  */
+/** A photo uploaded through `POST /uploads`, by its public URL. */
+const memberPhotoUrlSchema = z.string().url().max(2048);
+
+/** Body for `PATCH /members/:id/photo`: the uploaded photo, or `null` to remove it. */
+export const setMemberPhotoSchema = z
+  .object({ photoUrl: memberPhotoUrlSchema.nullable() })
+  .strict();
+
+export type SetMemberPhotoInput = z.infer<typeof setMemberPhotoSchema>;
+
+export interface SetMemberPhotoResponse {
+  photoUrl: string | null;
+}
+
 const memberProfileShape = {
   dateOfBirth: editableText(40),
   /**
@@ -723,6 +737,8 @@ export const createMemberSchema = z.object({
   phone: memberPhoneSchema,
   status: memberStatusSchema.default('ACTIVE'),
   ...memberProfileShape,
+  /** A photo the desk uploaded or took while adding the member. */
+  photoUrl: memberPhotoUrlSchema.optional(),
   /**
    * Optional catalogue plan to enrol the new member on (creates a live
    * subscription). Its first period starts on the profile's `startDate` when the

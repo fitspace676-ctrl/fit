@@ -2031,6 +2031,21 @@
         "planLabel": "Plan",
         "allPlans": "All plans"
       },
+      "photo": {
+        "enlarge": "Enlarge the photo of {name}",
+        "add": "Add a photo of {name}",
+        "upload": "Upload a photo",
+        "change": "Change photo",
+        "remove": "Remove",
+        "takePhoto": "Use camera",
+        "capture": "Take photo",
+        "camera": "Camera",
+        "cameraBlocked": "The camera did not start. Check that it is connected and that the browser may use it.",
+        "unreadable": "This file could not be opened as a photo. Choose a JPEG, PNG or WebP.",
+        "failed": "The photo was not uploaded. Try again.",
+        "changed": "Someone else just changed this photo. Refresh the page.",
+        "storageOff": "Photo storage is not set up. Try again later."
+      },
       "form": {
         "contactSection": "Contact details",
         "membershipSection": "Membership",

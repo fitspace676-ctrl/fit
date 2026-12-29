@@ -5,6 +5,7 @@ import { LoyaltyModule } from '../loyalty/loyalty.module';
 import { SmsModule } from '../sms/sms.module';
 import { MembersController } from './members.controller';
 import { MembersService } from './members.service';
+import { MemberPhotoService } from './member-photo.service';
 import { MemberPurgeService } from './member-purge.service';
 
 /**
@@ -31,6 +32,6 @@ import { MemberPurgeService } from './member-purge.service';
 @Module({
   imports: [AutomationModule, GymsModule, LoyaltyModule, SmsModule],
   controllers: [MembersController],
-  providers: [MembersService, MemberPurgeService],
+  providers: [MembersService, MemberPhotoService, MemberPurgeService],
 })
 export class MembersModule {}
