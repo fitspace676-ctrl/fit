@@ -3,6 +3,7 @@ import type { CheckInRow } from '@fit/types';
 import {
   fetchAdminServiceSessions,
   fetchCheckInStats,
+  fetchMemberIntake,
   fetchMyProfile,
   fetchPtSessions,
   fetchSchedule,
@@ -29,6 +30,7 @@ import {
 } from './home-parts';
 import { buildTrainerHome } from './trainer-home-model';
 import { QuickCheckIn } from './quick-check-in';
+import { CardDesk } from './card-desk';
 
 /** How many of today's arrivals the feed lists. */
 const ARRIVALS_LIMIT = 8;
@@ -43,13 +45,16 @@ type SearchParams = Record<string, string | string[] | undefined>;
  * no revenue and nothing gym-wide. Each source fails on its own.
  */
 export async function ReceptionHome({ searchParams }: { searchParams: SearchParams }) {
-  const [t, locale, calendar, profile, locationId, locations] = await Promise.all([
+  const [t, locale, calendar, profile, locationId, locations, cardDesk] = await Promise.all([
     getTranslations('admin.dashboard'),
     getLocale(),
     gymCalendarContext(),
     fetchMyProfile().catch(() => null),
     getActiveLocationId(searchParams),
     fetchPermittedLocations().catch(() => []),
+    fetchMemberIntake()
+      .then((settings) => settings.cardDesk)
+      .catch(() => false),
   ]);
   const { timeZone } = calendar;
   const now = new Date();
@@ -103,7 +108,7 @@ export async function ReceptionHome({ searchParams }: { searchParams: SearchPara
             icon: 'users',
             label: t('reception.metrics.inGym'),
             value: s ? fmt.number(s.inGymNow) : '',
-            foot: t('reception.metrics.inGymFoot'),
+            foot: t(cardDesk ? 'reception.metrics.inGymFootExits' : 'reception.metrics.inGymFoot'),
           },
           {
             icon: 'calendar',
@@ -128,6 +133,7 @@ export async function ReceptionHome({ searchParams }: { searchParams: SearchPara
       <WorkArea
         main={
           <>
+            {cardDesk ? <CardDesk locationId={locationId ?? null} /> : null}
             <QuickCheckIn locationId={locationId ?? null} />
             <Agenda
               t={t}
@@ -176,7 +182,11 @@ function Arrivals({ t, fmt, rows }: { t: T; fmt: Formatters; rows: CheckInRow[] 
               name={row.name}
               href={`/members/${encodeURIComponent(row.gymMemberId)}`}
               sub={t(`reception.arrivals.method.${row.method}`)}
-              aside={fmt.time(row.checkedInAt)}
+              aside={
+                row.checkedOutAt
+                  ? `${fmt.time(row.checkedInAt)} – ${fmt.time(row.checkedOutAt)}`
+                  : fmt.time(row.checkedInAt)
+              }
             />
           ))}
         </PersonList>

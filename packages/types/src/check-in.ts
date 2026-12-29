@@ -133,6 +133,8 @@ export const checkInRowSchema = z.object({
    */
   locationName: z.string().nullable(),
   checkedInAt: z.string(),
+  /** When the member left, or `null` when no exit was recorded. */
+  checkedOutAt: z.string().nullable(),
 });
 
 /** One live-arrivals row — {@link checkInRowSchema}. */
@@ -146,6 +148,61 @@ export type CheckInRow = z.infer<typeof checkInRowSchema>;
 export interface RecordCheckInResponse {
   checkIn: CheckInRow;
   eligibility: MemberEligibility;
+}
+
+/* -------------------------------------------------------------------------- */
+/*  POST /admin/check-ins/card                                                  */
+/* -------------------------------------------------------------------------- */
+
+/** Which button the desk pressed before the member tapped their card. */
+export const cardScanDirectionSchema = z.enum(['IN', 'OUT']);
+
+export type CardScanDirection = z.infer<typeof cardScanDirectionSchema>;
+
+/**
+ * Body for `POST /admin/check-ins/card` — one tap of an access card on the desk's
+ * USB reader. `confirm` records an entry the first call held back: the membership
+ * is not active, or the member is already inside.
+ */
+export const cardScanSchema = z.object({
+  cardNumber: z
+    .string()
+    .trim()
+    .regex(/^\d{4,20}$/, 'Card number must be 4-20 digits'),
+  direction: cardScanDirectionSchema,
+  confirm: z.boolean().default(false),
+  /** The branch entered; the gym's default when omitted. Ignored for an exit. */
+  locationId: z.string().min(1).optional(),
+});
+
+export type CardScanInput = z.infer<typeof cardScanSchema>;
+
+/**
+ * What a tap did. Only `ENTERED` and `LEFT` wrote anything:
+ *   • `NOT_ACTIVE`     — entry held back: no membership that is valid now.
+ *   • `ALREADY_INSIDE` — entry held back: an earlier entry has no exit yet.
+ *   • `NOT_INSIDE`     — exit with no open entry to close.
+ */
+export type CardScanResult = 'ENTERED' | 'LEFT' | 'NOT_ACTIVE' | 'ALREADY_INSIDE' | 'NOT_INSIDE';
+
+/** `POST /admin/check-ins/card` response — the card's owner and what was recorded. */
+export interface CardScanResponse {
+  result: CardScanResult;
+  member: {
+    id: string;
+    name: string;
+    photoUrl: string | null;
+    status: EligibilityStatus;
+    planName: string | null;
+    /** ISO instant an `UPCOMING` membership begins; `null` otherwise. */
+    startsAt: string | null;
+    /** ISO instant the named membership ends or ended; `null` with no membership. */
+    endsAt: string | null;
+  };
+  /** ISO instant of the entry this tap made, found open, or closed; `null` with none. */
+  checkedInAt: string | null;
+  /** ISO instant of the exit this tap recorded; `null` otherwise. */
+  checkedOutAt: string | null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -207,8 +264,9 @@ export type CheckInStatsQuery = z.infer<typeof checkInStatsQuerySchema>;
  * names one):
  *   • `checkedInToday`  — total arrivals recorded today.
  *   • `inGymNow`        — members taken to be on-site: distinct members who
- *                         checked in within the last hour (only entries are
- *                         recorded, so leaving is assumed after an hour).
+ *                         checked in within the last hour and have not checked
+ *                         out. A gym with the card desk on records exits, so
+ *                         there an entry counts until its exit, up to 4 hours.
  *   • `peakToday`       — the busiest single hour's arrival count today.
  *   • `noShowsToday`    — expected members who have not checked in yet (0 until an
  *                         expected-attendance source exists; on the contract now

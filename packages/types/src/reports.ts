@@ -687,6 +687,7 @@ export const REPORT_DEFINITIONS: Record<ReportKey, ReportDefinition> = {
     columns: [
       { key: 'date', label: 'Date', type: 'date' },
       { key: 'time', label: 'Time', type: 'text' },
+      { key: 'left', label: 'Left at', type: 'text' },
       { key: 'member', label: 'Member', type: 'text' },
       { key: 'method', label: 'Method', type: 'text' },
       { key: 'location', label: 'Location', type: 'text' },

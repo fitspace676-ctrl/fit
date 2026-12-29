@@ -87,7 +87,13 @@ const styles = stylex.create({
   },
 });
 
-export function InGymNow({ data }: { data: DashboardOverviewResponse }) {
+export function InGymNow({
+  data,
+  recordsExits = false,
+}: {
+  data: DashboardOverviewResponse;
+  recordsExits?: boolean;
+}) {
   const t = useTranslations('admin.dashboard');
   const count = createNumberFormat(useLocale());
   const { current, areas } = data.inGymNow;
@@ -118,7 +124,11 @@ export function InGymNow({ data }: { data: DashboardOverviewResponse }) {
           </div>
           <p {...stylex.props(styles.title)}>{t('inGymNow.title')}</p>
           <p {...stylex.props(styles.caption)}>
-            {current === 0 ? t('inGymNow.quiet') : t('inGymNow.caption', { count: current })}
+            {recordsExits
+              ? t('inGymNow.untilExit')
+              : current === 0
+                ? t('inGymNow.quiet')
+                : t('inGymNow.caption', { count: current })}
           </p>
           {areas.length > 1 && (
             <ul {...stylex.props(styles.areas)}>

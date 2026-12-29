@@ -3332,6 +3332,7 @@ export class ReportsService {
         },
         select: {
           checkedInAt: true,
+          checkedOutAt: true,
           method: true,
           locationId: true,
           member: {
@@ -3348,6 +3349,7 @@ export class ReportsService {
     return checkIns.map((checkIn) => ({
       date: isoDate(checkIn.checkedInAt, win.zone),
       time: clockTime(checkIn.checkedInAt, win.zone),
+      left: checkIn.checkedOutAt ? clockTime(checkIn.checkedOutAt, win.zone) : '',
       member: checkIn.member
         ? memberName(checkIn.member, s.values.unknownMember)
         : s.values.unknownMember,

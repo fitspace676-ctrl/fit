@@ -339,7 +339,8 @@
           "classes": "Classes today",
           "noClasses": "No classes today",
           "pt": "PT today",
-          "ptFoot": "{count} booked"
+          "ptFoot": "{count} booked",
+          "inGymFootExits": "Came in and have not left yet"
         },
         "checkIn": {
           "title": "Check-in",
@@ -820,7 +821,8 @@
         "title": "In the gym now",
         "live": "Live",
         "quiet": "Nobody has checked in during the last hour.",
-        "caption": "{count, plural, one {member} other {members}} checked in during the last hour."
+        "caption": "{count, plural, one {member} other {members}} checked in during the last hour.",
+        "untilExit": "Came in and have not left yet."
       },
       "metrics": {
         "aria": "Key metrics"
@@ -914,6 +916,45 @@
       },
       "branchScope": {
         "staff": "Utilization is not split by branch. A trainer's availability covers their whole week, at every branch"
+      },
+      "cardDesk": {
+        "title": "Entry and exit by card",
+        "hint": "Press a button, then tap the member's card on the reader.",
+        "in": "Entry",
+        "out": "Exit",
+        "waiting": "Tap the card on the reader",
+        "waitingNext": "For the next member, just tap their card.",
+        "typed": "Card number: {card}",
+        "checking": "Checking…",
+        "close": "Close",
+        "switchIn": "Switch to entry",
+        "switchOut": "Switch to exit",
+        "enterAnyway": "Let in anyway",
+        "enterAgain": "Record the entry again",
+        "plan": "Membership",
+        "noPlan": "No membership",
+        "until": "Valid until",
+        "ended": "Ended",
+        "starts": "Starts",
+        "enteredAt": "Came in",
+        "leftAt": "Left",
+        "openProfile": "Member page",
+        "unknownCard": "No member has card {card}.",
+        "failed": "Not recorded. Tap the card again.",
+        "notAuthorized": "You are not allowed to record entries and exits.",
+        "status": {
+          "ACTIVE": "Active",
+          "FROZEN": "Frozen",
+          "UPCOMING": "Not started yet",
+          "EXPIRED": "Not active"
+        },
+        "result": {
+          "ENTERED": "Entry recorded",
+          "LEFT": "Exit recorded",
+          "NOT_ACTIVE": "Entry not recorded: no active membership",
+          "ALREADY_INSIDE": "Already inside, no exit was recorded",
+          "NOT_INSIDE": "Exit not recorded: there is no entry to close"
+        }
       }
     },
     "analytics": {
@@ -3304,6 +3345,12 @@
         "subtitle": "How a member added at the desk or the till gets into their account.",
         "personalIdPasswordLabel": "First password is the personal ID",
         "personalIdPasswordDescription": "A member added with a phone number and a personal ID signs in straight away with the phone number and the personal ID as the password. Use it when members cannot get the emailed or texted link. A personal ID is not a secret, so ask members to change it."
+      },
+      "reception": {
+        "title": "Reception",
+        "subtitle": "Entries and exits at a gym without a turnstile.",
+        "cardDeskLabel": "Entry and exit by card",
+        "cardDeskDescription": "The dashboard shows Entry and Exit. Press one and the member taps their card on the USB reader."
       }
     },
     "memberPortal": {

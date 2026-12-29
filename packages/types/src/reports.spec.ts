@@ -185,6 +185,7 @@ describe('member reports', () => {
     expect(REPORT_DEFINITIONS['member-check-in-log'].columns.map((c) => c.key)).toEqual([
       'date',
       'time',
+      'left',
       'member',
       'method',
       'location',

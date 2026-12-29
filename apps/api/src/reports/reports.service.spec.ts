@@ -1002,6 +1002,7 @@ describe('ReportsService', () => {
       checkInFindMany.mockResolvedValue([
         {
           checkedInAt: new Date('2026-08-30T05:00:00.000Z'),
+          checkedOutAt: new Date('2026-08-30T06:20:00.000Z'),
           method: 'QR',
           locationId: 'loc-1',
           member: { firstName: 'Nino', lastName: 'Gelashvili', user: null },
@@ -1013,6 +1014,7 @@ describe('ReportsService', () => {
       expect(result.rows[0]).toEqual({
         date: '2026-08-30',
         time: '09:00',
+        left: '10:20',
         member: 'Nino Gelashvili',
         method: 'QR code',
         location: 'Vake',

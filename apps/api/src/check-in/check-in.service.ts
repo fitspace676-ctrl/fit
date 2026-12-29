@@ -3,6 +3,8 @@ import { contactEmail } from '../common/directory-identity';
 import { AutomationTriggerType, CheckInMethod, Prisma, Role, SubscriptionStatus } from '@fit/db';
 import type {
   ActivityEvent,
+  CardScanInput,
+  CardScanResponse,
   CheckInRow,
   CheckInStatsQuery,
   CheckInStatsResponse,
@@ -48,6 +50,7 @@ const CHECK_IN_ROW_SELECT = {
   gymMemberId: true,
   method: true,
   checkedInAt: true,
+  checkedOutAt: true,
   member: { select: MEMBER_IDENTITY_SELECT },
   location: { select: { name: true } },
 } satisfies Prisma.CheckInSelect;
@@ -159,6 +162,86 @@ export class CheckInService {
   }
 
   /**
+   * One tap of an access card on the desk's reader (`POST /admin/check-ins/card`).
+   *
+   * An entry is recorded at once for a member whose membership is valid now. For
+   * anyone else, and for a member whose earlier entry is still open, nothing is
+   * written until staff confirm: a tap is automatic, so a member turned away at the
+   * desk must not be counted as a visit. An exit closes the member's open entries,
+   * whichever branch they entered.
+   */
+  async scanCard(input: CardScanInput): Promise<CardScanResponse> {
+    const gymId = this.tenant.gymId;
+    // Desk readers type the number zero-padded; cards are usually stored without.
+    const bare = input.cardNumber.replace(/^0+(?=\d)/, '');
+    const found = await this.prisma.client.gymMember.findMany({
+      where: {
+        role: Role.MEMBER,
+        deletedAt: null,
+        accessCardNumber: { in: [...new Set([input.cardNumber, bare])] },
+      },
+      select: { ...MEMBER_IDENTITY_SELECT, photoUrl: true, accessCardNumber: true },
+    });
+    const member = found.find((m) => m.accessCardNumber === input.cardNumber) ?? found[0];
+    if (!member) {
+      throw new NotFoundException({
+        message: 'No member has this card',
+        code: 'CARD_NOT_FOUND',
+      });
+    }
+
+    const { endsAt, ...eligibility } = await this.standing(member);
+    const respond = (
+      result: CardScanResponse['result'],
+      checkedInAt: Date | string | null,
+      checkedOutAt: Date | null = null,
+    ): CardScanResponse => ({
+      result,
+      member: {
+        id: member.id,
+        name: eligibility.name,
+        photoUrl: member.photoUrl,
+        status: eligibility.status,
+        planName: eligibility.planName,
+        startsAt: eligibility.startsAt,
+        endsAt,
+      },
+      checkedInAt: checkedInAt ? new Date(checkedInAt).toISOString() : null,
+      checkedOutAt: checkedOutAt?.toISOString() ?? null,
+    });
+
+    const now = new Date();
+    const open = {
+      gymId,
+      gymMemberId: member.id,
+      checkedOutAt: null,
+      checkedInAt: { gte: new Date(now.getTime() - OPEN_VISIT_MS), lte: now },
+    } satisfies Prisma.CheckInWhereInput;
+    const visit = await this.prisma.client.checkIn.findFirst({
+      where: open,
+      orderBy: { checkedInAt: 'desc' },
+      select: { checkedInAt: true },
+    });
+
+    if (input.direction === 'OUT') {
+      if (!visit) return respond('NOT_INSIDE', null);
+      await this.prisma.client.checkIn.updateMany({ where: open, data: { checkedOutAt: now } });
+      return respond('LEFT', visit.checkedInAt, now);
+    }
+
+    if (!input.confirm) {
+      if (eligibility.status !== 'ACTIVE') return respond('NOT_ACTIVE', null);
+      if (visit) return respond('ALREADY_INSIDE', visit.checkedInAt);
+    }
+    const { checkIn } = await this.recordCheckIn({
+      gymMemberId: member.id,
+      method: 'MANUAL',
+      locationId: input.locationId,
+    });
+    return respond('ENTERED', checkIn.checkedInAt);
+  }
+
+  /**
    * Count the member's arrivals (this one included) and dispatch
    * `checkin_milestone` with that count; the executor fires only the rules whose
    * configured visit number equals it.
@@ -201,8 +284,8 @@ export class CheckInService {
   /**
    * The reception KPI snapshot (`GET /admin/check-ins/stats`). All figures are
    * "today", scoped to the caller's gym: total arrivals, members on-site now
-   * (distinct members who checked in within the {@link inGymSince} window; only entries
-   * are recorded, so leaving is assumed after that), the busiest single hour's arrival count, and no-shows (0 until an
+   * (distinct members who checked in within the {@link inGymSince} window and have not
+   * checked out), the busiest single hour's arrival count, and no-shows (0 until an
    * expected-attendance source exists). The distinct + peak figures derive from
    * the day's arrival timestamps in one pass, so this is a single scoped query.
    *
@@ -214,7 +297,7 @@ export class CheckInService {
    */
   async getStats(query: CheckInStatsQuery = {}): Promise<CheckInStatsResponse> {
     const dayStart = startOfToday();
-    const since = inGymSince(new Date());
+    const since = await inGymSince(this.prisma.client, this.tenant.gymId, new Date());
     // One read covers both windows: just after midnight the last hour reaches back
     // into yesterday, so the read starts at whichever bound is earlier.
     const recent = await this.prisma.client.checkIn.findMany({
@@ -223,13 +306,13 @@ export class CheckInService {
         checkedInAt: { gte: since < dayStart ? since : dayStart },
         ...atLocation(query.locationId),
       },
-      select: { gymMemberId: true, checkedInAt: true },
+      select: { gymMemberId: true, checkedInAt: true, checkedOutAt: true },
     });
     const rows = recent.filter((row) => row.checkedInAt >= dayStart);
 
     const inGym = new Set<string>();
     for (const row of recent) {
-      if (row.checkedInAt >= since) inGym.add(row.gymMemberId);
+      if (row.checkedInAt >= since && !row.checkedOutAt) inGym.add(row.gymMemberId);
     }
     const perHour = new Map<number, number>();
     for (const row of rows) {
@@ -335,6 +418,14 @@ export class CheckInService {
    * expired, lapsed or absent) they are `EXPIRED`.
    */
   private async buildEligibility(member: MemberIdentity): Promise<MemberEligibility> {
+    const { endsAt: _endsAt, ...eligibility } = await this.standing(member);
+    return eligibility;
+  }
+
+  /** {@link buildEligibility} plus when the membership it names ends. */
+  private async standing(
+    member: MemberIdentity,
+  ): Promise<MemberEligibility & { endsAt: string | null }> {
     const base = {
       gymMemberId: member.id,
       name: member.user.name ?? contactEmail(member.user.email),
@@ -342,7 +433,7 @@ export class CheckInService {
     };
 
     if (member.status !== 'ACTIVE') {
-      return { ...base, status: 'EXPIRED', planName: null, startsAt: null };
+      return { ...base, status: 'EXPIRED', planName: null, startsAt: null, endsAt: null };
     }
 
     const subscriptions = await this.prisma.client.subscription.findMany({
@@ -368,7 +459,7 @@ export class CheckInService {
       standings[0];
 
     if (!best) {
-      return { ...base, status: 'EXPIRED', planName: null, startsAt: null };
+      return { ...base, status: 'EXPIRED', planName: null, startsAt: null, endsAt: null };
     }
 
     return {
@@ -377,6 +468,7 @@ export class CheckInService {
       planName: best.subscription.plan?.name ?? null,
       startsAt:
         best.status === 'UPCOMING' ? best.subscription.currentPeriodStart.toISOString() : null,
+      endsAt: best.subscription.currentPeriodEnd.toISOString(),
     };
   }
 
@@ -415,9 +507,17 @@ export class CheckInService {
       // footfall history), which the feed renders as a dash.
       locationName: row.location?.name ?? null,
       checkedInAt: row.checkedInAt.toISOString(),
+      checkedOutAt: row.checkedOutAt?.toISOString() ?? null,
     };
   }
 }
+
+/**
+ * How far back an entry with no exit still counts as the visit a card tap belongs
+ * to. Long enough for any stay, short enough that last night's forgotten exit does
+ * not hold up this morning's entry.
+ */
+const OPEN_VISIT_MS = 12 * 60 * 60 * 1000;
 
 /**
  * Server-side options no client can send. `turnstile` is set only by the ZKTeco

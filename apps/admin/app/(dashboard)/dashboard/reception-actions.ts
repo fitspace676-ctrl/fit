@@ -2,8 +2,14 @@
 
 import { revalidatePath } from 'next/cache';
 import { getTranslations } from 'next-intl/server';
-import { Permission, roleHasPermission, type EligibilityStatus } from '@fit/types';
-import { ApiError, fetchMembers, recordCheckIn } from '@/lib/api';
+import {
+  Permission,
+  roleHasPermission,
+  type CardScanDirection,
+  type CardScanResponse,
+  type EligibilityStatus,
+} from '@fit/types';
+import { ApiError, fetchMembers, recordCheckIn, scanCard } from '@/lib/api';
 import { getServerSession } from '@/lib/session';
 
 type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -96,5 +102,35 @@ export async function checkInMemberAction(
           ? t('checkInFailedCode', { code: error.message })
           : t('checkInFailed'),
     };
+  }
+}
+
+/**
+ * One tap of a member's card at the desk (`POST /admin/check-ins/card`,
+ * `MemberWrite`). `confirm` records an entry the first tap held back.
+ */
+export async function scanCardAction(input: {
+  cardNumber: string;
+  direction: CardScanDirection;
+  locationId: string | null;
+  confirm?: boolean;
+}): Promise<ActionResult<CardScanResponse>> {
+  const t = await getTranslations('admin.dashboard.cardDesk');
+  if (!(await sessionHas(Permission.MemberWrite))) {
+    return { ok: false, error: t('notAuthorized') };
+  }
+  try {
+    const data = await scanCard({
+      cardNumber: input.cardNumber,
+      direction: input.direction,
+      confirm: input.confirm ?? false,
+      ...(input.locationId ? { locationId: input.locationId } : {}),
+    });
+    return { ok: true, data };
+  } catch (error) {
+    if (error instanceof ApiError && error.message === 'CARD_NOT_FOUND') {
+      return { ok: false, error: t('unknownCard', { card: input.cardNumber }) };
+    }
+    return { ok: false, error: t('failed') };
   }
 }

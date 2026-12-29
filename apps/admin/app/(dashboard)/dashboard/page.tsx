@@ -15,10 +15,11 @@ import {
 import { getTranslations } from 'next-intl/server';
 import { getServerSession } from '@/lib/session';
 import { getActiveLocationId } from '@/lib/active-location-server';
-import { ApiError, fetchDashboardOverview } from '@/lib/api';
+import { ApiError, fetchDashboardOverview, fetchMemberIntake } from '@/lib/api';
 import { SegmentedDashboard } from '../segments/segmented-dashboard';
 import { TrainerHome } from './trainer-home';
 import { ReceptionHome } from './reception-home';
+import { CardDesk } from './card-desk';
 
 const styles = stylex.create({
   stack: {
@@ -104,6 +105,13 @@ export default async function DashboardPage({
   // cards (see `segments/branch-scope-note.tsx`).
   const locationId = await getActiveLocationId(params);
 
+  // Off for a gym that has not switched it on, and when the setting cannot be read.
+  const cardDeskPending = roleHasPermission(session.role, Permission.MemberWrite)
+    ? fetchMemberIntake()
+        .then((settings) => settings.cardDesk)
+        .catch(() => false)
+    : Promise.resolve(false);
+
   let overview;
   try {
     overview = await fetchDashboardOverview({ range, period, from, to, locationId });
@@ -123,7 +131,13 @@ export default async function DashboardPage({
     );
   }
 
-  return <SegmentedDashboard overview={overview} initialSegment={segment} />;
+  const cardDesk = await cardDeskPending;
+  return (
+    <div {...stylex.props(styles.stack)}>
+      {cardDesk ? <CardDesk locationId={locationId ?? null} /> : null}
+      <SegmentedDashboard overview={overview} initialSegment={segment} recordsExits={cardDesk} />
+    </div>
+  );
 }
 
 /** The role-degraded welcome shown to staff without `ReportView` (and as a fallback). */

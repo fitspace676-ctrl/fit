@@ -165,6 +165,7 @@ describe('GymSettingsService', () => {
         startDatePolicy: defaults.startDatePolicy,
         timezone: 'Asia/Tbilisi',
         personalIdPassword: false,
+        cardDesk: false,
       });
     });
 
@@ -176,6 +177,7 @@ describe('GymSettingsService', () => {
         startDatePolicy: defaults.startDatePolicy,
         timezone: defaults.locale.timezone,
         personalIdPassword: false,
+        cardDesk: false,
       });
     });
   });

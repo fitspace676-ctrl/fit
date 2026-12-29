@@ -206,6 +206,8 @@ import type {
   CreateInvoiceData,
   CreateInvoiceResponse,
   SendInvoiceEmailResponse,
+  CardScanInput,
+  CardScanResponse,
   CheckInStatsResponse,
   TodayCheckInsResponse,
   RecordCheckInInput,
@@ -2469,6 +2471,19 @@ export async function recordCheckIn(input: RecordCheckInInput): Promise<RecordCh
     cache: 'no-store',
   });
   return unwrap<RecordCheckInResponse>(res);
+}
+
+/** `POST /admin/check-ins/card` — a card tapped on the desk's reader, for entry or exit. */
+export async function scanCard(
+  input: Pick<CardScanInput, 'cardNumber' | 'direction'> & Partial<CardScanInput>,
+): Promise<CardScanResponse> {
+  const res = await fetch(`${apiBaseUrl()}/admin/check-ins/card`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify(input),
+    cache: 'no-store',
+  });
+  return unwrap<CardScanResponse>(res);
 }
 
 /** `GET /admin/check-ins/eligibility?gymMemberId=` — one member's access standing + plan. */

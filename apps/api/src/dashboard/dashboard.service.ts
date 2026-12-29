@@ -296,6 +296,7 @@ export class DashboardService {
    */
   private async inGymNow(locationId?: string): Promise<DashboardInGymNow> {
     const db = this.prisma.client;
+    const since = await inGymSince(db, this.tenant.gymId, new Date());
 
     const [locations, recentCheckIns] = await Promise.all([
       db.location.findMany({
@@ -308,7 +309,8 @@ export class DashboardService {
       db.checkIn.findMany({
         where: {
           gymId: this.tenant.gymId,
-          checkedInAt: { gte: inGymSince(new Date()) },
+          checkedInAt: { gte: since },
+          checkedOutAt: null,
           // The branch WALKED INTO. Plain equality, served by
           // `@@index([gymId, locationId, checkedInAt])`.
           ...atLocation(locationId),

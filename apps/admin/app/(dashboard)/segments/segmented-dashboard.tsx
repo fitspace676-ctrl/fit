@@ -80,9 +80,12 @@ const styles = stylex.create({
 export function SegmentedDashboard({
   overview,
   initialSegment,
+  recordsExits = false,
 }: {
   overview: DashboardOverviewResponse;
   initialSegment: DashboardSegment;
+  /** The desk records exits, so "in the gym now" ends at the exit. */
+  recordsExits?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -136,7 +139,9 @@ export function SegmentedDashboard({
         */}
         {branchScope ? <BranchScopeNote scope={branchScope} /> : null}
 
-        {active === 'overview' ? <OverviewView data={overview} /> : null}
+        {active === 'overview' ? (
+          <OverviewView data={overview} recordsExits={recordsExits} />
+        ) : null}
         {/*
           Every tab covers the overview's resolved window: the header period is
           the dashboard's one time filter, so "this month" is the same days, and
