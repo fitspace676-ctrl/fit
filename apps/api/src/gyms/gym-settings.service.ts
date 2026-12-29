@@ -91,6 +91,7 @@ export class GymSettingsService {
       trial: { ...current.trial, ...input.trial },
       freeAccount: { ...current.freeAccount, ...input.freeAccount },
       memberLogin: { ...current.memberLogin, ...input.memberLogin },
+      reception: { ...current.reception, ...input.reception },
       memberTerms: { ...current.memberTerms, ...input.memberTerms },
       memberIntake: { ...current.memberIntake, ...input.memberIntake },
       startDatePolicy: { ...current.startDatePolicy, ...input.startDatePolicy },
@@ -197,6 +198,7 @@ export class GymSettingsService {
       startDatePolicy: stored.startDatePolicy,
       timezone: stored.locale.timezone,
       personalIdPassword: stored.memberLogin.personalIdPassword,
+      cardDesk: stored.reception.cardDesk,
     };
   }
 
@@ -439,6 +441,7 @@ export class GymSettingsService {
       trial: stored.trial,
       freeAccount: stored.freeAccount,
       memberLogin: stored.memberLogin,
+      reception: stored.reception,
       memberTerms: stored.memberTerms,
       memberIntake: stored.memberIntake,
       startDatePolicy: stored.startDatePolicy,

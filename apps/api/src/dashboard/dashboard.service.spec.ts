@@ -476,7 +476,10 @@ function setupOverview() {
   const locationFindMany = vi.fn().mockResolvedValue([]);
 
   const client = {
-    gym: { findFirst: vi.fn().mockResolvedValue({ name: 'Test Gym' }) },
+    gym: {
+      findFirst: vi.fn().mockResolvedValue({ name: 'Test Gym' }),
+      findUnique: vi.fn().mockResolvedValue({ settings: {} }),
+    },
     gymMember: {
       findFirst: vi.fn().mockResolvedValue({
         role: Role.MANAGER,
@@ -777,6 +780,7 @@ function occupancyService(
   checkInFindMany: ReturnType<typeof vi.fn>,
 ): DashboardService {
   const client = {
+    gym: { findUnique: vi.fn().mockResolvedValue({ settings: {} }) },
     location: { findMany: locationFindMany },
     checkIn: { findMany: checkInFindMany },
   };

@@ -11,10 +11,12 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import {
+  cardScanSchema,
   checkInStatsQuerySchema,
   listTodayCheckInsQuerySchema,
   Permission,
   recordCheckInSchema,
+  type CardScanResponse,
   type CheckInStatsResponse,
   type MemberEligibility,
   type RecordCheckInResponse,
@@ -59,6 +61,19 @@ export class CheckInController {
   @RateLimit(RATE_LIMITS.checkIn)
   async record(@Body() body: unknown): Promise<RecordCheckInResponse> {
     return this.checkIns.recordCheckIn(parse(recordCheckInSchema, body));
+  }
+
+  /**
+   * `POST /admin/check-ins/card` — a member's card tapped on the desk's reader, for
+   * an entry or an exit. `200` whether or not anything was recorded (`result` says
+   * which); a card no member of this gym holds is a `404 CARD_NOT_FOUND`.
+   */
+  @Post('card')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.MemberWrite)
+  @RateLimit(RATE_LIMITS.checkIn)
+  async scanCard(@Body() body: unknown): Promise<CardScanResponse> {
+    return this.checkIns.scanCard(parse(cardScanSchema, body));
   }
 
   /**

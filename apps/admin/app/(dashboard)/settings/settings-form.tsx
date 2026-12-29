@@ -738,6 +738,7 @@ interface SettingsFormValues {
   startDatePolicy: { maxDaysAhead: number; allowPast: boolean };
   freeAccount: { enabled: boolean; name: string; description: string };
   memberLogin: { personalIdPassword: boolean };
+  reception: { cardDesk: boolean };
   staffDirectory: GymStaffDirectorySettings;
   reports: GymReportsSettings;
   invoice: { prefix: string; startNumber: number; format: InvoiceNumberFormat };
@@ -770,6 +771,7 @@ type BoolFieldName =
   | 'startDatePolicy.allowPast'
   | 'freeAccount.enabled'
   | 'memberLogin.personalIdPassword'
+  | 'reception.cardDesk'
   | 'staffDirectory.lastName'
   | 'staffDirectory.role'
   | 'staffDirectory.location'
@@ -973,6 +975,7 @@ export function SettingsForm({
       // The staff-page toggles are a plain boolean map, so the contract's own
       // schema is the form schema — no field-by-field restatement to drift.
       memberLogin: z.object({ personalIdPassword: z.boolean() }),
+      reception: z.object({ cardDesk: z.boolean() }),
       staffDirectory: gymStaffDirectorySettingsSchema,
       // Same reasoning — the contract's own schema is the form schema.
       reports: gymReportsSettingsSchema,
@@ -1025,6 +1028,7 @@ export function SettingsForm({
       startDatePolicy: values.startDatePolicy,
       freeAccount: values.freeAccount,
       memberLogin: values.memberLogin,
+      reception: values.reception,
       staffDirectory: values.staffDirectory,
       reports: values.reports,
       // `payments` is not sent: Settings → Payment methods saves the list method by
@@ -1241,6 +1245,14 @@ export function SettingsForm({
                     description={t('memberLogin.personalIdPasswordDescription')}
                   />
                 </SectionCard>
+
+                <SectionCard title={t('reception.title')} description={t('reception.subtitle')}>
+                  <SwitchRow
+                    name="reception.cardDesk"
+                    label={t('reception.cardDeskLabel')}
+                    description={t('reception.cardDeskDescription')}
+                  />
+                </SectionCard>
               </>
             ) : null}
 
@@ -1444,6 +1456,7 @@ function toFormValues(settings: GymSettings): SettingsFormValues {
       description: settings.freeAccount.description,
     },
     memberLogin: { personalIdPassword: settings.memberLogin.personalIdPassword },
+    reception: { cardDesk: settings.reception.cardDesk },
     staffDirectory: settings.staffDirectory,
     reports: settings.reports,
     invoice: {

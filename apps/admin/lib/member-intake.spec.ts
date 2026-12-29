@@ -97,6 +97,7 @@ describe('memberIntakeConfig from GET /gyms/member-intake', () => {
       startDatePolicy: defaults.startDatePolicy,
       timezone: 'Asia/Tbilisi',
       personalIdPassword: false,
+      cardDesk: false,
     });
     expect(config.intake.email).toBe(false);
     expect(config.intake.personalId).toBe(false);

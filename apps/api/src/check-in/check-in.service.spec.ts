@@ -29,6 +29,7 @@ interface CheckInRecordFixture {
   gymMemberId: string;
   method: CheckInMethod;
   checkedInAt: Date;
+  checkedOutAt: Date | null;
   member: ReturnType<typeof member>;
   location: { name: string } | null;
 }
@@ -40,6 +41,7 @@ function createdCheckIn(method: CheckInMethod = CheckInMethod.MANUAL): CheckInRe
     gymMemberId: 'gm-1',
     method,
     checkedInAt: new Date('2026-07-04T10:00:00.000Z'),
+    checkedOutAt: null,
     member: member(),
     location: { name: 'Vake' },
   };
@@ -83,8 +85,9 @@ function setup() {
       },
     ]),
   };
+  const gym = { findUnique: vi.fn().mockResolvedValue({ settings: {} }) };
   const prisma = {
-    client: { gymMember, checkIn, location, subscription },
+    client: { gymMember, checkIn, location, subscription, gym },
   } as unknown as TenantPrismaService;
   const tenant = { gymId: GYM_ID } as unknown as TenantContext;
   const activityStream = {
@@ -107,6 +110,7 @@ function setup() {
   return {
     service,
     checkIn,
+    gym,
     gymMember,
     location,
     subscription,
@@ -373,6 +377,31 @@ describe('CheckInService.getStats', () => {
       // branch. Only entries are recorded, so in-gym-now is who checked in within
       // the last hour: gm-2 at 12:00, not gm-1, whose latest entry is 10:40.
       expect(stats).toEqual({ checkedInToday: 3, inGymNow: 1, peakToday: 2, noShowsToday: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('counts members until their exit where the desk records exits', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-07-04T12:30:00.000Z'));
+    try {
+      const { service, checkIn, gym } = setup();
+      gym.findUnique.mockResolvedValue({ settings: { reception: { cardDesk: true } } });
+      checkIn.findMany.mockResolvedValueOnce([
+        // In for two hours, still here.
+        { gymMemberId: 'gm-1', checkedInAt: new Date('2026-07-04T10:30:00.000Z') },
+        // Came later, already gone.
+        {
+          gymMemberId: 'gm-2',
+          checkedInAt: new Date('2026-07-04T12:00:00.000Z'),
+          checkedOutAt: new Date('2026-07-04T12:20:00.000Z'),
+        },
+        // Forgot to tap out this morning.
+        { gymMemberId: 'gm-3', checkedInAt: new Date('2026-07-04T07:00:00.000Z') },
+      ]);
+
+      expect(await service.getStats({})).toMatchObject({ checkedInToday: 3, inGymNow: 1 });
     } finally {
       vi.useRealTimers();
     }

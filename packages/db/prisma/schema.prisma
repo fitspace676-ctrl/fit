@@ -1118,11 +1118,11 @@ model MemberTask {
 /// to one branch. Append-only: a check-in is never edited, so there is no
 /// `updatedAt`.
 model CheckIn {
-  id          String        @id @default(cuid())
-  gymId       String
-  gymMemberId String
-  method      CheckInMethod @default(MANUAL)
-  checkedInAt DateTime      @default(now())
+  id           String        @id @default(cuid())
+  gymId        String
+  gymMemberId  String
+  method       CheckInMethod @default(MANUAL)
+  checkedInAt  DateTime      @default(now())
   /// The branch the member physically WALKED INTO — the door they came through for
   /// this one arrival. Emphatically not {@link GymMember.locationId}, their home
   /// branch: a visit is an event at a place, a home branch is a property of a
@@ -1153,7 +1153,10 @@ model CheckIn {
   /// branch — retiring one sets it INACTIVE — so the guard costs no existing flow.
   /// Deleting a whole {@link Gym} still cascades: its check-ins go by their own
   /// `gymId` cascade in the same statement, before the RESTRICT check runs.
-  locationId  String
+  locationId   String
+  /// When the member left, recorded at the desk (Settings → card desk). `null` when
+  /// the gym does not record exits, or the member left without tapping out.
+  checkedOutAt DateTime?
 
   gym      Gym       @relation(fields: [gymId], references: [id], onDelete: Cascade)
   member   GymMember @relation(fields: [gymMemberId], references: [id], onDelete: Cascade)

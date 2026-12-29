@@ -516,6 +516,17 @@ export const gymMemberLoginSettingsSchema = z.object({
 
 export type GymMemberLoginSettings = z.infer<typeof gymMemberLoginSettingsSchema>;
 
+/**
+ * The front desk. With `cardDesk` on, the console's landing page has a card block:
+ * staff press entry or exit and the member taps a USB card reader. For gyms without
+ * a turnstile. Off by default.
+ */
+export const gymReceptionSettingsSchema = z.object({
+  cardDesk: z.boolean().default(false),
+});
+
+export type GymReceptionSettings = z.infer<typeof gymReceptionSettingsSchema>;
+
 /** The gym's free-account offer — {@link gymFreeAccountSettingsSchema}. */
 export type GymFreeAccountSettings = z.infer<typeof gymFreeAccountSettingsSchema>;
 
@@ -1018,6 +1029,7 @@ export const gymSettingsStoredSchema = z.object({
   trial: gymTrialSettingsSchema.default({}),
   freeAccount: gymFreeAccountSettingsSchema.default({}),
   memberLogin: gymMemberLoginSettingsSchema.default({}),
+  reception: gymReceptionSettingsSchema.default({}),
   memberTerms: gymMemberTermsSettingsSchema.default({}),
   memberIntake: gymMemberIntakeSettingsSchema.default({}),
   startDatePolicy: gymStartDatePolicySchema.default({}),
@@ -1057,6 +1069,7 @@ export interface GymSettings {
   trial: GymTrialSettings;
   freeAccount: GymFreeAccountSettings;
   memberLogin: GymMemberLoginSettings;
+  reception: GymReceptionSettings;
   memberTerms: GymMemberTermsSettings;
   memberIntake: GymMemberIntakeSettings;
   startDatePolicy: GymStartDatePolicy;
@@ -1113,6 +1126,7 @@ export const updateGymSettingsSchema = z
     trial: gymTrialSettingsSchema.partial().strict().optional(),
     freeAccount: gymFreeAccountSettingsSchema.partial().strict().optional(),
     memberLogin: gymMemberLoginSettingsSchema.partial().strict().optional(),
+    reception: gymReceptionSettingsSchema.partial().strict().optional(),
     memberTerms: gymMemberTermsSettingsSchema.partial().strict().optional(),
     memberIntake: gymMemberIntakeSettingsSchema.partial().strict().optional(),
     startDatePolicy: gymStartDatePolicySchema.partial().strict().optional(),
@@ -1176,6 +1190,8 @@ export interface MemberIntakeSettingsResponse {
   timezone: string;
   /** Members sign in with phone + personal id (Settings → Membership → member login). */
   personalIdPassword: boolean;
+  /** The landing page offers the card entry/exit block (Settings → Membership → card desk). */
+  cardDesk: boolean;
 }
 
 /** Successful `PATCH /gyms/settings` response — the full, updated settings. */

@@ -523,6 +523,7 @@ const KA: ReportStrings = {
       columns: {
         date: KA_COMMON.date,
         time: KA_COMMON.time,
+        left: 'გასვლის დრო',
         member: KA_COMMON.member,
         method: KA_COMMON.method,
         location: KA_COMMON.location,

@@ -38,7 +38,13 @@ const styles = stylex.create({
   },
 });
 
-export function OverviewView({ data }: { data: DashboardOverviewResponse }) {
+export function OverviewView({
+  data,
+  recordsExits = false,
+}: {
+  data: DashboardOverviewResponse;
+  recordsExits?: boolean;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -64,7 +70,7 @@ export function OverviewView({ data }: { data: DashboardOverviewResponse }) {
   return (
     <div {...stylex.props(styles.page, isPending && styles.pending)}>
       <div {...stylex.props(styles.lead)}>
-        <InGymNow data={data} />
+        <InGymNow data={data} recordsExits={recordsExits} />
         <RevenueTiles data={data} />
       </div>
       <MetricStrip data={data} />

@@ -16,6 +16,7 @@ const row: CheckInRow = {
   method: 'MANUAL',
   locationName: 'Vake',
   checkedInAt: '2026-07-04T10:00:00.000Z',
+  checkedOutAt: null,
 };
 
 describe('recordCheckInSchema', () => {
