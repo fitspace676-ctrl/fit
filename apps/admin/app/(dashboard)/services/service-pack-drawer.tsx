@@ -62,6 +62,10 @@ function toMinor(value: string): number | null {
   return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) : null;
 }
 
+/** The usual pack lengths; anything else is typed in as a number of days. */
+const VALIDITY_PRESETS = [30, 60, 90, 180, 365];
+const CUSTOM_VALIDITY = 'custom';
+
 /** The New / Edit drawer for a pack of sessions with one service. */
 export function ServicePackDrawer({
   pack,
@@ -137,7 +141,18 @@ export function ServicePackForm({
   const [serviceId, setServiceId] = useState(pack?.serviceId ?? '');
   const [count, setCount] = useState(String(pack?.sessionCount ?? 10));
   const [price, setPrice] = useState(pack ? String(pack.priceAmount / 100) : '');
-  const [days, setDays] = useState(pack ? String(pack.creditValidityDays ?? '') : '60');
+  // Nothing is chosen for a new pack, or for an old one sold without an end date:
+  // staff must say how long it lasts, so no pack stays usable forever by accident.
+  const savedDays = pack?.creditValidityDays ?? null;
+  const [validity, setValidity] = useState(
+    savedDays === null
+      ? ''
+      : VALIDITY_PRESETS.includes(savedDays)
+        ? String(savedDays)
+        : CUSTOM_VALIDITY,
+  );
+  const [customDays, setCustomDays] = useState(savedDays === null ? '' : String(savedDays));
+  const days = Number(validity === CUSTOM_VALIDITY ? customDays : validity);
   const [error, setError] = useState<string | null>(null);
 
   // An archived service drops out of the options; the pack still names it.
@@ -163,13 +178,17 @@ export function ServicePackForm({
       setError(t('priceRequired'));
       return;
     }
+    if (!Number.isInteger(days) || days < 1) {
+      setError(t('validityRequired'));
+      return;
+    }
     startTransition(async () => {
       const result = await saveServicePackAction(pack?.id ?? null, {
         name,
         serviceId,
         sessionCount: sessions,
         priceAmount: priceMinor,
-        creditValidityDays: days.trim() === '' ? null : Number(days),
+        creditValidityDays: days,
       });
       if (result.ok) {
         onDone();
@@ -257,16 +276,35 @@ export function ServicePackForm({
         <label htmlFor="pack-days" {...stylex.props(styles.label)}>
           {t('validity')}
         </label>
-        <input
+        <select
           id="pack-days"
-          type="number"
-          min={1}
-          max={3650}
-          step={1}
-          value={days}
-          onChange={(event) => setDays(event.target.value)}
+          value={validity}
+          onChange={(event) => setValidity(event.target.value)}
+          required
           {...stylex.props(styles.input)}
-        />
+        >
+          <option value="">{t('choose')}</option>
+          {VALIDITY_PRESETS.map((preset) => (
+            <option key={preset} value={preset}>
+              {t('days', { count: preset })}
+            </option>
+          ))}
+          <option value={CUSTOM_VALIDITY}>{t('validityCustom')}</option>
+        </select>
+        {validity === CUSTOM_VALIDITY ? (
+          <input
+            type="number"
+            min={1}
+            max={3650}
+            step={1}
+            value={customDays}
+            onChange={(event) => setCustomDays(event.target.value)}
+            aria-label={t('validityCustomDays')}
+            placeholder={t('validityCustomDays')}
+            required
+            {...stylex.props(styles.input)}
+          />
+        ) : null}
         <p {...stylex.props(styles.hint)}>{t('validityHint')}</p>
         {pack ? <p {...stylex.props(styles.hint)}>{t('editHint')}</p> : null}
       </div>

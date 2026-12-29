@@ -435,6 +435,7 @@ const TABS: ReadonlyArray<Catalogue> = ['memberships', 'products', 'services', '
  */
 export function ProductGrid({
   searchRef,
+  saleNo = 0,
   initialCatalogue,
   onAdd,
   onAddMembership,
@@ -444,6 +445,8 @@ export function ProductGrid({
   selectedMemberId,
 }: {
   searchRef: RefObject<HTMLInputElement | null>;
+  /** Changes when a sale completes: the search typed for it is cleared, the tab stays. */
+  saleNo?: number;
   /** The tab the till opens on. */
   initialCatalogue: Catalogue;
   onAdd: (product: PosProductRow) => void;
@@ -600,6 +603,14 @@ export function ProductGrid({
       cancelled = true;
     };
   }, [catalogue, query, page]);
+
+  useEffect(() => {
+    if (saleNo === 0) return;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (searchRef.current) searchRef.current.value = '';
+    setQuery('');
+    setPage(1);
+  }, [saleNo, searchRef]);
 
   function onSearchChange(value: string): void {
     if (debounceRef.current) {

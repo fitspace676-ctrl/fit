@@ -216,7 +216,7 @@ export interface ServicePackInput {
   serviceId: string;
   sessionCount: number;
   priceAmount: number;
-  creditValidityDays: number | null;
+  creditValidityDays: number;
 }
 
 async function packErrorMessage(error: unknown): Promise<string> {
@@ -228,6 +228,7 @@ async function packErrorMessage(error: unknown): Promise<string> {
       case 'SERVICE_INVALID':
         return t('serviceInvalid');
       case 'PACK_SESSIONS_REQUIRED':
+      case 'PACK_VALIDITY_REQUIRED':
         return t('invalid');
       default:
         return t('failed', { status: error.status, message: error.message });

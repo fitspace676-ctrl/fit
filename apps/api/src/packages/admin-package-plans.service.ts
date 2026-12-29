@@ -126,7 +126,11 @@ export class AdminPackagePlansService {
    * the create input's static type. Returns the new plan's detail (`201`).
    */
   async createPackagePlan(input: CreatePackagePlanData): Promise<CreatePackagePlanResponse> {
-    await this.requireServicePack(input.serviceId, input.sessionCount);
+    await this.requireServicePack(
+      input.serviceId,
+      input.sessionCount,
+      input.creditValidityDays ?? null,
+    );
     const row = await this.prisma.client.packagePlan.create({
       data: {
         gymId: this.tenant.gymId,
@@ -168,6 +172,8 @@ export class AdminPackagePlansService {
     await this.requireServicePack(
       input.serviceId === undefined ? plan.serviceId : input.serviceId,
       input.sessionCount,
+      // Omitted leaves the stored value alone, so only a sent `null` is refused.
+      input.creditValidityDays,
     );
     await this.prisma.client.packagePlan.update({
       where: { id },
@@ -240,17 +246,25 @@ export class AdminPackagePlansService {
 
   /**
    * A pack that pays for a service must name one of this gym's services and say
-   * how many sessions it holds; without a count there is nothing to spend.
+   * how many sessions it holds; without a count there is nothing to spend. It must
+   * also say how long it lasts, so an unused pack does not stay usable forever.
    */
   private async requireServicePack(
     serviceId: string | null | undefined,
     sessionCount: number | null,
+    creditValidityDays: number | null | undefined,
   ): Promise<void> {
     if (!serviceId) return;
     if (sessionCount === null) {
       throw new UnprocessableEntityException({
         message: 'Say how many sessions the pack holds',
         code: 'PACK_SESSIONS_REQUIRED',
+      });
+    }
+    if (creditValidityDays === null) {
+      throw new UnprocessableEntityException({
+        message: 'Say how many days the pack is valid for',
+        code: 'PACK_VALIDITY_REQUIRED',
       });
     }
     const service = await this.prisma.client.service.findFirst({

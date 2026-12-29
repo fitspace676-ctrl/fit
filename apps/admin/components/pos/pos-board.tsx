@@ -132,6 +132,8 @@ export function PosBoard({
   const [isPaying, setIsPaying] = useState(false);
   /** The start day the add-member form asked for; it belongs to that one sale. */
   const [plannedStart, setPlannedStart] = useState<string | null>(null);
+  /** Goes up with every completed sale, so what was typed for the last one is dropped. */
+  const [saleNo, setSaleNo] = useState(0);
   const productSearchRef = useRef<HTMLInputElement>(null);
   const memberSearchRef = useRef<HTMLInputElement>(null);
 
@@ -253,8 +255,13 @@ export function PosBoard({
     clear();
     setSelectedMember(null);
     setPlannedStart(null);
-    setIsPaying(false);
   }, [clear]);
+
+  /** A sale was recorded: empty the till, leaving the confirmation on screen. */
+  const onSaleCompleted = useCallback(() => {
+    resetSale();
+    setSaleNo((count) => count + 1);
+  }, [resetSale]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
@@ -283,6 +290,7 @@ export function PosBoard({
       <Card padding="none" xstyle={styles.productPane}>
         <ProductGrid
           searchRef={productSearchRef}
+          saleNo={saleNo}
           initialCatalogue={initialMember && !initialMembership ? 'services' : 'memberships'}
           onAdd={onAdd}
           onAddMembership={onAddMembership}
@@ -310,6 +318,7 @@ export function PosBoard({
           </label>
         ) : null}
         <MemberLookup
+          key={saleNo}
           searchRef={memberSearchRef}
           selectedMember={selectedMember}
           config={intakeConfig}
@@ -327,7 +336,7 @@ export function PosBoard({
           methods={paymentMethods}
           receipt={receipt}
           onClose={() => setIsPaying(false)}
-          onCompleted={resetSale}
+          onCompleted={onSaleCompleted}
         />
       ) : null}
     </div>

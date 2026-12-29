@@ -284,9 +284,30 @@ describe('AdminPackagePlansService', () => {
         status: 'INACTIVE',
       });
     });
+
+    it.each([undefined, null])('refuses a service pack with no validity (%s)', async (days) => {
+      const { service, create } = setup();
+
+      await expect(
+        service.createPackagePlan(createInput({ serviceId: 's-1', creditValidityDays: days })),
+      ).rejects.toMatchObject({ response: { code: 'PACK_VALIDITY_REQUIRED' } });
+      expect(create).not.toHaveBeenCalled();
+    });
   });
 
   describe('updatePackagePlan', () => {
+    it('refuses to make a service pack never expire', async () => {
+      const { service, update } = setup({ findFirst: row({ serviceId: 's-1' }) });
+
+      await expect(
+        service.updatePackagePlan(
+          'pp-1',
+          updateInput({ sessionCount: 10, creditValidityDays: null }),
+        ),
+      ).rejects.toMatchObject({ response: { code: 'PACK_VALIDITY_REQUIRED' } });
+      expect(update).not.toHaveBeenCalled();
+    });
+
     it('updates the profile fields (not status) and returns the detail', async () => {
       const { service, findFirst, update } = setup({ findFirst: row() });
 
