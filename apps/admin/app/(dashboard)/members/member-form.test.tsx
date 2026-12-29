@@ -50,6 +50,15 @@ vi.mock('./actions', () => ({
   ),
   updateMemberAction: vi.fn(() => Promise.resolve({ ok: true, data: { id: 'm-1' } })),
   listActivePlanOptionsAction: vi.fn(() => Promise.resolve([])),
+  requestMemberPhotoUploadAction: vi.fn(() =>
+    Promise.resolve({
+      ok: true,
+      data: { url: 'https://r2/put', contentType: 'image/jpeg', publicUrl: 'https://cdn/p.jpg' },
+    }),
+  ),
+}));
+vi.mock('@/lib/prepare-photo', () => ({
+  preparePhoto: () => Promise.resolve(new Blob(['x'], { type: 'image/jpeg' })),
 }));
 const push = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push }) }));
@@ -470,5 +479,31 @@ describe('MemberForm, a plan chosen on create', () => {
     expect(push).toHaveBeenCalledWith('/pos?member=m-1&plan=plan-1&start=2027-01-05');
     expect(onSuccess).toHaveBeenCalledTimes(1);
     expect(vi.mocked(createMemberAction).mock.calls[0]![0].planId).toBeUndefined();
+  });
+});
+
+describe('MemberForm, a photo on create', () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('uploads the photo and creates the member with it', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response())),
+    );
+    renderWithIntl(<MemberForm mode="create" onSuccess={vi.fn()} />);
+    fireEvent.change(screen.getAllByLabelText(/^First name|^Name/)[0]!, {
+      target: { value: 'Luka' },
+    });
+    fireEvent.change(screen.getByLabelText('Upload a photo', { selector: 'input' }), {
+      target: { files: [new File(['x'], 'me.png', { type: 'image/png' })] },
+    });
+    await screen.findByRole('button', { name: 'Change photo' });
+    fireEvent.submit(screen.getByRole('button', { name: 'Create member' }).closest('form')!);
+
+    await waitFor(() => expect(createMemberAction).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(createMemberAction).mock.calls[0]![0].photoUrl).toBe('https://cdn/p.jpg');
   });
 });

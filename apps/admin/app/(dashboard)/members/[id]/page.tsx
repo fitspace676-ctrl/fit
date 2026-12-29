@@ -30,6 +30,7 @@ import { getGymTimeZone } from '@/lib/gym-locale';
 import { formatBookingBlockDate } from '@/lib/booking-block-format';
 import { BookingBlockAction } from './booking-block-action';
 import { MemberActions } from './member-actions';
+import { MemberPhoto } from './member-photo';
 import { MemberTabs } from './member-tabs';
 import { EmailMemberDrawer } from './email-member-drawer';
 import { SmsMemberDrawer } from './sms-member-drawer';
@@ -196,7 +197,6 @@ const styles = stylex.create({
     alignItems: 'flex-start',
     gap: '1rem',
   },
-  photo: { objectFit: 'cover' },
   identityAvatar: {
     display: 'flex',
     height: '4rem',
@@ -617,11 +617,13 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
       {/* Identity header card. */}
       <Card padding="none" xstyle={styles.identityCard}>
         <div {...stylex.props(styles.identityLeft)}>
-          {member.photoUrl ? (
-            <img
-              src={member.photoUrl}
-              alt=""
-              {...stylex.props(styles.identityAvatar, styles.photo)}
+          {member.photoUrl || (canWrite && !member.deletedAt) ? (
+            <MemberPhoto
+              memberId={member.id}
+              name={member.name}
+              initials={initialsOf(member.name)}
+              photoUrl={member.photoUrl ?? null}
+              canEdit={canWrite && !member.deletedAt}
             />
           ) : (
             <span {...stylex.props(styles.identityAvatar)}>{initialsOf(member.name)}</span>

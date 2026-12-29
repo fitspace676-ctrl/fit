@@ -38,6 +38,7 @@ import {
   bulkExportMembers,
   createMember,
   createMemberNote,
+  createUpload,
   deactivateMember,
   fetchAutomationTemplates,
   fetchMemberMessages,
@@ -51,10 +52,12 @@ import {
   restoreMember,
   sendMemberEmail,
   sendMemberSms,
+  setMemberPhoto,
   trashMember,
   unfreezeMemberSubscription,
   updateMember,
   updateMemberCreditPack,
+  type SignedUploadResponse,
 } from '@/lib/api';
 
 /**
@@ -67,6 +70,7 @@ export interface CreatedMember {
   name: string;
   email: string;
   phone: string | null;
+  photoUrl: string | null;
 }
 
 /** A membership plan option for the Add-Member form's plan selector. */
@@ -124,6 +128,12 @@ function toMessage(error: unknown, t: Translator): string {
     // ones staff act on to plain language; otherwise show the code + status.
     if (error.message === 'MEMBER_EXISTS') {
       return t('errors.memberExists');
+    }
+    if (error.status === 503) {
+      return t('photo.storageOff');
+    }
+    if (error.message === 'PHOTO_CHANGED') {
+      return t('photo.changed');
     }
     if (error.message === 'MEMBER_NOT_FOUND') {
       return t('errors.memberNotFound');
@@ -232,13 +242,54 @@ export async function createMemberAction(
     revalidatePath('/members');
     return {
       ok: true,
-      data: { id: member.id, name: member.name, email: member.email, phone: member.phone },
+      data: {
+        id: member.id,
+        name: member.name,
+        email: member.email,
+        phone: member.phone,
+        photoUrl: member.photoUrl ?? null,
+      },
     };
   } catch (error) {
     const holder = emailHolder(error);
     if (holder) {
       return { ok: false, error: emailHeldBy(holder, t), field: 'email', holder };
     }
+    return { ok: false, error: toMessage(error, t) };
+  }
+}
+
+/** Sign the upload of a member photo; the browser then sends the file straight to storage. */
+export async function requestMemberPhotoUploadAction(input: {
+  contentType: string;
+  contentLength: number;
+}): Promise<ActionResult<SignedUploadResponse>> {
+  const t = await getTranslations('admin.members');
+  if (!(await requireMemberWrite())) {
+    return { ok: false, error: t('errors.notAuthorized') };
+  }
+  try {
+    return { ok: true, data: await createUpload({ ...input, entity: 'memberphotos' }) };
+  } catch (error) {
+    return { ok: false, error: toMessage(error, t) };
+  }
+}
+
+/** Set a member's photo to an uploaded one, or remove it with `null`. */
+export async function setMemberPhotoAction(
+  id: string,
+  photoUrl: string | null,
+): Promise<ActionResult> {
+  const t = await getTranslations('admin.members');
+  if (!(await requireMemberWrite())) {
+    return { ok: false, error: t('errors.notAuthorized') };
+  }
+  try {
+    await setMemberPhoto(id, photoUrl);
+    revalidatePath('/members');
+    revalidatePath(`/members/${id}`);
+    return { ok: true, data: undefined };
+  } catch (error) {
     return { ok: false, error: toMessage(error, t) };
   }
 }
