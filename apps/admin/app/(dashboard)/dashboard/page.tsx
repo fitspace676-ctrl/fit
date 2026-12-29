@@ -133,10 +133,12 @@ export default async function DashboardPage({
 
   const cardDesk = await cardDeskPending;
   return (
-    <div {...stylex.props(styles.stack)}>
-      {cardDesk ? <CardDesk locationId={locationId ?? null} /> : null}
-      <SegmentedDashboard overview={overview} initialSegment={segment} recordsExits={cardDesk} />
-    </div>
+    <SegmentedDashboard
+      overview={overview}
+      initialSegment={segment}
+      recordsExits={cardDesk}
+      desk={cardDesk ? <CardDesk locationId={locationId ?? null} /> : null}
+    />
   );
 }
 

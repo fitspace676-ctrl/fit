@@ -241,3 +241,34 @@ describe('SegmentedDashboard branch-scope note', () => {
     expect(note.compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
+
+describe('SegmentedDashboard — the card entry/exit block', () => {
+  function renderWithDesk(segment: DashboardSegment) {
+    navigationMock.setSearch(`segment=${segment}`);
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <ThemeProvider initial="dark">
+          <ActiveLocationProvider initial="all" locations={LOCATIONS}>
+            <SegmentedDashboard
+              overview={overviewFixture}
+              initialSegment={segment}
+              desk={<div>Card desk</div>}
+            />
+          </ActiveLocationProvider>
+        </ThemeProvider>
+      </NextIntlClientProvider>,
+    );
+  }
+
+  it('sits under the tabs, above the overview', () => {
+    renderWithDesk('overview');
+    const panel = screen.getByRole('tabpanel');
+    expect(panel.textContent).toBe('Card deskOverview view');
+  });
+
+  it('stays off the other tabs', () => {
+    renderWithDesk('sales');
+    expect(screen.getByText('Sales view')).toBeInTheDocument();
+    expect(screen.queryByText('Card desk')).not.toBeInTheDocument();
+  });
+});

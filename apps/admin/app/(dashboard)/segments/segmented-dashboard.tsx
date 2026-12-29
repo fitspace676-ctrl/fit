@@ -15,7 +15,7 @@
 // `@fit/types`'s `dashboard-segments.ts` for why — leaving the shell as the switch
 // it always wanted to be.
 
-import { useTransition } from 'react';
+import { useTransition, type ReactNode } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -81,11 +81,14 @@ export function SegmentedDashboard({
   overview,
   initialSegment,
   recordsExits = false,
+  desk,
 }: {
   overview: DashboardOverviewResponse;
   initialSegment: DashboardSegment;
   /** The desk records exits, so "in the gym now" ends at the exit. */
   recordsExits?: boolean;
+  /** The card entry/exit block, first on the Overview tab where a gym switched it on. */
+  desk?: ReactNode;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -139,6 +142,7 @@ export function SegmentedDashboard({
         */}
         {branchScope ? <BranchScopeNote scope={branchScope} /> : null}
 
+        {active === 'overview' ? desk : null}
         {active === 'overview' ? (
           <OverviewView data={overview} recordsExits={recordsExits} />
         ) : null}
