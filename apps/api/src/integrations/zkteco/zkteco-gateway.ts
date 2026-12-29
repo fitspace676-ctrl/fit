@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type {
   ZktecoDoorTarget,
   ZktecoFailureReason,
@@ -20,7 +20,7 @@ import type {
 } from '../zkbio/zkbio-types';
 import { ZkC3Client, type ZkC3Session } from '../zkc3/zkc3-client';
 import { ZkC3Error } from '../zkc3/zkc3-errors';
-import type { ZkC3Connection } from '../zkc3/zkc3-types';
+import type { ZkC3Connection, ZkC3Transaction } from '../zkc3/zkc3-types';
 import { ZkDeviceClient, type ZkDeviceSession } from '../zkdevice/zkdevice-client';
 import { ZkDeviceError } from '../zkdevice/zkdevice-errors';
 import type { ZkDeviceConnection, ZkUser } from '../zkdevice/zkdevice-types';
@@ -113,6 +113,15 @@ export const C3_FULL_READ_MS = 15 * 60_000;
 /** How far back a real-time record may be when durable reads are off. */
 export const C3_RT_ONLY_WINDOW_MS = 24 * 60 * 60_000;
 /**
+ * How far ahead of ours a controller's clock may run. A C3 clock was measured
+ * gaining about a second a day, so a fresh passage often carries a time later
+ * than the poll that reads it. GETRTLOG has already removed that record from the
+ * queue: rejecting it as "in the future" loses the visit for good.
+ */
+export const C3_CLOCK_AHEAD_MS = 60 * 60_000;
+/** The nightly repair looks back over a few nights, so one failed night is caught up. */
+export const C3_REPAIR_WINDOW_MS = 3 * 24 * 60 * 60_000;
+/**
  * Reading the whole transaction table is opt-in (ZKTECO_C3_DURABLE_READ=on).
  * On the first controller this ran against, evenings of table reads were each
  * followed by the panel dropping off the network for 35 to 60 minutes, while
@@ -139,6 +148,7 @@ const C3_EXIT_STATES = new Set([1, 3]);
  */
 @Injectable()
 export class ZktecoGateway {
+  private readonly logger = new Logger(ZktecoGateway.name);
   // An incoming persisted cursor acknowledges the preceding batch. A restart,
   // failed read or failed downstream persistence requires a durable catch-up.
   private readonly c3ReturnedCursors = new Map<string, string>();
@@ -569,29 +579,14 @@ export class ZktecoGateway {
           const records = full
             ? await session.listTransactions(timeZone, windowStart)
             : await session.readRtLog(timeZone);
-          const nowLocal = localWallTime(now, timeZone);
-          const events: TurnstileEvent[] = [];
-          let skipped = 0;
-          let newest = stored?.newest ?? null;
-          for (const record of records) {
-            const local = record.time.local;
-            if (local < windowStart || local > nowLocal) continue;
-            if (!newest || local > newest) newest = local;
-            if (
-              !record.pin ||
-              !C3_GRANTED_EVENTS.has(record.eventType) ||
-              C3_EXIT_STATES.has(record.inOutState)
-            ) {
-              skipped += 1;
-              continue;
-            }
-            events.push({
-              key: `c3:${sn}:${record.timeSecond}:${record.pin}:${record.doorId}`,
-              pin: String(record.pin),
-              at: wallTimeToInstant(local, timeZone),
-              deviceSn: sn,
-            });
-          }
+          const { events, skipped, newest } = this.c3Passages(
+            records,
+            sn,
+            timeZone,
+            windowStart,
+            now,
+            stored?.newest ?? null,
+          );
           return {
             events,
             skipped,
@@ -606,6 +601,76 @@ export class ZktecoGateway {
       this.c3ReturnedCursors.delete(key);
       throw new ZktecoUnavailableError(c3Reason(error));
     }
+  }
+
+  /**
+   * The last few days of passages from the controller's own table, for the nightly
+   * repair. It neither consumes the real-time queue nor moves the import cursor.
+   * Other connection types re-read their history on every poll and need none.
+   */
+  async readRepairEvents(target: ZktecoTarget, now: Date): Promise<TurnstileEvent[]> {
+    if (target.type !== 'c3') return [];
+    const timeZone = target.options.timeZone;
+    const since = localWallTime(new Date(now.getTime() - C3_REPAIR_WINDOW_MS), timeZone);
+    try {
+      return await this.c3.withImportSession(
+        target.c3,
+        async (session) => {
+          const sn = (await session.serialNumber()) ?? target.c3.host;
+          const records = await session.listTransactions(timeZone, since);
+          return this.c3Passages(records, sn, timeZone, since, now, null).events;
+        },
+        C3_FULL_READ_LIMITS,
+      );
+    } catch (error) {
+      throw new ZktecoUnavailableError(c3Reason(error));
+    }
+  }
+
+  /** Entries among controller records; exits, refusals and alarms are only counted. */
+  private c3Passages(
+    records: ZkC3Transaction[],
+    sn: string,
+    timeZone: string,
+    windowStart: string,
+    now: Date,
+    newest: string | null,
+  ): { events: TurnstileEvent[]; skipped: number; newest: string | null } {
+    // `now` is when the run began; member pushes and the read itself come after it.
+    const readAt = Math.max(now.getTime(), Date.now());
+    const readLocal = localWallTime(new Date(readAt), timeZone);
+    const latest = localWallTime(new Date(readAt + C3_CLOCK_AHEAD_MS), timeZone);
+    const events: TurnstileEvent[] = [];
+    let skipped = 0;
+    let outside = 0;
+    for (const record of records) {
+      const local = record.time.local;
+      if (local < windowStart || local > latest) {
+        outside += 1;
+        continue;
+      }
+      const seen = local > readLocal ? readLocal : local;
+      if (!newest || seen > newest) newest = seen;
+      if (
+        !record.pin ||
+        !C3_GRANTED_EVENTS.has(record.eventType) ||
+        C3_EXIT_STATES.has(record.inOutState)
+      ) {
+        skipped += 1;
+        continue;
+      }
+      events.push({
+        // The controller's own time, so the same passage has one key in every read.
+        key: `c3:${sn}:${record.timeSecond}:${record.pin}:${record.doorId}`,
+        pin: String(record.pin),
+        // Never later than the moment it was read: nobody arrives in the future.
+        at: new Date(Math.min(wallTimeToInstant(local, timeZone).getTime(), readAt)),
+        deviceSn: sn,
+      });
+    }
+    if (outside > 0)
+      this.logger.warn(`C3 controller ${sn}: ${outside} records dropped, check its clock`);
+    return { events, skipped, newest };
   }
 
   private async readZkbioEvents(

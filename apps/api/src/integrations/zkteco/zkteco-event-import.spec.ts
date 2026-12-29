@@ -27,6 +27,7 @@ function setup() {
         .fn()
         .mockResolvedValue({ eventCursor: 'c0', lastImportAt: null, lastEventAt: null }),
       upsert: vi.fn().mockResolvedValue({}),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     zktecoMember: {
       findMany: vi.fn().mockResolvedValue([{ pin: '20001', gymMemberId: 'm1' }]),
@@ -45,6 +46,9 @@ function setup() {
       skipped: 0,
       cursor: 'c1',
     }),
+    readRepairEvents: vi
+      .fn()
+      .mockResolvedValue([event('c3:SN1:9:20001:1', '20001', '2026-11-19T15:00:00Z')]),
   };
   const seenGyms: (string | null | undefined)[] = [];
   const checkIns = {
@@ -163,5 +167,44 @@ describe('ZktecoEventImport', () => {
     const off = { ...target, options: { ...target.options, importEvents: false } } as ZktecoTarget;
     await ctx.importer.importGym('gym', off, now);
     expect(ctx.gateway.readEvents).not.toHaveBeenCalled();
+  });
+});
+
+describe('ZktecoEventImport.repairGym', () => {
+  it('adds a missed passage at its own time without touching the import cursor', async () => {
+    expect(await ctx.importer.repairGym('gym', target, now)).toMatchObject({ imported: 1 });
+    expect(ctx.checkIns.recordCheckIn).toHaveBeenCalledWith(
+      { gymMemberId: 'm1', method: 'MANUAL', locationId: 'loc-vake' },
+      { turnstile: true, checkedInAt: new Date('2026-11-19T15:00:00Z') },
+    );
+    expect(ctx.gateway.readEvents).not.toHaveBeenCalled();
+    expect(ctx.db.zktecoSyncState.upsert).not.toHaveBeenCalled();
+    expect(ctx.db.zktecoSyncState.updateMany).toHaveBeenCalledWith({
+      where: { gymId: 'gym' },
+      data: { eventsImported: { increment: 1 } },
+    });
+  });
+  it('takes a desk check-in within three hours as the same visit', async () => {
+    ctx.db.checkIn.findFirst.mockResolvedValue({ id: 'desk' });
+    expect(await ctx.importer.repairGym('gym', target, now)).toMatchObject({
+      imported: 0,
+      duplicates: 1,
+    });
+    const { where } = ctx.db.checkIn.findFirst.mock.calls[0]![0] as { where: { OR: unknown[] } };
+    expect(where.OR[1]).toEqual({
+      method: { in: [CheckInMethod.MANUAL, CheckInMethod.QR] },
+      checkedInAt: {
+        gte: new Date('2026-11-19T12:00:00Z'),
+        lte: new Date('2026-11-19T18:00:00Z'),
+      },
+    });
+    expect(ctx.checkIns.recordCheckIn).not.toHaveBeenCalled();
+  });
+  it('leaves a passage already imported alone', async () => {
+    ctx.db.zktecoEvent.create.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('dup', { code: 'P2002', clientVersion: 'x' }),
+    );
+    expect(await ctx.importer.repairGym('gym', target, now)).toMatchObject({ duplicates: 1 });
+    expect(ctx.checkIns.recordCheckIn).not.toHaveBeenCalled();
   });
 });

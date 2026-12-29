@@ -1,8 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_ZKTECO_SETTINGS } from '@fit/types';
+import { DEFAULT_ZKTECO_C3_SETTINGS, DEFAULT_ZKTECO_SETTINGS } from '@fit/types';
 
-const { jobsEnabled } = vi.hoisted(() => ({ jobsEnabled: { value: true } }));
-vi.mock('../../config/env', () => ({ env: {}, zktecoJobsEnabled: () => jobsEnabled.value }));
+const { jobsEnabled, repairEnabled } = vi.hoisted(() => ({
+  jobsEnabled: { value: true },
+  repairEnabled: { value: true },
+}));
+vi.mock('../../config/env', () => ({
+  env: {},
+  zktecoJobsEnabled: () => jobsEnabled.value,
+  zktecoC3NightlyRepairEnabled: () => repairEnabled.value,
+}));
 
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { RedisService } from '../../redis/redis.service';
@@ -53,7 +60,10 @@ function setup() {
     pushDirty: vi.fn().mockResolvedValue({ synced: 0, failed: 0 }),
     reconcileRemote: vi.fn().mockResolvedValue(0),
   };
-  const events = { importGym: vi.fn().mockResolvedValue({ imported: 0 }) };
+  const events = {
+    importGym: vi.fn().mockResolvedValue({ imported: 0 }),
+    repairGym: vi.fn().mockResolvedValue({ imported: 0, duplicates: 0, failed: 0 }),
+  };
   const jobs = new ZktecoJobs(
     { client: db } as unknown as PrismaService,
     redis as unknown as RedisService,
@@ -66,6 +76,7 @@ function setup() {
 let ctx: ReturnType<typeof setup>;
 beforeEach(() => {
   jobsEnabled.value = true;
+  repairEnabled.value = true;
   ctx = setup();
 });
 
@@ -154,5 +165,45 @@ describe('ZktecoJobs full sync', () => {
     expect(ctx.sync.pushDirty).toHaveBeenCalledTimes(1);
     const last = ctx.db.zktecoSyncState.upsert.mock.calls.at(-1)![0] as { update: object };
     expect(last.update).toMatchObject({ lastError: 'timeout' });
+  });
+});
+
+describe('ZktecoJobs.repairAll', () => {
+  const night = new Date('2026-11-20T00:20:00Z'); // 04:20 in Tbilisi
+  const c3: ZktecoTarget = {
+    type: 'c3',
+    c3: { host: '203.0.113.20', port: 4370, password: '' },
+    options: DEFAULT_ZKTECO_C3_SETTINGS,
+  };
+  beforeEach(() => {
+    ctx.targets.enabledGymIds.mockResolvedValue(['g1']);
+    ctx.targets.load.mockResolvedValue(c3);
+  });
+  it('stays off unless switched on', async () => {
+    repairEnabled.value = false;
+    await ctx.jobs.repairAll(night);
+    expect(ctx.events.repairGym).not.toHaveBeenCalled();
+  });
+  it('runs once a night at four in the gym’s own time, and frees the gym', async () => {
+    await ctx.jobs.repairAll(new Date('2026-11-19T23:20:00Z'));
+    expect(ctx.events.repairGym).not.toHaveBeenCalled();
+    await ctx.jobs.repairAll(night);
+    await ctx.jobs.repairAll(night);
+    expect(ctx.events.repairGym).toHaveBeenCalledTimes(1);
+    expect(ctx.events.repairGym).toHaveBeenCalledWith('g1', c3, night);
+    expect([...ctx.locks.keys()]).toEqual(['zkteco:repair:g1:2026-11-20']);
+  });
+  it('does not try a failed read again the same night', async () => {
+    ctx.events.repairGym.mockRejectedValue(new ZktecoUnavailableError('timeout'));
+    await ctx.jobs.repairAll(night);
+    await ctx.jobs.repairAll(night);
+    expect(ctx.events.repairGym).toHaveBeenCalledTimes(1);
+    expect(ctx.targets.recordError).toHaveBeenCalledWith('g1', 'timeout', expect.any(Date));
+    expect(ctx.locks.has('zkteco:gym:g1')).toBe(false);
+  });
+  it('leaves other connection types alone', async () => {
+    ctx.targets.load.mockResolvedValue(target);
+    await ctx.jobs.repairAll(night);
+    expect(ctx.events.repairGym).not.toHaveBeenCalled();
   });
 });

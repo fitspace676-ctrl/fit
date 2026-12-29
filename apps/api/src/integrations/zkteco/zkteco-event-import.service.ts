@@ -3,7 +3,12 @@ import { CheckInMethod, Prisma, Role } from '@fit/db';
 import { CheckInService } from '../../check-in/check-in.service';
 import { tenantStorage } from '../../common/tenant/tenant.context';
 import { PrismaService } from '../../prisma/prisma.service';
-import { ZktecoGateway, ZktecoUnavailableError, type ZktecoTarget } from './zkteco-gateway';
+import {
+  ZktecoGateway,
+  ZktecoUnavailableError,
+  type TurnstileEvent,
+  type ZktecoTarget,
+} from './zkteco-gateway';
 
 /** ZKBio asks for at least 10 seconds between polls; a device log read is heavier still. */
 export const MIN_POLL_MS: Record<ZktecoTarget['type'], number> = {
@@ -17,6 +22,11 @@ export const MIN_POLL_MS: Record<ZktecoTarget['type'], number> = {
  * second arrival.
  */
 export const SAME_VISIT_MS = 2 * 60_000;
+/**
+ * A passage the import missed was often entered by hand at the desk instead. The
+ * nightly repair takes a desk check-in this close to it as that same visit.
+ */
+export const DESK_VISIT_MS = 3 * 60 * 60_000;
 
 export interface ImportSummary {
   imported: number;
@@ -72,7 +82,62 @@ export class ZktecoEventImport {
       return { ...summary, error: reason };
     }
 
-    const pins = [...new Set(batch.events.map((e) => e.pin))];
+    const newest = await this.record(gymId, target, batch.events, summary, false);
+
+    // RTLOG consumes the volatile queue. Do not acknowledge a partially
+    // processed C3 batch: the next poll must repair it from the durable table.
+    const eventCursor =
+      target.type === 'c3' && summary.failed > 0 ? (state?.eventCursor ?? null) : batch.cursor;
+    const lastEventAt = later(state?.lastEventAt ?? null, newest);
+    await db.zktecoSyncState.upsert({
+      where: { gymId },
+      create: {
+        gymId,
+        eventCursor,
+        lastImportAt: now,
+        lastEventAt,
+        eventsImported: summary.imported,
+        eventsIgnored: summary.ignoredUnknown,
+      },
+      update: {
+        eventCursor,
+        lastImportAt: now,
+        lastEventAt,
+        eventsImported: { increment: summary.imported },
+        eventsIgnored: { increment: summary.ignoredUnknown },
+      },
+    });
+    return summary;
+  }
+
+  /**
+   * Records passages the polls missed, from the controller's own table. The event
+   * key makes it safe to run over passages already imported. Throws when the
+   * controller cannot be read.
+   */
+  async repairGym(gymId: string, target: ZktecoTarget, now: Date): Promise<ImportSummary> {
+    const summary: ImportSummary = { imported: 0, ignoredUnknown: 0, duplicates: 0, failed: 0 };
+    if (!target.options.importEvents) return summary;
+    const events = await this.gateway.readRepairEvents(target, now);
+    await this.record(gymId, target, events, summary, true);
+    if (summary.imported > 0)
+      await this.prisma.client.zktecoSyncState.updateMany({
+        where: { gymId },
+        data: { eventsImported: { increment: summary.imported } },
+      });
+    return summary;
+  }
+
+  /** Turns passages into check-ins, counting into `summary`; returns the newest recorded. */
+  private async record(
+    gymId: string,
+    target: ZktecoTarget,
+    passages: TurnstileEvent[],
+    summary: ImportSummary,
+    repair: boolean,
+  ): Promise<Date | null> {
+    const db = this.prisma.client;
+    const pins = [...new Set(passages.map((e) => e.pin))];
     const identities = pins.length
       ? await db.zktecoMember.findMany({
           where: { gymId, pin: { in: pins }, gymMemberId: { not: null } },
@@ -82,8 +147,8 @@ export class ZktecoEventImport {
     const memberByPin = new Map(identities.map((i) => [i.pin, i.gymMemberId!]));
     const locations = await this.validLocations(gymId, target);
 
-    let newest = state?.lastEventAt ?? null;
-    const events = [...batch.events].sort((a, b) => a.at.getTime() - b.at.getTime());
+    let newest: Date | null = null;
+    const events = [...passages].sort((a, b) => a.at.getTime() - b.at.getTime());
     for (const event of events) {
       const gymMemberId = memberByPin.get(event.pin);
       if (!gymMemberId) {
@@ -95,25 +160,25 @@ export class ZktecoEventImport {
         continue;
       }
       try {
-        const sameVisit = await db.checkIn.findFirst({
-          where: {
-            gymId,
-            gymMemberId,
-            OR: [
-              { method: CheckInMethod.TURNSTILE },
-              {
-                method: CheckInMethod.APP_DOOR,
-                location:
-                  event.deviceSn && locations.get(event.deviceSn)
-                    ? { id: locations.get(event.deviceSn)! }
-                    : { isDefault: true },
-              },
-            ],
-            checkedInAt: {
-              gte: new Date(event.at.getTime() - SAME_VISIT_MS),
-              lte: new Date(event.at.getTime() + SAME_VISIT_MS),
+        const gate = {
+          OR: [
+            { method: CheckInMethod.TURNSTILE },
+            {
+              method: CheckInMethod.APP_DOOR,
+              location:
+                event.deviceSn && locations.get(event.deviceSn)
+                  ? { id: locations.get(event.deviceSn)! }
+                  : { isDefault: true },
             },
-          },
+          ],
+          checkedInAt: around(event.at, SAME_VISIT_MS),
+        } satisfies Prisma.CheckInWhereInput;
+        const desk = {
+          method: { in: [CheckInMethod.MANUAL, CheckInMethod.QR] },
+          checkedInAt: around(event.at, DESK_VISIT_MS),
+        } satisfies Prisma.CheckInWhereInput;
+        const sameVisit = await db.checkIn.findFirst({
+          where: { gymId, gymMemberId, ...(repair ? { OR: [gate, desk] } : gate) },
           select: { id: true },
         });
         if (sameVisit) {
@@ -138,7 +203,7 @@ export class ZktecoEventImport {
           data: { checkInId: recorded.checkIn.id },
         });
         summary.imported += 1;
-        if (!newest || event.at > newest) newest = event.at;
+        newest = later(newest, event.at);
       } catch (error) {
         // Release the claim so the next poll (inside the overlap window) tries again.
         await db.zktecoEvent.deleteMany({ where: { gymId, eventKey: event.key } });
@@ -148,30 +213,7 @@ export class ZktecoEventImport {
         );
       }
     }
-
-    // RTLOG consumes the volatile queue. Do not acknowledge a partially
-    // processed C3 batch: the next poll must repair it from the durable table.
-    const eventCursor =
-      target.type === 'c3' && summary.failed > 0 ? (state?.eventCursor ?? null) : batch.cursor;
-    await db.zktecoSyncState.upsert({
-      where: { gymId },
-      create: {
-        gymId,
-        eventCursor,
-        lastImportAt: now,
-        lastEventAt: newest,
-        eventsImported: summary.imported,
-        eventsIgnored: summary.ignoredUnknown,
-      },
-      update: {
-        eventCursor,
-        lastImportAt: now,
-        lastEventAt: newest,
-        eventsImported: { increment: summary.imported },
-        eventsIgnored: { increment: summary.ignoredUnknown },
-      },
-    });
-    return summary;
+    return newest;
   }
 
   /**
@@ -202,4 +244,12 @@ export class ZktecoEventImport {
       throw error;
     }
   }
+}
+
+function later(a: Date | null, b: Date | null): Date | null {
+  return !a || (b && b > a) ? b : a;
+}
+
+function around(at: Date, ms: number): { gte: Date; lte: Date } {
+  return { gte: new Date(at.getTime() - ms), lte: new Date(at.getTime() + ms) };
 }

@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
-import { zktecoJobsEnabled } from '../../config/env';
+import { zktecoC3NightlyRepairEnabled, zktecoJobsEnabled } from '../../config/env';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
+import { localWallTime } from './zkteco-config';
 import { ZktecoEventImport } from './zkteco-event-import.service';
 import { ZktecoUnavailableError } from './zkteco-gateway';
 import { ZktecoMemberSync } from './zkteco-member-sync.service';
@@ -13,6 +14,16 @@ import { ZktecoTargets } from './zkteco-targets.service';
 const TICK_CRON = '*/15 * * * * *';
 /** 03:30 server time: the full reconcile, when gyms are closed. */
 const RECONCILE_CRON = '0 30 3 * * *';
+/**
+ * Hourly; a gym's passages are repaired in the run that falls at 04:20 on its own
+ * clock. Closed then, with hours to spare should the controller go quiet after
+ * handing over its table (it once did, for up to an hour).
+ */
+const REPAIR_CRON = '0 20 * * * *';
+const REPAIR_LOCAL_HOUR = '04';
+/** One attempt a night, whichever instance makes it and however it ends. */
+const REPAIR_ONCE_SECONDS = 20 * 60 * 60;
+const REPAIR_LOCK_SECONDS = 10 * 60;
 /** Gyms worked on at once by one instance; the rest wait for a later tick. */
 const MAX_CONCURRENT_GYMS = 8;
 /** Longer than any run should take; a crashed holder frees the gym after this. */
@@ -80,6 +91,45 @@ export class ZktecoJobs {
     // One gym after another: the nightly run is not in a hurry, the turnstiles are.
     for (const gymId of gymIds) {
       await this.runFull(gymId, true);
+    }
+  }
+
+  /** Passages the polls lost, read back from each C3 controller's own table. */
+  @Cron(REPAIR_CRON, { name: 'zkteco-c3-repair' })
+  async repairAll(now: Date = new Date()): Promise<void> {
+    if (!zktecoJobsEnabled() || !zktecoC3NightlyRepairEnabled()) return;
+    let gymIds: string[];
+    try {
+      gymIds = await this.targets.enabledGymIds();
+    } catch {
+      this.logger.warn('ZKTeco repair could not list gyms');
+      return;
+    }
+    for (const gymId of gymIds) {
+      try {
+        const target = await this.targets.load(gymId, { enabledOnly: true });
+        if (target?.type !== 'c3') continue;
+        const local = localWallTime(now, target.options.timeZone);
+        if (local.slice(11, 13) !== REPAIR_LOCAL_HOUR) continue;
+        await this.runExclusive(
+          gymId,
+          'tick',
+          REPAIR_LOCK_SECONDS,
+          async () => {
+            // Taken before the read and never released: a failed read is not repeated
+            // against a controller that may be struggling. The next night covers it.
+            const once = `zkteco:repair:${gymId}:${local.slice(0, 10)}`;
+            if (!(await this.acquire(once, randomUUID(), REPAIR_ONCE_SECONDS))) return;
+            const done = await this.events.repairGym(gymId, target, now);
+            this.logger.log(
+              `ZKTeco repair for gym ${gymId}: ${done.imported} added, ${done.duplicates} known, ${done.failed} failed`,
+            );
+          },
+          FULL_WAIT_MS,
+        );
+      } catch (error) {
+        this.logger.warn(`ZKTeco repair failed for gym ${gymId} (${reasonOf(error)})`);
+      }
     }
   }
 

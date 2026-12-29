@@ -397,6 +397,11 @@ export const envSchema = z.object({
   // copied from production never drives a real gym's turnstiles. Read it through
   // `zktecoJobsEnabled()`, never the raw field.
   ZKTECO_JOBS_ENABLED: z.enum(['true', 'false']).optional(),
+  // Nightly read of each C3 controller's whole passage table, adding passages the
+  // 15-second polls lost. Off unless "true": frequent reads of that table were once
+  // followed by a controller leaving the network for up to an hour. Read it through
+  // `zktecoC3NightlyRepairEnabled()`, never the raw field.
+  ZKTECO_C3_NIGHTLY_REPAIR: z.enum(['true', 'false']).optional(),
   // Whether a gym with NO active payment integration may still "sell" packages and
   // credit packs online through the instant stub (an order stamped PAID with no
   // money taken). Unset → on outside production (so dev, CI and the unit /
@@ -438,6 +443,13 @@ export function zktecoJobsEnabled(
 ): boolean {
   if (source.ZKTECO_JOBS_ENABLED !== undefined) return source.ZKTECO_JOBS_ENABLED === 'true';
   return source.NODE_ENV === 'production';
+}
+
+/** Whether the nightly C3 passage repair runs; see `ZKTECO_C3_NIGHTLY_REPAIR`. */
+export function zktecoC3NightlyRepairEnabled(
+  source: Pick<ApiEnv, 'ZKTECO_C3_NIGHTLY_REPAIR'> = env,
+): boolean {
+  return source.ZKTECO_C3_NIGHTLY_REPAIR === 'true';
 }
 
 export function onlinePaymentsStubEnabled(
