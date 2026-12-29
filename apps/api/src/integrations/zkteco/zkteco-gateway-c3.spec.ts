@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment -- asymmetric matchers are typed any */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GymMemberStatus, SubscriptionStatus } from '@fit/db';
 import { DEFAULT_ZKTECO_C3_SETTINGS, ZKTECO_CAPABILITIES, connectZktecoSchema } from '@fit/types';
 import type { ZkbioClient } from '../zkbio/zkbio-client';
@@ -8,6 +8,8 @@ import { ZkC3Error } from '../zkc3/zkc3-errors';
 import type { ZkDeviceClient } from '../zkdevice/zkdevice-client';
 import { coerceForType, readStored, unsupportedSetting } from './zkteco-config';
 import {
+  C3_CLOCK_AHEAD_MS,
+  C3_FULL_READ_LIMITS,
   C3_FULL_READ_MS,
   ZktecoGateway,
   ZktecoUnavailableError,
@@ -316,6 +318,75 @@ describe('ZktecoGateway with a C3 controller', () => {
   it('whoIsInside is not offered', async () => {
     expect(await ctx.gateway.whoIsInside(c3Target, 'zone')).toEqual([]);
     expect(ZKTECO_CAPABILITIES.c3.whoIsInside).toBe(false);
+  });
+});
+
+describe('C3 passages when the controller clock runs ahead', () => {
+  const pass = (local: string, timeSecond: number, overrides: object = {}) => ({
+    cardNumber: 1,
+    pin: 301,
+    verified: 4,
+    doorId: 1,
+    eventType: 0,
+    inOutState: 0,
+    timeSecond,
+    time: { local, timeZone: 'Asia/Tbilisi' },
+    ...overrides,
+  });
+  beforeEach(() => {
+    delete process.env.ZKTECO_C3_DURABLE_READ;
+    vi.useFakeTimers({ now });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('keeps a passage stamped after the poll began, at the time it was read', async () => {
+    // Tbilisi is 12:00:00 at `now`; the controller says 12:00:09.
+    ctx.session.readRtLog.mockResolvedValueOnce([pass('2026-11-20T12:00:09', 864000009)]);
+    const batch = await ctx.gateway.readEvents(c3Target, null, now);
+    expect(batch.events).toEqual([
+      { key: 'c3:C3-SN:864000009:301:1', pin: '301', at: now, deviceSn: 'C3-SN' },
+    ]);
+    expect(batch.cursor).toMatch(/^c3:0:2026-11-20T12:00:00:/);
+  });
+  it('keeps the true time of a passage made while the poll was still running', async () => {
+    ctx.session.readRtLog.mockImplementationOnce(() => {
+      vi.setSystemTime(now.getTime() + 20_000);
+      return Promise.resolve([pass('2026-11-20T12:00:09', 864000009)]);
+    });
+    const batch = await ctx.gateway.readEvents(c3Target, null, now);
+    expect(batch.events.map((e) => e.at)).toEqual([new Date(now.getTime() + 9_000)]);
+  });
+  it('drops only a time that cannot be clock drift', async () => {
+    expect(C3_CLOCK_AHEAD_MS).toBe(3_600_000);
+    ctx.session.readRtLog.mockResolvedValueOnce([
+      pass('2026-11-20T13:00:00', 1),
+      pass('2026-11-20T13:00:01', 2),
+    ]);
+    const batch = await ctx.gateway.readEvents(c3Target, null, now);
+    expect(batch.events.map((e) => e.key)).toEqual(['c3:C3-SN:1:301:1']);
+  });
+  it('reads the last three days from the table for a repair, never the queue', async () => {
+    ctx.session.listTransactions.mockResolvedValueOnce([
+      pass('2026-11-19T19:00:00', 10),
+      pass('2026-11-19T20:00:00', 11, { inOutState: 1 }),
+      pass('2026-11-19T20:10:00', 12, { eventType: 27 }),
+    ]);
+    const events = await ctx.gateway.readRepairEvents(c3Target, now);
+    expect(events.map((e) => e.key)).toEqual(['c3:C3-SN:10:301:1']);
+    expect(ctx.session.listTransactions).toHaveBeenCalledWith(
+      'Asia/Tbilisi',
+      '2026-11-17T12:00:00',
+    );
+    expect(ctx.session.readRtLog).not.toHaveBeenCalled();
+    expect(ctx.c3.withImportSession).toHaveBeenCalledWith(
+      c3Target.c3,
+      expect.any(Function),
+      C3_FULL_READ_LIMITS,
+    );
+    ctx.c3.withImportSession.mockRejectedValueOnce(new ZkC3Error('timeout'));
+    await expect(ctx.gateway.readRepairEvents(c3Target, now)).rejects.toEqual(
+      new ZktecoUnavailableError('timeout'),
+    );
   });
 });
 

@@ -1,5 +1,23 @@
 # C3 incremental event import
 
+## Lost passes, December 2026
+
+Production runs with `ZKTECO_C3_DURABLE_READ` off, so GETRTLOG is the only source and each
+record is gone once read. The import dropped records stamped later than the start of its
+poll. The controller's clock gains about a second a day, so the share dropped grew daily:
+750 of 2735 entries from 10 to 29 December, 56% on the 24th, falling back on the 25th when
+the clock appears to have been corrected. Now:
+
+- a record up to an hour ahead (`C3_CLOCK_AHEAD_MS`) is kept, with its time capped at the
+  moment it was read; anything further out is dropped with a warning in the log;
+- `ZKTECO_C3_NIGHTLY_REPAIR=true` reads the whole table once a night at 04:20 gym time and
+  adds what is missing from the last three days. One attempt a night, no retry. Off by
+  default: earlier, repeated table reads were followed by the controller leaving the
+  network for 35 to 60 minutes. One full read on 30 December took 83 s and the controller
+  was still online six minutes later. The first run also adds the previous three days.
+
+The rest of this document describes the original implementation.
+
 Implementation is **not built** and has not been run against a controller. The owner must
 run the checks below after integration. Do not enable production import based on this
 worker's static review alone.
