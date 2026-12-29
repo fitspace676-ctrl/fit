@@ -9,12 +9,22 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { GymIntegration as IntegrationRecord } from '@fit/db';
-import type { ConnectFlittInput, GymIntegration, TestIntegrationResponse } from '@fit/types';
+import {
+  HOSTED_PAYMENT_PROVIDERS,
+  isHostedPaymentProvider,
+  type ConnectBogInput,
+  type ConnectFlittInput,
+  type GymIntegration,
+  type HostedPaymentProvider,
+  type TestIntegrationResponse,
+} from '@fit/types';
 import { TenantContext } from '../common/tenant/tenant.context';
 import { TenantPrismaService } from '../common/prisma/tenant-prisma.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SecretBox } from '../common/crypto/secret-box';
-import { FlittClient, type FlittCredentials } from './flitt/flitt-client';
+import type { PaymentAccount } from '../payments/payment-gateways';
+import { BogClient } from './bog/bog-client';
+import { FlittClient } from './flitt/flitt-client';
 
 /** The tenant-scoped transaction client `TenantPrismaService.client.$transaction` hands its callback. */
 type TenantTx = Parameters<Parameters<TenantPrismaService['client']['$transaction']>[0]>[0];
@@ -28,6 +38,7 @@ export class IntegrationsService {
     private readonly secrets: SecretBox,
     private readonly internalPrisma: PrismaService,
     private readonly sender: SenderClient,
+    private readonly bog: BogClient,
   ) {}
 
   /** Explicit OWNER check: GymManage can be delegated by the role editor. */
@@ -46,10 +57,13 @@ export class IntegrationsService {
     const row = await this.prisma.client.gymIntegration.findUnique({
       where: { gymId_provider: { gymId, provider: 'flitt' } },
     });
+    const bog = await this.prisma.client.gymIntegration.findUnique({
+      where: { gymId_provider: { gymId, provider: 'bog' } },
+    });
     const sender = await this.prisma.client.gymIntegration.findUnique({
       where: { gymId_provider: { gymId, provider: 'sender' } },
     });
-    return [toRead(row), toRead(sender, 'sender')];
+    return [toRead(row), toRead(bog, 'bog'), toRead(sender, 'sender')];
   }
 
   async connectSender(input: ConnectSenderInput): Promise<GymIntegration> {
@@ -126,13 +140,31 @@ export class IntegrationsService {
     return row?.secretCiphertext ? this.secrets.decrypt(row.secretCiphertext) : null;
   }
 
-  async connect(input: ConnectFlittInput): Promise<GymIntegration> {
+  connect(input: ConnectFlittInput): Promise<GymIntegration> {
+    return this.connectPayments({ provider: 'flitt', ...input });
+  }
+
+  connectBog(input: ConnectBogInput): Promise<GymIntegration> {
+    return this.connectPayments({
+      provider: 'bog',
+      merchantId: input.clientId,
+      secretKey: input.clientSecret,
+    });
+  }
+
+  private verifyPayments(account: PaymentAccount): Promise<TestIntegrationResponse> {
+    const { provider, ...credentials } = account;
+    return (provider === 'bog' ? this.bog : this.flitt).verifyCredentials(credentials);
+  }
+
+  private async connectPayments(input: PaymentAccount): Promise<GymIntegration> {
     const gymId = this.ownerGym();
-    const result = await this.flitt.verifyCredentials(input);
+    const { provider } = input;
+    const result = await this.verifyPayments(input);
     if (!result.ok) {
       const body = {
-        code: 'FLITT_VERIFICATION_FAILED',
-        message: 'Flitt credentials could not be verified',
+        code: `${provider.toUpperCase()}_VERIFICATION_FAILED`,
+        message: 'Payment credentials could not be verified',
         data: { reason: result.reason },
       };
       if (result.reason === 'unreachable') throw new ServiceUnavailableException(body);
@@ -148,22 +180,23 @@ export class IntegrationsService {
     };
     return this.prisma.client.$transaction(async (tx) => {
       const row = await tx.gymIntegration.upsert({
-        where: { gymId_provider: { gymId, provider: 'flitt' } },
-        create: { gymId, provider: 'flitt', ...data },
+        where: { gymId_provider: { gymId, provider } },
+        create: { gymId, provider, ...data },
         update: data,
       });
-      await this.audit(tx, gymId, 'integration.connected');
-      return toRead(row);
+      await this.audit(tx, gymId, 'integration.connected', provider);
+      return toRead(row, provider);
     });
   }
 
-  async test(): Promise<TestIntegrationResponse> {
+  async test(provider: HostedPaymentProvider = 'flitt'): Promise<TestIntegrationResponse> {
     const gymId = this.ownerGym();
     const row = await this.prisma.client.gymIntegration.findUnique({
-      where: { gymId_provider: { gymId, provider: 'flitt' } },
+      where: { gymId_provider: { gymId, provider } },
     });
-    if (!row?.merchantId || !row.secretCiphertext) throw notConnected();
-    const result = await this.flitt.verifyCredentials({
+    if (!row?.merchantId || !row.secretCiphertext) throw notConnected(provider);
+    const result = await this.verifyPayments({
+      provider,
       merchantId: row.merchantId,
       secretKey: this.secrets.decrypt(row.secretCiphertext),
     });
@@ -175,8 +208,8 @@ export class IntegrationsService {
           ? { verifiedAt: new Date(), lastError: null }
           : { verifiedAt: null, lastError: result.reason ?? 'unreachable', enabled: false },
       });
-      if (changed.count === 0) throw changedCredentials();
-      await this.audit(tx, gymId, 'integration.tested');
+      if (changed.count === 0) throw changedCredentials(provider);
+      await this.audit(tx, gymId, 'integration.tested', provider);
     });
     return result;
   }
@@ -193,7 +226,7 @@ export class IntegrationsService {
           provider,
           ...(enabled
             ? {
-                ...(provider === 'flitt' ? { merchantId: { not: null } } : {}),
+                ...(isHostedPaymentProvider(provider) ? { merchantId: { not: null } } : {}),
                 secretCiphertext: { not: null },
                 verifiedAt: { not: null },
               }
@@ -236,47 +269,57 @@ export class IntegrationsService {
     });
   }
 
-  /** Internal only; explicit gym filter also supports jobs with no tenant ALS store. */
-  async getActiveFlittCredentials(gymId: string): Promise<FlittCredentials | null> {
+  /**
+   * Internal only; the explicit gym filter also supports jobs with no tenant ALS
+   * store. The gym's switched-on, verified payment accounts, in
+   * `HOSTED_PAYMENT_PROVIDERS` order: the first is used when the buyer names none.
+   */
+  async getActivePaymentAccounts(gymId: string): Promise<PaymentAccount[]> {
     this.assertInternalGym(gymId);
-    const row = await this.internalPrisma.client.gymIntegration.findFirst({
-      where: { gymId, provider: 'flitt', enabled: true, verifiedAt: { not: null } },
-      select: { merchantId: true, secretCiphertext: true },
+    const rows = await this.internalPrisma.client.gymIntegration.findMany({
+      where: {
+        gymId,
+        provider: { in: [...HOSTED_PAYMENT_PROVIDERS] },
+        enabled: true,
+        verifiedAt: { not: null },
+      },
+      select: { provider: true, merchantId: true, secretCiphertext: true },
     });
-    if (!row?.merchantId || !row.secretCiphertext) return null;
-    return { merchantId: row.merchantId, secretKey: this.secrets.decrypt(row.secretCiphertext) };
+    return HOSTED_PAYMENT_PROVIDERS.flatMap((provider) => {
+      const row = rows.find((entry) => entry.provider === provider);
+      return row?.merchantId && row.secretCiphertext
+        ? [
+            {
+              provider,
+              merchantId: row.merchantId,
+              secretKey: this.secrets.decrypt(row.secretCiphertext),
+            },
+          ]
+        : [];
+    });
   }
 
   /**
-   * Internal only: the gym's stored Flitt credentials whether or not selling is
-   * currently enabled. Settling (status reads) and refunding (reversals) payments
-   * that were ALREADY taken must keep working after an owner switches online
-   * sales off; starting a new payment must use {@link getActiveFlittCredentials}.
+   * Internal only: the gym's stored account whether or not selling is currently
+   * enabled. Settling (status reads) and refunding payments that were ALREADY taken
+   * must keep working after an owner switches online sales off; starting a new
+   * payment must use {@link getActivePaymentAccounts}.
    */
-  async getFlittCredentialsForSettlement(gymId: string): Promise<FlittCredentials | null> {
+  async getPaymentAccountForSettlement(
+    gymId: string,
+    provider: HostedPaymentProvider,
+  ): Promise<PaymentAccount | null> {
     this.assertInternalGym(gymId);
     const row = await this.internalPrisma.client.gymIntegration.findFirst({
-      where: { gymId, provider: 'flitt' },
+      where: { gymId, provider },
       select: { merchantId: true, secretCiphertext: true },
     });
     if (!row?.merchantId || !row.secretCiphertext) return null;
-    return { merchantId: row.merchantId, secretKey: this.secrets.decrypt(row.secretCiphertext) };
-  }
-
-  async isOnlinePaymentEnabled(gymId: string): Promise<boolean> {
-    this.assertInternalGym(gymId);
-    return (
-      (await this.internalPrisma.client.gymIntegration.count({
-        where: {
-          gymId,
-          provider: 'flitt',
-          enabled: true,
-          merchantId: { not: null },
-          secretCiphertext: { not: null },
-          verifiedAt: { not: null },
-        },
-      })) > 0
-    );
+    return {
+      provider,
+      merchantId: row.merchantId,
+      secretKey: this.secrets.decrypt(row.secretCiphertext),
+    };
   }
 
   private assertInternalGym(gymId: string): void {

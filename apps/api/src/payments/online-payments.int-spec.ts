@@ -22,6 +22,8 @@ import type { IntegrationsService } from '../integrations/integrations.service';
 import { PromoRedemptionService } from '../marketing/promo-redemption.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { disconnect, prisma, resetDb } from '../test/integration-db';
+import { PaymentGateways } from './payment-gateways';
+import { BogTransportError, type BogClient } from '../integrations/bog/bog-client';
 import { OnlinePaymentsService } from './online-payments.service';
 import { ProviderRefundService } from './provider-refund.service';
 
@@ -31,34 +33,32 @@ import { ProviderRefundService } from './provider-refund.service';
  * refund ordering. Flitt itself is a mock — what is proven here is what the
  * database does with its answers.
  */
-const CREDS = { merchantId: '1549901', secretKey: 'test' };
+const CREDS = { provider: 'flitt' as const, merchantId: '1549901', secretKey: 'test' };
+const BOG = { provider: 'bog' as const, merchantId: '10000', secretKey: 'bank-secret' };
 const base = new PrismaService();
 const integrations = {
-  getActiveFlittCredentials: () => Promise.resolve(CREDS),
-  getFlittCredentialsForSettlement: () => Promise.resolve(CREDS),
+  getActivePaymentAccounts: () => Promise.resolve([CREDS, BOG]),
+  getPaymentAccountForSettlement: (_gymId: string, provider: string) =>
+    Promise.resolve(provider === 'bog' ? BOG : CREDS),
 } as unknown as IntegrationsService;
 const flitt = {
   createCheckout: vi.fn(),
   getOrderStatus: vi.fn(),
   reverse: vi.fn(),
 };
+const bog = {
+  createCheckout: vi.fn(),
+  getReceipt: vi.fn(),
+  requestRefund: vi.fn(),
+};
 const automation = {
   dispatchForGym: () => Promise.resolve(0),
 } as unknown as AutomationExecutorService;
 const promos = new PromoRedemptionService(base);
-const payments = new OnlinePaymentsService(
-  base,
-  integrations,
-  flitt as unknown as FlittClient,
-  promos,
-  automation,
-);
-const refunds = new ProviderRefundService(
-  base,
-  integrations,
-  flitt as unknown as FlittClient,
-  automation,
-);
+const gateways = new PaymentGateways(flitt as unknown as FlittClient, bog as unknown as BogClient);
+gateways.wait = () => Promise.resolve();
+const payments = new OnlinePaymentsService(base, integrations, gateways, promos, automation);
+const refunds = new ProviderRefundService(base, integrations, gateways, automation);
 
 /** Flitt's status read for an attempt, as the approved/declined/expired variants. */
 function statusFor(providerOrderId: string, status: string, amount: number) {
@@ -407,6 +407,170 @@ describe('Online payments (integration)', () => {
       expect((await prisma.payment.findFirstOrThrow({ where: { orderId } })).refundedAmount).toBe(
         1000,
       );
+    });
+  });
+
+  describe('through Bank of Georgia', () => {
+    const receipt = (attemptId: string, over: Record<string, unknown> = {}) => ({
+      orderId: `bank-${attemptId}`,
+      externalOrderId: attemptId,
+      status: 'completed',
+      transferAmount: 2500,
+      currency: 'GEL',
+      rejectReason: null,
+      actions: [],
+      ...over,
+    });
+    beforeEach(() => {
+      bog.createCheckout.mockImplementation((_creds: unknown, input: { attemptId: string }) =>
+        Promise.resolve({
+          orderId: `bank-${input.attemptId}`,
+          checkoutUrl: `https://payment.bog.ge/?order_id=bank-${input.attemptId}`,
+        }),
+      );
+    });
+    async function open() {
+      const { orderId } = await payments.begin(
+        {
+          gymId,
+          memberId,
+          purpose: 'credit_pack',
+          fulfilment: {
+            kind: 'credit_pack',
+            planId,
+            name: '10 classes',
+            credits: 10,
+            validityDays: 30,
+          },
+          description: '10 classes',
+          returnTo: 'web',
+          order: {
+            packageId: planId,
+            total: 2500,
+            currency: 'GEL',
+            items: [{ label: '10 classes', amount: 2500 }],
+          },
+          paymentLocationId: null,
+          promo: null,
+        },
+        BOG,
+      );
+      const attempt = await prisma.paymentAttempt.findFirstOrThrow({ where: { orderId } });
+      return { orderId, attempt };
+    }
+    async function captured() {
+      const { orderId, attempt } = await open();
+      bog.getReceipt.mockResolvedValueOnce(receipt(attempt.id));
+      await payments.settleAttempt(attempt.id);
+      return { orderId, attempt };
+    }
+    const refundOf = (orderId: string, amount: number) => ({
+      gymId,
+      orderId,
+      amount,
+      reason: 'Changed mind',
+      restockItems: false,
+      processedById: null,
+      actor: null,
+    });
+
+    it('opens with the bank’s addresses and grants once under concurrent settling', async () => {
+      const { orderId, attempt } = await open();
+      expect(attempt).toMatchObject({
+        provider: 'bog',
+        merchantId: '10000',
+        providerPaymentId: `bank-${attempt.id}`,
+      });
+      const sent = bog.createCheckout.mock.calls[0]![1] as Record<string, string>;
+      expect(sent.returnUrl).toMatch(new RegExp(`/payments/bog/return/${attempt.id}$`));
+      expect(sent.callbackUrl).toMatch(/\/webhooks\/bog$/);
+
+      bog.getReceipt.mockResolvedValue(receipt(attempt.id));
+      await Promise.all([1, 2, 3].map(() => payments.settleAttempt(attempt.id)));
+      expect(await prisma.creditPack.count({ where: { memberId } })).toBe(1);
+      expect(await prisma.payment.findFirstOrThrow({ where: { orderId } })).toMatchObject({
+        provider: 'bog',
+        status: PaymentStatus.CAPTURED,
+        providerRef: `bank-${attempt.id}`,
+      });
+      expect(flitt.getOrderStatus).not.toHaveBeenCalled();
+    });
+
+    it('lets a declined order be paid through the gym’s other provider', async () => {
+      const { orderId, attempt } = await open();
+      bog.getReceipt.mockResolvedValueOnce(receipt(attempt.id, { status: 'rejected' }));
+      await payments.settleAttempt(attempt.id);
+
+      const again = await payments.retry({
+        gymId,
+        orderId,
+        memberId,
+        returnTo: 'web',
+        provider: 'flitt',
+      });
+      expect(again.checkoutUrl).toContain('pay.flitt.com');
+      const latest = await prisma.paymentAttempt.findFirstOrThrow({
+        where: { orderId, status: PaymentAttemptStatus.PENDING },
+      });
+      expect(latest).toMatchObject({ provider: 'flitt', merchantId: '1549901' });
+      expect((await prisma.payment.findFirstOrThrow({ where: { orderId } })).provider).toBe(
+        'flitt',
+      );
+    });
+
+    it('keeps an acknowledged refund pending and lands it on the bank’s callback', async () => {
+      const { orderId, attempt } = await captured();
+      bog.requestRefund.mockResolvedValue({ actionId: 'act-1' });
+      bog.getReceipt.mockResolvedValue(receipt(attempt.id, { status: 'refund_requested' }));
+
+      const error = await refunds.refund(refundOf(orderId, 1000)).catch((e: unknown) => e);
+      expect((error as BadGatewayException).getResponse()).toMatchObject({
+        code: 'PROVIDER_REFUND_PENDING',
+      });
+      expect(await prisma.paymentReversal.findFirstOrThrow({ where: { orderId } })).toMatchObject({
+        status: PaymentReversalStatus.PENDING,
+        providerActionId: 'act-1',
+      });
+
+      const settled = {
+        id: 'act-1',
+        channel: 'public_api',
+        kind: 'partial_refund',
+        status: 'completed',
+        amount: 1000,
+      };
+      bog.getReceipt.mockResolvedValue(
+        receipt(attempt.id, { status: 'refunded_partially', actions: [settled] }),
+      );
+      await refunds.settleOrder(orderId);
+      await refunds.settleOrder(orderId);
+      expect(bog.requestRefund).toHaveBeenCalledTimes(1);
+      expect(await prisma.refund.count({ where: { orderId } })).toBe(1);
+      expect(await prisma.payment.findFirstOrThrow({ where: { orderId } })).toMatchObject({
+        refundedAmount: 1000,
+        status: PaymentStatus.CAPTURED,
+      });
+    });
+
+    it('never sends a refund twice when the first request got no answer', async () => {
+      const { orderId, attempt } = await captured();
+      bog.requestRefund.mockRejectedValueOnce(new BogTransportError('timeout'));
+      await refunds.refund(refundOf(orderId, 1000)).catch(() => undefined);
+
+      // It had arrived after all: the receipt shows it, though we never got its id.
+      const done = {
+        id: 'act-9',
+        channel: 'public_api',
+        kind: 'partial_refund',
+        status: 'completed',
+        amount: 1000,
+      };
+      bog.getReceipt.mockResolvedValue(
+        receipt(attempt.id, { status: 'refunded_partially', actions: [done] }),
+      );
+      await expect(refunds.retryPending(-60_000)).resolves.toBe(1);
+      expect(bog.requestRefund).toHaveBeenCalledTimes(1);
+      expect(await prisma.refund.count({ where: { orderId } })).toBe(1);
     });
   });
 });

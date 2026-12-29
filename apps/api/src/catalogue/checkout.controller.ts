@@ -172,7 +172,7 @@ export class CheckoutController {
    * is one). `409 ORDER_NOT_PAYABLE` when the order is no longer awaiting
    * payment, `409 PAYMENT_IN_PROGRESS` while the provider has not settled the
    * previous attempt, `409 ONLINE_PAYMENTS_UNAVAILABLE` when the gym switched
-   * online payments off, `503 PAYMENT_PROVIDER_UNAVAILABLE` when Flitt cannot open
+   * online payments off, `503 PAYMENT_PROVIDER_UNAVAILABLE` when the provider cannot open
    * a checkout.
    */
   @Post(':orderId/payment/retry')
@@ -183,7 +183,13 @@ export class CheckoutController {
     @Body() body: unknown,
   ): Promise<RetryOrderPaymentResponse> {
     const input = parse(retryOrderPaymentSchema, body ?? {});
-    return { payment: await this.checkout.retryPayment(orderId, input.returnTo ?? 'web') };
+    return {
+      payment: await this.checkout.retryPayment(
+        orderId,
+        input.returnTo ?? 'web',
+        input.paymentProvider,
+      ),
+    };
   }
 
   /**

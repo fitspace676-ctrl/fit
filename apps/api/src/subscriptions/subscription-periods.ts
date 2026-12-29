@@ -10,7 +10,7 @@ import {
   trialBillingPeriod,
   type SubscriptionInterval,
 } from '@fit/db';
-import type { HeldMemberships } from '@fit/types';
+import { HOSTED_PAYMENT_PROVIDERS, type HeldMemberships } from '@fit/types';
 import type { InvoiceService, InvoiceTxClient, IssuedInvoice } from '../billing/invoice.service';
 
 /**
@@ -31,12 +31,13 @@ import type { InvoiceService, InvoiceTxClient, IssuedInvoice } from '../billing/
  */
 
 /**
- * The provider key of a subscription the member pays by hand, each period, on the
- * gym's own Flitt hosted checkout. No card is stored and nothing is charged
+ * The provider keys of a subscription the member pays by hand, each period, on the
+ * hosted page of whichever provider the gym takes payment through; the key names the
+ * one that took the last period. No card is stored and nothing is charged
  * automatically: the renewal job treats such a subscription's period end as an
  * unpaid charge (PAST_DUE → grace → expiry) without calling any gateway.
  */
-export const MANUAL_PAY_PROVIDER = 'flitt';
+export const MANUAL_PAY_PROVIDERS: string[] = [...HOSTED_PAYMENT_PROVIDERS];
 
 /**
  * How many days before its period end a manually paid subscription's member is
@@ -222,9 +223,9 @@ export interface StartSubscriptionInput {
   oneTime?: boolean;
   /** `> 0` starts a free TRIAL (no invoice); `0` starts a paid ACTIVE period. */
   trialDays: number;
-  /** `Subscription.provider` — `stub` (instant path) or {@link MANUAL_PAY_PROVIDER}. */
+  /** `Subscription.provider` — `stub` (instant path) or one of {@link MANUAL_PAY_PROVIDERS}. */
   provider: string;
-  /** The paid order the first-period invoice belongs to (Flitt path), else none. */
+  /** The paid order the first-period invoice belongs to (hosted payment), else none. */
   orderId?: string | null;
   /** Enrolment time, or the moment the payment was confirmed: the period start unless {@link startsAt}. */
   now: Date;

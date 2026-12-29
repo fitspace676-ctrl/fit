@@ -27,6 +27,8 @@ import type { PaymentProvider } from '../subscriptions/payment-provider';
 import { SubscriptionBillingService } from '../subscriptions/subscription-billing.service';
 import { SubscriptionEnrollmentService } from '../subscriptions/subscription-enrollment.service';
 import { asTenant, disconnect, prisma, resetDb, tenantPrisma } from '../test/integration-db';
+import { PaymentGateways } from './payment-gateways';
+import type { BogClient } from '../integrations/bog/bog-client';
 import { OnlinePaymentsService } from './online-payments.service';
 
 /**
@@ -38,14 +40,14 @@ import { OnlinePaymentsService } from './online-payments.service';
  * dunning path without any gateway call, and the stub path is untouched. Flitt is
  * a mock — what is proven is what the database does with its answers.
  */
-const CREDS = { merchantId: '1549901', secretKey: 'test' };
+const CREDS = { provider: 'flitt' as const, merchantId: '1549901', secretKey: 'test' };
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PRICE = 9000;
 
 const base = new PrismaService();
 const integrations = {
-  getActiveFlittCredentials: vi.fn(() => Promise.resolve(CREDS as typeof CREDS | null)),
-  getFlittCredentialsForSettlement: vi.fn(() => Promise.resolve(CREDS)),
+  getActivePaymentAccounts: vi.fn(() => Promise.resolve([CREDS])),
+  getPaymentAccountForSettlement: vi.fn(() => Promise.resolve(CREDS)),
 };
 const flitt = {
   createCheckout: vi.fn(),
@@ -56,10 +58,11 @@ const automation = {
   dispatchForGym: () => Promise.resolve(0),
 } as unknown as AutomationExecutorService;
 const invoices = new InvoiceService();
+const gateways = new PaymentGateways(flitt as unknown as FlittClient, {} as BogClient);
 const payments = new OnlinePaymentsService(
   base,
   integrations as unknown as IntegrationsService,
-  flitt as unknown as FlittClient,
+  gateways,
   new PromoRedemptionService(base),
   automation,
   invoices,
@@ -110,7 +113,7 @@ describe('Subscriptions paid through Flitt (integration)', () => {
   beforeEach(async () => {
     await resetDb();
     vi.clearAllMocks();
-    integrations.getActiveFlittCredentials.mockImplementation(() => Promise.resolve(CREDS));
+    integrations.getActivePaymentAccounts.mockImplementation(() => Promise.resolve([CREDS]));
     flitt.createCheckout.mockImplementation((_creds: unknown, input: { orderId: string }) =>
       Promise.resolve({
         checkout_url: `https://pay.flitt.com/merchants/test/${input.orderId}`,
@@ -349,7 +352,7 @@ describe('Subscriptions paid through Flitt (integration)', () => {
     });
 
     it('keeps the stub path exactly as before when the gym has no Flitt', async () => {
-      integrations.getActiveFlittCredentials.mockImplementation(() => Promise.resolve(null));
+      integrations.getActivePaymentAccounts.mockImplementation(() => Promise.resolve([]));
       const result = await asTenant(caller(), () => enrollment.purchaseSelf(planId, 'web'));
 
       expect(result.orderId).toBeNull();

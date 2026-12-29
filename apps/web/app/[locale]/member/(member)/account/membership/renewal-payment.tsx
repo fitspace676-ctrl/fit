@@ -6,7 +6,7 @@ import type { MeSubscriptionPayment } from '@fit/types';
 import { createDateTimeFormat } from '@fit/i18n';
 import { Banner, Button, Card } from '@/src/components/ui/kit';
 import { useRouter } from '@/src/i18n/navigation';
-import { useOnlinePayment } from '@/src/components/checkout/online-payments';
+import { PaymentProviderChoice, useOnlinePayment } from '@/src/components/checkout/online-payments';
 import { paySubscriptionAction } from '@/app/actions/subscription-payment';
 import { formatMoney } from '@/lib/shop';
 
@@ -40,7 +40,7 @@ export function RenewalPayment({
     }
     setError(null);
     startTransition(async () => {
-      const result = await paySubscriptionAction(subscriptionId);
+      const result = await paySubscriptionAction(subscriptionId, online.choice);
       if (!result.ok) {
         setError(
           t(
@@ -74,6 +74,9 @@ export function RenewalPayment({
         <p>{t('renewalDue', { date: day(payment.dueAt) })}</p>
       ) : null}
       {overdue ? <Banner tone="error">{t('overdue')}</Banner> : null}
+      {payment.canPayNow && !payment.pendingOrderId ? (
+        <PaymentProviderChoice disabled={pending} />
+      ) : null}
       {payment.canPayNow ? (
         <Button
           label={t('payPeriod')}

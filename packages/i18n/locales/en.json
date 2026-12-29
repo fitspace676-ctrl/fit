@@ -5789,7 +5789,7 @@
       "lastError": "Last connection error",
       "enable": "Enable payments",
       "onConsequence": "Members pay online by card through Flitt.",
-      "offConsequence": "Online purchase is unavailable to members while payments are off or Flitt is not connected.",
+      "offConsequence": "Members cannot pay through Flitt while it is off or not connected.",
       "test": "Check connection",
       "replace": "Replace key",
       "disconnect": "Disconnect",
@@ -5804,7 +5804,7 @@
       "help": "Open the Flitt merchant portal → Technical settings to find your Merchant ID and payment secret key.",
       "portal": "Open Flitt merchant portal (new tab)",
       "disconnectTitle": "Disconnect Flitt?",
-      "disconnectMessage": "The saved credentials will be removed and online purchase will be unavailable to members.",
+      "disconnectMessage": "The saved credentials will be removed and members will no longer be able to pay through Flitt. Payments already taken through Flitt can no longer be refunded from here.",
       "errors": {
         "bad_key": "The payment secret key is incorrect. Check it in the Flitt portal and try again.",
         "unknown_merchant": "This Merchant ID was not found. Check it in the Flitt portal.",
@@ -5995,6 +5995,22 @@
           "disable": "Disable person",
           "delete": "Delete person"
         }
+      },
+      "bog": {
+        "title": "Bank of Georgia",
+        "description": "Online card payments through Bank of Georgia.",
+        "clientId": "Client ID",
+        "clientSecret": "Client secret",
+        "onConsequence": "Members pay online by card on Bank of Georgia’s page. If Flitt is on too, they choose between the two.",
+        "offConsequence": "Members cannot pay through Bank of Georgia while it is off or not connected.",
+        "clientIdInvalid": "Enter the client ID exactly as the bank gave it to you.",
+        "clientSecretInvalid": "Enter a client secret of 1 to 200 characters.",
+        "help": "Bank of Georgia issues the client ID and client secret when your business is registered for online payments. Find them in Business Manager or ask the bank.",
+        "portal": "Open Business Manager (new tab)",
+        "disconnectTitle": "Disconnect Bank of Georgia?",
+        "disconnectMessage": "The saved credentials will be removed and members will no longer be able to pay through Bank of Georgia. Payments already taken through it can no longer be refunded from here.",
+        "badKey": "The bank did not accept this client ID and client secret. Check both and try again.",
+        "invalid": "Check your client ID and client secret."
       }
     },
     "listPager": {
@@ -6338,7 +6354,13 @@
       "cancelled": "Order cancelled",
       "refunded": "This payment has been refunded.",
       "home": "Return home",
-      "confirmed": "Your purchase is confirmed."
+      "confirmed": "Your purchase is confirmed.",
+      "secureBog": "Card payment takes place on Bank of Georgia’s secure page.",
+      "payThrough": "Pay through",
+      "provider": {
+        "flitt": "Flitt",
+        "bog": "Bank of Georgia"
+      }
     }
   },
   "classes": {

@@ -3,6 +3,7 @@ import { GymStatus } from '@fit/db';
 import {
   gymPortalTheme,
   gymPublicBrand,
+  HOSTED_PAYMENT_PROVIDERS,
   gymPublicContact,
   gymPublicMemberTerms,
   gymPublicTimezone,
@@ -108,24 +109,28 @@ export class GymsService {
   }
 
   /**
-   * The gym's online-payment capability: its own active Flitt merchant, else the
+   * The gym's online-payment capability: its own active providers, else the
    * instant stub where `ONLINE_PAYMENTS_STUB` allows it (never in production by
    * default), else none. The same rule `OnlinePaymentsService.purchaseMode`
    * enforces on purchase — read directly here so this public lookup does not
    * have to pull in the payments module.
    */
   private async resolveOnlinePayments(gymId: string): Promise<OnlinePaymentsConfig> {
-    const active = await this.prisma.client.gymIntegration.count({
+    const rows = await this.prisma.client.gymIntegration.findMany({
       where: {
         gymId,
-        provider: 'flitt',
+        provider: { in: [...HOSTED_PAYMENT_PROVIDERS] },
         enabled: true,
         merchantId: { not: null },
         secretCiphertext: { not: null },
         verifiedAt: { not: null },
       },
+      select: { provider: true },
     });
-    if (active > 0) return { enabled: true, provider: 'flitt' };
+    const providers = HOSTED_PAYMENT_PROVIDERS.filter((provider) =>
+      rows.some((row) => row.provider === provider),
+    );
+    if (providers[0]) return { enabled: true, provider: providers[0], providers };
     return onlinePaymentsStubEnabled()
       ? { enabled: true, provider: 'stub' }
       : { enabled: false, provider: null };

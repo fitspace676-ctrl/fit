@@ -1,5 +1,5 @@
 import { OrderStatus, PaymentAttemptStatus, PaymentStatus } from '@fit/db';
-import type { OrderPaymentState } from '@fit/types';
+import { isHostedPaymentProvider, type OrderPaymentState } from '@fit/types';
 
 /** A hosted checkout this close to its expiry is not handed out again. */
 export const LIVE_CHECKOUT_MARGIN_MS = 60_000;
@@ -50,7 +50,7 @@ export function toOrderPaymentState(input: PaymentStateInput): OrderPaymentState
   }
 
   const attempt = input.latestAttempt;
-  if (provider !== 'flitt') {
+  if (!isHostedPaymentProvider(provider)) {
     // Pay at pickup (no payment row) or a legacy pending order: nothing to do online.
     return {
       ...base,

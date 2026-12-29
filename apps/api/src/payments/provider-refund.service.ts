@@ -19,12 +19,13 @@ import {
   PROVIDER_REFUND_FAILED_CODE,
   PROVIDER_REFUND_PENDING_CODE,
   REFUND_EXCEEDS_PAID_CODE,
+  isHostedPaymentProvider,
 } from '@fit/types';
 import { AutomationExecutorService } from '../automation/automation-executor.service';
-import { FlittApiError, FlittClient } from '../integrations/flitt/flitt-client';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { applyOrderStockMovements } from '../products/order-stock';
+import { PaymentGateways, type PaymentAccount, type RefundOutcome } from './payment-gateways';
 
 export interface ProviderRefundInput {
   gymId: string;
@@ -38,10 +39,8 @@ export interface ProviderRefundInput {
   actor: string | null;
 }
 
-type Outcome = 'succeeded' | 'refused' | 'unknown';
-
 /**
- * Refunds of provider-captured (Flitt) payments.
+ * Refunds of provider-captured (Flitt, Bank of Georgia) payments.
  *
  * The ordering, chosen so that a failed reversal can never leave the headroom
  * claimed and a succeeded reversal can never be lost:
@@ -49,16 +48,20 @@ type Outcome = 'succeeded' | 'refused' | 'unknown';
  * 1. **Claim** — one transaction advances `Payment.refundedAmount` with the same
  *    bounded conditional increment the stub refund uses (docs/adr/atomic-counters.md)
  *    and records a `PaymentReversal` (PENDING). Its id is the idempotent
- *    `reverse_id` sent to Flitt.
- * 2. **Reverse** — Flitt is called outside any transaction.
+ *    key sent to the provider.
+ * 2. **Reverse** — the provider is called outside any transaction.
  * 3. **Finalise** — approved: a second transaction flips the reversal to
  *    SUCCEEDED (conditional, so it happens once), writes the `Refund`, retires the
  *    payment / order on a full refund and restocks. Refused: the reversal goes
  *    FAILED and the claim is released (decrement) in one transaction; no refund
  *    exists. Unknown (timeout, unreachable, still processing): the reversal stays
  *    PENDING with the claim held, and {@link retryPending} re-sends the SAME
- *    `reverse_id` from the sweep until Flitt gives a final answer — the
+ *    key from the sweep until the provider gives a final answer — the
  *    idempotency key is what makes that re-send safe.
+ *
+ * Bank of Georgia only acknowledges a refund and settles it afterwards, so there
+ * "unknown" is ordinary: its action id is kept on the reversal and the callback or
+ * the sweep reads how it ended.
  *
  * A crash between 2 and 3 is the "unknown" case and resolves the same way.
  */
@@ -69,7 +72,7 @@ export class ProviderRefundService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly integrations: IntegrationsService,
-    private readonly flitt: FlittClient,
+    private readonly gateways: PaymentGateways,
     private readonly automation: AutomationExecutorService,
   ) {}
 
@@ -93,7 +96,7 @@ export class ProviderRefundService {
       throw exceedsPaid();
     }
 
-    // 1) Claim the headroom and record the reversal before asking Flitt.
+    // 1) Claim the headroom and record the reversal before asking the provider.
     const reversalId = randomUUID();
     await this.prisma.client.$transaction(async (tx) => {
       const claimed = await tx.payment.updateMany({
@@ -127,7 +130,7 @@ export class ProviderRefundService {
       where: { id: reversalId },
     });
     // 2) + 3)
-    const outcome = await this.reverseAndApply(reversal);
+    const outcome = await this.reverseAndApply(reversal, false);
     if (outcome.kind === 'succeeded') {
       return { refundId: outcome.refundId, memberId: order.memberId };
     }
@@ -144,6 +147,15 @@ export class ProviderRefundService {
     });
   }
 
+  /** Provider callback entry: finish this order's refunds the provider has settled. */
+  async settleOrder(orderId: string): Promise<void> {
+    const open = await this.prisma.client.paymentReversal.findMany({
+      // Only those the provider already named: a request still in flight is not re-sent.
+      where: { orderId, status: PaymentReversalStatus.PENDING, providerActionId: { not: null } },
+    });
+    await this.resend(open);
+  }
+
   /** Sweep entry: re-send every reversal still PENDING after `olderThanMs`. */
   async retryPending(olderThanMs = 2 * 60_000, limit = 50): Promise<number> {
     const stale = await this.prisma.client.paymentReversal.findMany({
@@ -154,10 +166,14 @@ export class ProviderRefundService {
       orderBy: { createdAt: 'asc' },
       take: limit,
     });
+    return this.resend(stale);
+  }
+
+  private async resend(reversals: PaymentReversal[]): Promise<number> {
     let resolved = 0;
-    for (const reversal of stale) {
+    for (const reversal of reversals) {
       try {
-        const outcome = await this.reverseAndApply(reversal);
+        const outcome = await this.reverseAndApply(reversal, true);
         if (outcome.kind === 'succeeded') {
           resolved += 1;
           if (outcome.memberId) void this.dispatchRefundIssued(reversal.gymId, reversal.orderId);
@@ -181,12 +197,13 @@ export class ProviderRefundService {
 
   private async reverseAndApply(
     reversal: PaymentReversal,
+    resend: boolean,
   ): Promise<
     | { kind: 'succeeded'; refundId: string; memberId: string | null }
     | { kind: 'refused' }
     | { kind: 'unknown' }
   > {
-    const outcome = await this.callProvider(reversal);
+    const outcome = await this.callProvider(reversal, resend);
     if (outcome === 'succeeded') return { kind: 'succeeded', ...(await this.finalise(reversal)) };
     if (outcome === 'refused') {
       await this.release(reversal, 'provider_refused');
@@ -195,7 +212,7 @@ export class ProviderRefundService {
     return { kind: 'unknown' };
   }
 
-  private async callProvider(reversal: PaymentReversal): Promise<Outcome> {
+  private async callProvider(reversal: PaymentReversal, resend: boolean): Promise<RefundOutcome> {
     const attempt = await this.prisma.client.paymentAttempt.findFirst({
       where: {
         gymId: reversal.gymId,
@@ -203,35 +220,53 @@ export class ProviderRefundService {
         status: PaymentAttemptStatus.CAPTURED,
       },
       orderBy: { settledAt: 'desc' },
-      select: { providerOrderId: true, merchantId: true },
+      select: {
+        provider: true,
+        providerOrderId: true,
+        providerPaymentId: true,
+        merchantId: true,
+        expiresAt: true,
+      },
     });
-    let credentials;
+    let account: PaymentAccount | null = null;
     try {
-      credentials = await this.integrations.getFlittCredentialsForSettlement(reversal.gymId);
+      if (attempt && isHostedPaymentProvider(attempt.provider)) {
+        account = await this.integrations.getPaymentAccountForSettlement(
+          reversal.gymId,
+          attempt.provider,
+        );
+      }
     } catch {
-      credentials = null;
+      account = null;
     }
-    if (!attempt || !credentials || credentials.merchantId !== attempt.merchantId) {
+    if (!attempt || !account || account.merchantId !== attempt.merchantId) {
+      // A refund the bank already accepted may have gone through: only it can say.
+      if (reversal.providerActionId) return 'unknown';
       // Nothing we can reverse against with what we hold: a definite refusal.
       return 'refused';
     }
-    try {
-      const result = await this.flitt.reverse(credentials, {
-        orderId: attempt.providerOrderId,
-        amount: reversal.amount,
-        currency: 'GEL',
-        reverseId: reversal.id,
-        comment: reversal.reason.slice(0, 1024),
-      });
-      if (result.reverse_status === 'approved' || result.reverse_status === 'reversed') {
-        return 'succeeded';
-      }
-      if (result.reverse_status === 'declined') return 'refused';
-      return 'unknown';
-    } catch (error) {
-      // A provider error response is a definite answer; transport trouble is not.
-      return error instanceof FlittApiError ? 'refused' : 'unknown';
-    }
+    const others = await this.prisma.client.paymentReversal.findMany({
+      where: {
+        paymentId: reversal.paymentId,
+        id: { not: reversal.id },
+        providerActionId: { not: null },
+      },
+      select: { providerActionId: true },
+    });
+    return this.gateways.refund(account, attempt, {
+      reversalId: reversal.id,
+      amount: reversal.amount,
+      reason: reversal.reason,
+      resend,
+      actionId: reversal.providerActionId,
+      otherActionIds: others.map((entry) => entry.providerActionId!),
+      onAccepted: async (providerActionId) => {
+        await this.prisma.client.paymentReversal.update({
+          where: { id: reversal.id },
+          data: { providerActionId },
+        });
+      },
+    });
   }
 
   /** Write the refund for a confirmed reversal — once. */

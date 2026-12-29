@@ -380,11 +380,13 @@ export class CartService {
     }
 
     // A gym taking payment online: the same PENDING order with the same stock
-    // reservation and promo, plus a payment attempt; it turns PAID when Flitt
+    // reservation and promo, plus a payment attempt; it turns PAID when the provider
     // confirms, and is cancelled + restocked if it is never paid. Without an active
     // provider the shop keeps the pay-at-pickup path below, untouched.
-    const credentials = this.payments ? await this.payments.shopCredentials(gymId) : null;
-    if (credentials) {
+    const account = this.payments
+      ? await this.payments.hostedAccount(gymId, input.paymentProvider)
+      : null;
+    if (account) {
       const pickupLocationId = input.fulfillment === 'PICKUP' ? (input.locationId ?? null) : null;
       const { orderId, payment } = await this.payments!.begin(
         {
@@ -413,7 +415,7 @@ export class CartService {
           stockItems: cart.items,
           cartId: cart.id,
         },
-        credentials,
+        account,
       );
       dispatchSaleAutomation(this.automation, this.prisma.client, {
         gymId,

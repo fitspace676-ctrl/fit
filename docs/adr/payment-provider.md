@@ -214,3 +214,27 @@ period** on the same hosted checkout; nothing is ever charged automatically.
 - **Refunds.** A subscription period's order is an ordinary Flitt order, so
   `ProviderRefundService` reverses it unchanged. It does not touch the subscription
   or its invoice: staff cancel the membership separately, and the invoice stays PAID.
+
+## Bank of Georgia beside Flitt
+
+A gym may connect Flitt, Bank of Georgia (BOG, the Online Payment API) or both, each
+with its own credentials in `gym_integrations` (`provider = 'bog'`: `merchantId` holds
+the bank's `client_id`, the encrypted secret its `client_secret`). Everything above
+about attempts, settlement and the sweep holds for both; `PaymentGateways` is the one
+place that knows how the two differ.
+
+- **Which one is used.** A purchase may name `paymentProvider`. A named provider that is
+  not switched on is refused (409), never swapped for the other. A client that names
+  none (the mobile app) gets the first active one, Flitt before BOG. `GET /gyms/...`
+  lists the active ones in `onlinePayments.providers`; the member site asks only when
+  there are two. A checkout still open is resumed as it is, whichever bank is asked for.
+- **Later steps follow the attempt.** Settlement and refunds use the account of
+  `attempt.provider`, also after the owner switched that provider off.
+- **Callback.** `POST /webhooks/bog` checks `Callback-Signature` over the raw body when
+  the bank sends one, and in every case re-reads the receipt with the gym's own
+  credentials before anything changes.
+- **Refunds are asynchronous.** The bank acknowledges a refund with an `action_id`
+  (`PaymentReversal.providerActionId`) and reports the outcome in the receipt. It is
+  polled for a few seconds, then left PENDING for the callback or the sweep. A request
+  whose answer was lost is looked up in the receipt before it is sent again.
+- **Card only.** No Apple Pay / Google Pay, no saved cards, no automatic charges.

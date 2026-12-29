@@ -19,6 +19,7 @@ import {
   SUBSCRIPTION_ALREADY_STARTED_CODE,
   type EnrolledSubscription,
   type EnrollSubscriptionResponse,
+  type HostedPaymentProvider,
   type SelfEnrollSubscriptionResponse,
   type SubscriptionRenewalPreview,
   type PaymentAction,
@@ -35,7 +36,6 @@ import {
 } from '../payments/online-payments.service';
 import {
   AlreadySubscribedError,
-  MANUAL_PAY_PROVIDER,
   continueSubscription,
   heldCounts,
   isUpcoming,
@@ -198,8 +198,9 @@ export class SubscriptionEnrollmentService {
   async enrollSelf(
     planId: string,
     returnTo?: PaymentReturnTarget,
+    provider?: HostedPaymentProvider,
   ): Promise<SelfEnrollSubscriptionResponse> {
-    const result = await this.purchase(planId, returnTo);
+    const result = await this.purchase(planId, returnTo, undefined, provider);
     if (result.kind === 'enrolled') return result.response;
     return { subscription: null, orderId: result.orderId, payment: result.payment };
   }
@@ -212,8 +213,9 @@ export class SubscriptionEnrollmentService {
     planId: string,
     returnTo: PaymentReturnTarget | undefined,
     startDate?: string,
+    provider?: HostedPaymentProvider,
   ): Promise<SelfPurchaseResult> {
-    const result = await this.purchase(planId, returnTo, startDate);
+    const result = await this.purchase(planId, returnTo, startDate, provider);
     if (result.kind === 'enrolled') {
       return { subscriptionId: result.response.subscription.id, orderId: null };
     }
@@ -224,10 +226,10 @@ export class SubscriptionEnrollmentService {
    * The purchase-mode policy both member routes share:
    *
    * - `stub` mode: the instant enrolment, exactly as before.
-   * - `flitt` mode, trial plan: the trial starts at once (provider `flitt`).
-   * - `flitt` mode, paid plan: `409 ALREADY_SUBSCRIBED` if the member still holds
+   * - `hosted` mode, trial plan: the trial starts at once, to be paid by hand.
+   * - `hosted` mode, paid plan: `409 ALREADY_SUBSCRIBED` if the member still holds
    *   this plan; otherwise a PENDING order for the first period (the plan's
-   *   price, GEL only) and a Flitt checkout. Nothing is created until Flitt approves
+   *   price, GEL only) and a hosted checkout. Nothing is created until the provider approves
    *   the payment — the capture runs `startSubscription` and re-checks the live slot
    *   (a member who subscribed meanwhile gets a NEEDS_REVIEW attempt, not a second
    *   subscription). A member who already has an unpaid start order for the SAME
@@ -241,13 +243,14 @@ export class SubscriptionEnrollmentService {
     planId: string,
     returnTo: PaymentReturnTarget | undefined,
     startDate?: string,
+    provider?: HostedPaymentProvider,
   ): Promise<
     | { kind: 'enrolled'; response: EnrollSubscriptionResponse }
     | { kind: 'payment'; orderId: string; payment: PaymentAction }
   > {
     const memberId = await this.requireCallerMembership();
     const gymId = this.requireGymId();
-    const mode = await resolvePurchaseMode(this.payments, gymId);
+    const mode = await resolvePurchaseMode(this.payments, gymId, provider);
     const startsAt = await this.resolveStart(memberId, planId, startDate);
     if (mode.mode === 'stub') {
       return {
@@ -261,7 +264,7 @@ export class SubscriptionEnrollmentService {
       return {
         kind: 'enrolled',
         response: this.announced(
-          await this.enroll(memberId, planId, MANUAL_PAY_PROVIDER, startsAt),
+          await this.enroll(memberId, planId, mode.account.provider, startsAt),
         ),
       };
     }
@@ -285,7 +288,13 @@ export class SubscriptionEnrollmentService {
         (fulfilment.startsAt ?? null) === (startsAt?.toISOString() ?? null),
     );
     if (open) {
-      const payment = await payments.retry({ gymId, orderId: open, memberId, returnTo });
+      const payment = await payments.retry({
+        gymId,
+        orderId: open,
+        memberId,
+        returnTo,
+        provider,
+      });
       return { kind: 'payment', orderId: open, payment };
     }
 
@@ -325,7 +334,7 @@ export class SubscriptionEnrollmentService {
           paymentLocationId: locationId,
           promo: null,
         },
-        mode.credentials,
+        mode.account,
       );
       return { kind: 'payment', orderId, payment };
     } catch (error) {

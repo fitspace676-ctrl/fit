@@ -1,6 +1,10 @@
 'use client';
 
-import { useOnlinePayment, paymentErrorKey } from '@/src/components/checkout/online-payments';
+import {
+  PaymentProviderChoice,
+  useOnlinePayment,
+  paymentErrorKey,
+} from '@/src/components/checkout/online-payments';
 
 import { useState, useTransition } from 'react';
 import {
@@ -15,7 +19,7 @@ import {
 } from '@/src/components/ui/kit';
 import * as stylex from '@stylexjs/stylex';
 import { useLocale, useTranslations } from 'next-intl';
-import type { CartView, LocationSummary } from '@fit/types';
+import { isHostedPaymentProvider, type CartView, type LocationSummary } from '@fit/types';
 import { Icon, useToast } from '@/src/components/ui';
 import { formatMoney } from '@/lib/shop';
 import { checkoutCartAction, removeCartItemAction, updateCartItemAction } from '@/app/actions/cart';
@@ -405,7 +409,7 @@ export function CartScreen({ initialCart, locations }: CartScreenProps) {
     }
     setError(null);
     startTransition(async () => {
-      const res = await checkoutCartAction(locationId, promo || undefined);
+      const res = await checkoutCartAction(locationId, promo || undefined, online.choice);
       if (res.ok) {
         if (online.redirect(res.payment)) return;
         setOrderId(res.orderId);
@@ -592,6 +596,8 @@ export function CartScreen({ initialCart, locations }: CartScreenProps) {
             </div>
           </div>
 
+          <PaymentProviderChoice disabled={pending} />
+
           {error ? <Banner tone="error">{error}</Banner> : null}
 
           <Button
@@ -611,7 +617,7 @@ export function CartScreen({ initialCart, locations }: CartScreenProps) {
             xstyle={styles.checkout}
           />
           <p {...stylex.props(styles.secure)}>
-            {online.provider === 'flitt' ? online.t('secure') : t('securePayment')}
+            {isHostedPaymentProvider(online.provider) ? online.secureNote : t('securePayment')}
           </p>
         </Card>
       </div>

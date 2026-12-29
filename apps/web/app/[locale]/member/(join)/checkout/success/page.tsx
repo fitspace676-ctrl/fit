@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import * as stylex from '@stylexjs/stylex';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
-import type { OrderItem, OrderSummary } from '@fit/types';
+import { isHostedPaymentProvider, type OrderItem, type OrderSummary } from '@fit/types';
 import { cookies } from 'next/headers';
 import { Icon } from '@/src/components/ui';
 import { ACCESS_TOKEN_COOKIE } from '@/lib/auth-session';
@@ -198,7 +198,11 @@ export default async function CheckoutSuccessPage({
       ? await fetchOrder({ orderId: sp.orderId, accessToken }).catch(() => null)
       : null;
 
-  if (order?.payment?.provider === 'flitt' && order.payment.status !== 'paid') {
+  if (
+    order &&
+    isHostedPaymentProvider(order.payment?.provider) &&
+    order.payment?.status !== 'paid'
+  ) {
     redirect(`/${locale}/member/checkout/result?orderId=${encodeURIComponent(order.id)}`);
   }
 
@@ -245,10 +249,12 @@ function OrderConfirmation({
           </svg>
         </span>
         <h1 {...stylex.props(styles.title)}>
-          {order.payment?.provider === 'flitt' ? t('online.paid') : t('success.title')}
+          {isHostedPaymentProvider(order.payment?.provider) ? t('online.paid') : t('success.title')}
         </h1>
         <p {...stylex.props(styles.subtitle)}>
-          {order.payment?.provider === 'flitt' ? t('online.confirmed') : t('success.subtitle')}
+          {isHostedPaymentProvider(order.payment?.provider)
+            ? t('online.confirmed')
+            : t('success.subtitle')}
         </p>
         <p {...stylex.props(styles.orderId)}>{t('success.orderId', { id: order.id })}</p>
       </div>
@@ -270,7 +276,7 @@ function OrderConfirmation({
         </div>
       </dl>
 
-      {order.payment?.provider !== 'flitt' ? (
+      {!isHostedPaymentProvider(order.payment?.provider) ? (
         <p {...stylex.props(styles.verify)}>
           <Icon name="mail" {...stylex.props(styles.verifyIcon)} sw={2.2} />
           {t('success.verifyEmail')}

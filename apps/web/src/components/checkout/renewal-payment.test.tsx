@@ -19,7 +19,8 @@ vi.mock('@/src/i18n/navigation', () => ({
 }));
 vi.mock('@/app/actions/subscription-payment', () => ({ paySubscriptionAction: mocks.pay }));
 vi.mock('@/src/components/checkout/online-payments', () => ({
-  useOnlinePayment: () => ({ redirect: mocks.redirect, redirecting: false }),
+  PaymentProviderChoice: () => <p>choose bank</p>,
+  useOnlinePayment: () => ({ choice: 'bog', redirect: mocks.redirect, redirecting: false }),
 }));
 const payment: MeSubscriptionPayment = {
   mode: 'manual',
@@ -84,6 +85,7 @@ it('pays through the existing hosted payment mechanism', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'payPeriod' }));
   await waitFor(() => expect(mocks.redirect).toHaveBeenCalledWith(action));
   expect(mocks.pay).toHaveBeenCalledOnce();
+  expect(mocks.pay.mock.calls[0]?.[1]).toBe('bog');
 });
 it('resumes a pending order without creating another', () => {
   render(

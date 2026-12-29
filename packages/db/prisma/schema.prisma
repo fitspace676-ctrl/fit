@@ -4743,23 +4743,26 @@ enum PaymentReversalStatus {
 /// of `docs/adr/payment-provider.md`). Its `id` is the idempotent `reverse_id`
 /// sent to Flitt, so a retry of the same reversal can never reverse twice.
 model PaymentReversal {
-  id            String                @id
-  gymId         String
-  orderId       String
-  paymentId     String
-  provider      String
-  amount        Int
-  currency      String
-  reason        String
-  restockItems  Boolean               @default(true)
-  processedById String?
+  id               String                @id
+  gymId            String
+  orderId          String
+  paymentId        String
+  provider         String
+  amount           Int
+  currency         String
+  reason           String
+  restockItems     Boolean               @default(true)
+  processedById    String?
   /// The staff user id who asked, for the order's status event.
-  actor         String?
-  status        PaymentReversalStatus @default(PENDING)
-  refundId      String?               @unique
-  failureCode   String?
-  createdAt     DateTime              @default(now())
-  updatedAt     DateTime              @updatedAt
+  actor            String?
+  status           PaymentReversalStatus @default(PENDING)
+  refundId         String?               @unique
+  /// The provider's id for this refund, when it settles refunds later (Bank of
+  /// Georgia): the refund is looked up by it instead of being sent again.
+  providerActionId String?
+  failureCode      String?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
 
   gym     Gym     @relation(fields: [gymId], references: [id], onDelete: Cascade)
   order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)

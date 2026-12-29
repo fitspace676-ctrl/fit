@@ -40,7 +40,9 @@ function setupBySubdomain(row: SubdomainRow | null) {
   );
   // No payment integration connected — the online-payments flag then follows the
   // stub default (on outside production, which is where the specs run).
-  const gymIntegration = { count: vi.fn(() => Promise.resolve(0)) };
+  const gymIntegration = {
+    findMany: vi.fn(() => Promise.resolve([] as { provider: string }[])),
+  };
   const prisma = { client: { gym: { findUnique }, gymIntegration } } as unknown as PrismaService;
   return { service: new GymsService(prisma), findUnique };
 }

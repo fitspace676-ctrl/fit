@@ -97,7 +97,7 @@ export class CreditPacksService {
 
     // A member buying online pays through the gym's provider; with none active the
     // stub stands in only where `ONLINE_PAYMENTS_STUB` allows it, else `409`.
-    const mode = await resolvePurchaseMode(this.payments, gymId);
+    const mode = await resolvePurchaseMode(this.payments, gymId, data.paymentProvider);
     if (mode.mode === 'stub') return this.writeStubPurchase(memberId, data, purchase);
 
     const { plan, promo, discount, total } = purchase;
@@ -129,7 +129,7 @@ export class CreditPacksService {
         paymentLocationId: null,
         promo,
       },
-      mode.credentials,
+      mode.account,
     );
     return { creditPackId: null, orderId, payment };
   }

@@ -1,12 +1,13 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { hostedPaymentProviderSchema } from '@fit/types';
 import { ACCESS_TOKEN_COOKIE } from '@/lib/auth-session';
 import { tenantHeaders } from '@/lib/tenant-headers';
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000').replace(/\/+$/, '');
 
 export async function POST(
-  _request: Request,
+  request: Request,
   {
     params,
   }: {
@@ -17,6 +18,8 @@ export async function POST(
   if (!['sync', 'retry', 'cancel'].includes(action)) return new NextResponse(null, { status: 404 });
   const token = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
   if (!token) return NextResponse.json({ code: 'AUTH_REQUIRED' }, { status: 401 });
+  const sent = (await request.json().catch(() => null)) as { paymentProvider?: unknown } | null;
+  const provider = hostedPaymentProviderSchema.safeParse(sent?.paymentProvider);
   try {
     const response = await fetch(
       `${API_URL}/checkout/${encodeURIComponent(orderId)}/payment/${action}`,
@@ -27,7 +30,10 @@ export async function POST(
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ returnTo: 'web' }),
+        body: JSON.stringify({
+          returnTo: 'web',
+          ...(provider.success ? { paymentProvider: provider.data } : {}),
+        }),
         cache: 'no-store',
         signal: AbortSignal.timeout(15000),
       },

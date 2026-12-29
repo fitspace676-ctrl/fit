@@ -13,6 +13,7 @@
 import { cookies } from 'next/headers';
 import {
   purchaseCreditPackSchema,
+  type HostedPaymentProvider,
   type MemberPurchaseCreditPackResponse,
   PACK_UNAVAILABLE_CODE,
 } from '@fit/types';
@@ -46,8 +47,9 @@ function errorOf(body: unknown): { code?: string; message?: string } {
  */
 export async function purchaseCreditPackAction(
   packId: string,
+  paymentProvider?: HostedPaymentProvider,
 ): Promise<PurchaseCreditPackActionResult> {
-  const parsed = purchaseCreditPackSchema.safeParse({ packId, returnTo: 'web' });
+  const parsed = purchaseCreditPackSchema.safeParse({ packId, returnTo: 'web', paymentProvider });
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? 'INVALID_REQUEST' };
   }

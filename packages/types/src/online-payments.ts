@@ -1,5 +1,5 @@
 // Online payment contracts — the hosted-checkout flow a gym's own payment
-// provider (Flitt) drives, shared by the API and the web / mobile clients.
+// provider (Flitt, Bank of Georgia) drives, shared by the API and the web / mobile clients.
 //
 // A purchase that goes through a provider does not finish in the purchase
 // response: the order is created PENDING and the response carries a `payment`
@@ -14,6 +14,21 @@
 
 import { z } from 'zod';
 
+/**
+ * The providers that take a payment on their own hosted page. A gym may have both
+ * switched on; the first one here is used when the buyer did not say which.
+ */
+export const HOSTED_PAYMENT_PROVIDERS = ['flitt', 'bog'] as const;
+export const hostedPaymentProviderSchema = z.enum(HOSTED_PAYMENT_PROVIDERS);
+export type HostedPaymentProvider = z.infer<typeof hostedPaymentProviderSchema>;
+
+/** Whether a stored `provider` tag names a hosted-page provider (not `stub` / `pos`). */
+export function isHostedPaymentProvider(
+  provider: string | null | undefined,
+): provider is HostedPaymentProvider {
+  return (HOSTED_PAYMENT_PROVIDERS as readonly (string | null | undefined)[]).includes(provider);
+}
+
 /** Where the provider should send the buyer once they have paid (or given up). */
 export const paymentReturnTargetSchema = z.enum(['web', 'app']);
 export type PaymentReturnTarget = z.infer<typeof paymentReturnTargetSchema>;
@@ -26,6 +41,8 @@ export type PaymentReturnTarget = z.infer<typeof paymentReturnTargetSchema>;
  */
 export const onlinePurchaseOptionsSchema = z.object({
   returnTo: paymentReturnTargetSchema.optional(),
+  /** Which of the gym's active providers to pay through; the gym's first when absent. */
+  paymentProvider: hostedPaymentProviderSchema.optional(),
 });
 
 /**
@@ -68,7 +85,7 @@ export type OrderPaymentStatus = z.infer<typeof orderPaymentStatusSchema>;
 
 export const orderPaymentStateSchema = z.object({
   status: orderPaymentStatusSchema,
-  /** `flitt`, `stub`, `pos`, … — `null` for an order with no payment record (pay at pickup). */
+  /** `flitt`, `bog`, `stub`, `pos`, … — `null` for an order with no payment record (pay at pickup). */
   provider: z.string().nullable(),
   /** Whether `POST /checkout/:orderId/payment/retry` would open a (new) checkout. */
   retry: z.boolean(),
@@ -101,7 +118,9 @@ export interface RetryOrderPaymentResponse {
  */
 export const onlinePaymentsConfigSchema = z.object({
   enabled: z.boolean(),
-  provider: z.enum(['flitt', 'stub']).nullable(),
+  provider: z.enum([...HOSTED_PAYMENT_PROVIDERS, 'stub']).nullable(),
+  /** Every hosted provider the buyer may choose from; absent from an older API. */
+  providers: z.array(hostedPaymentProviderSchema).optional(),
 });
 export type OnlinePaymentsConfig = z.infer<typeof onlinePaymentsConfigSchema>;
 

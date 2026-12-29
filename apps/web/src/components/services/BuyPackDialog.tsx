@@ -4,7 +4,11 @@ import { useState, useTransition } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { useLocale, useTranslations } from 'next-intl';
 import { PACK_UNAVAILABLE_CODE, type CreditPackCatalogueEntry } from '@fit/types';
-import { useOnlinePayment, paymentErrorKey } from '@/src/components/checkout/online-payments';
+import {
+  PaymentProviderChoice,
+  useOnlinePayment,
+  paymentErrorKey,
+} from '@/src/components/checkout/online-payments';
 import { Banner, Button, Dialog } from '@/src/components/ui/kit';
 import { Icon } from '@/src/components/ui';
 import { useRouter } from '@/src/i18n/navigation';
@@ -116,7 +120,7 @@ export function BuyPackDialog({
     if (!online.enabled || online.redirecting) return;
     setBuyingId(pack.id);
     startTransition(async () => {
-      const result = await purchaseCreditPackAction(pack.id);
+      const result = await purchaseCreditPackAction(pack.id, online.choice);
       setBuyingId(null);
       if (result.ok) {
         if (online.redirect(result.data.payment)) return;
@@ -165,7 +169,8 @@ export function BuyPackDialog({
           </div>
         ) : (
           <>
-            <p role="status">{online.redirecting ? online.t('redirecting') : online.t('secure')}</p>
+            <p role="status">{online.redirecting ? online.t('redirecting') : online.secureNote}</p>
+            <PaymentProviderChoice disabled={pending} />
             <ul {...stylex.props(styles.packs)}>
               {catalogue.map((pack) => (
                 <li key={pack.id} {...stylex.props(styles.pack)}>

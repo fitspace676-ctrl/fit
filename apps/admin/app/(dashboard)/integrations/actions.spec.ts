@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, fetchIntegrations, mutateFlitt, mutateSender } from '@/lib/api';
+import { ApiError, fetchIntegrations, mutateBog, mutateFlitt, mutateSender } from '@/lib/api';
 import { getServerSession } from '@/lib/session';
-import { changeFlitt, changeSender } from './actions';
+import { changeBog, changeFlitt, changeSender } from './actions';
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/session', () => ({ getServerSession: vi.fn() }));
@@ -16,6 +16,7 @@ vi.mock('@/lib/api', () => ({
     }
   },
   fetchIntegrations: vi.fn(),
+  mutateBog: vi.fn(),
   mutateFlitt: vi.fn(),
   mutateSender: vi.fn(),
 }));
@@ -194,5 +195,26 @@ describe('Sender action boundary', () => {
       new ApiError(400, senderCommand.apiKey, { phone: '+995599123456' }),
     );
     expect(await changeSender(senderCommand)).toEqual({ ok: false, error: 'unreachable' });
+  });
+});
+
+describe('Bank of Georgia action boundary', () => {
+  const pair = { kind: 'connect' as const, clientId: '10000', clientSecret: 'bank-secret' };
+  it('is the owner’s alone', async () => {
+    vi.mocked(getServerSession).mockResolvedValue({ role: 'MANAGER' } as Awaited<
+      ReturnType<typeof getServerSession>
+    >);
+    expect(await changeBog(pair)).toEqual({ ok: false, error: 'forbidden' });
+    expect(mutateBog).not.toHaveBeenCalled();
+  });
+  it('sends only the pair and passes on a refusal by its code', async () => {
+    vi.mocked(mutateBog).mockRejectedValue(
+      new ApiError(400, 'BOG_VERIFICATION_FAILED', { reason: 'bad_key' }),
+    );
+    expect(await changeBog(pair)).toEqual({ ok: false, error: 'bad_key' });
+    expect(mutateBog).toHaveBeenCalledWith('PUT', {
+      clientId: '10000',
+      clientSecret: 'bank-secret',
+    });
   });
 });

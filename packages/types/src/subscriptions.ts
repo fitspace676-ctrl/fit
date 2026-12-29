@@ -13,7 +13,11 @@
 // re-freeze of an already-frozen subscription is a `409 ALREADY_FROZEN`.
 
 import { z } from 'zod';
-import { paymentReturnTargetSchema, type PaymentAction } from './online-payments';
+import {
+  hostedPaymentProviderSchema,
+  paymentReturnTargetSchema,
+  type PaymentAction,
+} from './online-payments';
 
 /* -------------------------------------------------------------------------- */
 /*  POST /subscriptions  &  POST /admin/subscriptions/enroll  (enrolment, T5.3) */
@@ -32,6 +36,8 @@ export const enrollSubscriptionSchema = z.object({
    * paid online first (`web`, the default, or `app`). Ignored on the stub path.
    */
   returnTo: paymentReturnTargetSchema.optional(),
+  /** Which of the gym's active providers to pay through; the gym's first when absent. */
+  paymentProvider: hostedPaymentProviderSchema.optional(),
 });
 
 /** Validated `POST /subscriptions` body — {@link enrollSubscriptionSchema}. */

@@ -27,7 +27,11 @@ import type { locationSummarySchema } from './locations';
 import { genderSchema } from './members';
 import type { packageSummarySchema } from './packages';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from './auth';
-import { paymentActionSchema, paymentReturnTargetSchema } from './online-payments';
+import {
+  paymentActionSchema,
+  hostedPaymentProviderSchema,
+  paymentReturnTargetSchema,
+} from './online-payments';
 
 // ── Catalogue (step 1 + step 2, signed out) ───────────────────────────────
 
@@ -294,6 +298,8 @@ export const createCheckoutSchema = z.object({
    * by a free-trial subscription.
    */
   returnTo: paymentReturnTargetSchema.optional(),
+  /** Which of the gym's active providers to pay through; the gym's first when absent. */
+  paymentProvider: hostedPaymentProviderSchema.optional(),
 });
 
 /** Validated `POST /checkout` body — {@link createCheckoutSchema}. */

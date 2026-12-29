@@ -8,7 +8,7 @@
 // (or a tagged error) so the caller can re-render without a separate read.
 
 import { cookies } from 'next/headers';
-import type { CartView, PaymentAction } from '@fit/types';
+import type { CartView, HostedPaymentProvider, PaymentAction } from '@fit/types';
 import { ACCESS_TOKEN_COOKIE } from '@/lib/auth-session';
 import { parseCartView } from '@/lib/cart';
 import { tenantHeaders } from '@/lib/tenant-headers';
@@ -84,6 +84,7 @@ export async function removeCartItemAction(variantId: string): Promise<CartActio
 export async function checkoutCartAction(
   locationId: string,
   promoCode?: string,
+  paymentProvider?: HostedPaymentProvider,
 ): Promise<CheckoutResult> {
   const t = await token();
   if (!t) {
@@ -102,6 +103,7 @@ export async function checkoutCartAction(
       returnTo: 'web',
       locationId,
       ...(promoCode ? { promoCode } : {}),
+      ...(paymentProvider ? { paymentProvider } : {}),
     }),
     cache: 'no-store',
   });
