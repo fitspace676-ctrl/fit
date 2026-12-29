@@ -155,8 +155,9 @@ describe('the member slice', () => {
     // The coach's own clients in the picker, their sessions, the pack balance and the
     // unmarked sessions on Today (`coach.*`, 11 keys net): → 1624.
     // + the freeze day picker's range line (`member.membership.freeze.range`): → 1625.
-    expect(enKeys).toHaveLength(1625);
-    expect(kaKeys).toHaveLength(1625);
+    // + the choice of bank at checkout (`checkout.online.secureBog`, `.payThrough`, `.provider.*`): → 1629.
+    expect(enKeys).toHaveLength(1629);
+    expect(kaKeys).toHaveLength(1629);
   });
 });
 

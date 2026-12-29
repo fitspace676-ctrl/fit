@@ -10,6 +10,7 @@ import { TenantContext, type TenantState } from '../common/tenant/tenant.context
 import type { PrismaService } from '../prisma/prisma.service';
 import { SecretBox } from '../common/crypto/secret-box';
 import type { FlittClient } from './flitt/flitt-client';
+import type { BogClient } from './bog/bog-client';
 import { IntegrationsService } from './integrations.service';
 
 const verifyCredentials = vi.fn();
@@ -21,6 +22,7 @@ const service = new IntegrationsService(
   new SecretBox(),
   { client: prisma } as unknown as PrismaService,
   { getBalance } as unknown as SenderClient,
+  { verifyCredentials } as unknown as BogClient,
 );
 let state: TenantState;
 let gymId: string;
@@ -58,12 +60,13 @@ describe('IntegrationsService (Postgres)', () => {
       const read = JSON.stringify(await service.list());
       expect(read).not.toContain(input.secretKey);
       expect(read).not.toContain(stored.secretCiphertext!);
-      expect(await service.getActiveFlittCredentials(gymId)).toBeNull();
+      expect(await service.getActivePaymentAccounts(gymId)).toEqual([]);
       await service.setEnabled(true);
-      expect(await service.getActiveFlittCredentials(gymId)).toEqual(input);
-      expect(await service.isOnlinePaymentEnabled(gymId)).toBe(true);
+      expect(await service.getActivePaymentAccounts(gymId)).toEqual([
+        { provider: 'flitt', ...input },
+      ]);
       await service.disconnect();
-      expect(await service.getActiveFlittCredentials(gymId)).toBeNull();
+      expect(await service.getActivePaymentAccounts(gymId)).toEqual([]);
       expect(await prisma.gymIntegration.findUnique({ where: { id: stored.id } })).toMatchObject({
         merchantId: null,
         secretCiphertext: null,
@@ -81,7 +84,11 @@ describe('IntegrationsService (Postgres)', () => {
     await asTenant(state, async () => {
       await service.connect(input);
       await service.connectSender({ apiKey: 'sender-private-key' });
-      expect((await service.list()).map((entry) => entry.provider)).toEqual(['flitt', 'sender']);
+      expect((await service.list()).map((entry) => entry.provider)).toEqual([
+        'flitt',
+        'bog',
+        'sender',
+      ]);
       expect(await service.getActiveSenderKey(gymId)).toBeNull();
       await service.setEnabled(true, 'sender');
       expect(await service.getActiveSenderKey(gymId)).toBe('sender-private-key');
@@ -93,6 +100,22 @@ describe('IntegrationsService (Postgres)', () => {
       await service.disconnect('sender');
       expect(await service.getActiveSenderKey(gymId)).toBeNull();
       expect((await service.list())[0]?.connected).toBe(true);
+    });
+  });
+  it('keeps Flitt and Bank of Georgia on side by side, each with its own key', async () => {
+    await asTenant(state, async () => {
+      await service.connectBog({ clientId: '10000', clientSecret: 'bank-secret' });
+      await service.connect(input);
+      await service.setEnabled(true, 'bog');
+      await service.setEnabled(true);
+      const bank = { provider: 'bog', merchantId: '10000', secretKey: 'bank-secret' };
+      expect(await service.getActivePaymentAccounts(gymId)).toEqual([
+        { provider: 'flitt', ...input },
+        bank,
+      ]);
+      await service.setEnabled(false, 'bog');
+      expect(await service.getActivePaymentAccounts(gymId)).toHaveLength(1);
+      expect(await service.getPaymentAccountForSettlement(gymId, 'bog')).toEqual(bank);
     });
   });
   it('requires verification and clears it on a failed retest', async () => {
@@ -122,7 +145,7 @@ describe('IntegrationsService (Postgres)', () => {
     await asTenant({ ...state, gymId: other.id }, async () => {
       expect((await service.list())[0]?.connected).toBe(false);
       expect(await tenantPrisma.gymIntegration.findMany()).toEqual([]);
-      await expect(service.getActiveFlittCredentials(gymId)).rejects.toMatchObject({ status: 403 });
+      await expect(service.getActivePaymentAccounts(gymId)).rejects.toMatchObject({ status: 403 });
     });
     const stored = await prisma.gymIntegration.findFirstOrThrow({ where: { gymId } });
     expect(new SecretBox().decrypt(stored.secretCiphertext!)).toBe(input.secretKey);

@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
-// `flitt` takes online payments; `sender` (Sender.ge) delivers SMS; `zkteco`
+// `flitt` and `bog` (Bank of Georgia) take online payments; `sender` (Sender.ge) delivers SMS; `zkteco`
 // drives turnstiles and doors (its own contract is in `./zkteco`). Each gym
 // connects its own account for any of them, on the owner's Integrations page.
-export const integrationProviderSchema = z.enum(['flitt', 'sender', 'zkteco']);
+export const integrationProviderSchema = z.enum(['flitt', 'bog', 'sender', 'zkteco']);
 export const gymIntegrationSchema = z.object({
   provider: integrationProviderSchema,
   connected: z.boolean(),
@@ -17,6 +17,18 @@ export const gymIntegrationSchema = z.object({
 export const connectFlittSchema = z.object({
   merchantId: z.string().regex(/^\d{1,12}$/),
   secretKey: z.string().trim().min(1).max(200),
+});
+/**
+ * Body for `PUT /integrations/bog`: the `client_id` / `client_secret` pair Bank of
+ * Georgia issues to the business. Verified with the bank before it is stored; the
+ * id is what reads call `merchantId`.
+ */
+export const connectBogSchema = z.object({
+  clientId: z
+    .string()
+    .trim()
+    .regex(/^[\w.-]{1,100}$/),
+  clientSecret: z.string().trim().min(1).max(200),
 });
 export const setIntegrationEnabledSchema = z.object({ enabled: z.boolean() });
 export const testIntegrationResponseSchema = z.object({
@@ -44,6 +56,7 @@ export const sendTestSmsResponseSchema = z.object({
 });
 export type GymIntegration = z.infer<typeof gymIntegrationSchema>;
 export type ConnectFlittInput = z.infer<typeof connectFlittSchema>;
+export type ConnectBogInput = z.infer<typeof connectBogSchema>;
 export type SetIntegrationEnabledInput = z.infer<typeof setIntegrationEnabledSchema>;
 export type TestIntegrationResponse = z.infer<typeof testIntegrationResponseSchema>;
 export type IntegrationProvider = z.infer<typeof integrationProviderSchema>;

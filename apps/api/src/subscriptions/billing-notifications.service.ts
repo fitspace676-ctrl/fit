@@ -4,7 +4,7 @@ import { gymSettingsStoredSchema } from '@fit/types';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notifications/notification.service';
 import { resolveEmailLocale, type EmailLocale } from '../notifications/notification-email';
-import { MANUAL_PAY_PROVIDER, RENEWAL_TERMS_SELECT, renewalTerms } from './subscription-periods';
+import { MANUAL_PAY_PROVIDERS, RENEWAL_TERMS_SELECT, renewalTerms } from './subscription-periods';
 
 /** In-app deep link every billing notification routes to — the member portal's
  *  membership screen, where they can see their plan, update payment and (for a
@@ -128,7 +128,7 @@ export class BillingNotificationsService {
   }
 
   /**
-   * Remind every member whose MANUALLY paid subscription (provider `flitt` — no
+   * Remind every member whose MANUALLY paid subscription (`MANUAL_PAY_PROVIDERS` — no
    * card on file, nothing is charged automatically) ends within the lead window,
    * and has not been paid ahead yet, that they must pay to continue. Cross-tenant
    * like {@link notifyTrialsEndingSoon}; keyed to the period end, so a member is
@@ -139,7 +139,7 @@ export class BillingNotificationsService {
     const windowEnd = new Date(now.getTime() + leadDays * 24 * 60 * 60 * 1000);
     const due = await this.prisma.client.subscription.findMany({
       where: {
-        provider: MANUAL_PAY_PROVIDER,
+        provider: { in: MANUAL_PAY_PROVIDERS },
         status: { in: [SubscriptionStatus.TRIAL, SubscriptionStatus.ACTIVE] },
         cancelAtPeriodEnd: false,
         currentPeriodEnd: { gt: now, lte: windowEnd },
@@ -205,7 +205,7 @@ export class BillingNotificationsService {
         currentPeriodEnd: { gt: now, lte: windowEnd },
         // A manually paid trial is never charged; `notifyManualRenewalsDue` asks
         // that member to pay instead of announcing a charge.
-        provider: { not: MANUAL_PAY_PROVIDER },
+        provider: { notIn: MANUAL_PAY_PROVIDERS },
       },
       select: {
         id: true,

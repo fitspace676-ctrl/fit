@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConflictException } from '@nestjs/common';
 import { PaymentAttemptStatus } from '@fit/db';
 import type { AutomationExecutorService } from '../automation/automation-executor.service';
+import type { BogClient } from '../integrations/bog/bog-client';
 import type { FlittClient } from '../integrations/flitt/flitt-client';
 import { signFlittParams } from '../integrations/flitt/flitt-signature';
 import type { IntegrationsService } from '../integrations/integrations.service';
@@ -14,6 +15,7 @@ import {
   paymentMismatch,
   resolvePurchaseMode,
 } from './online-payments.service';
+import { PaymentGateways } from './payment-gateways';
 import type * as EnvModule from '../config/env';
 
 const stub = vi.hoisted(() => ({ enabled: true }));
@@ -23,7 +25,8 @@ vi.mock('../config/env', async (importOriginal) => {
 });
 
 const SECRET = 'gym-secret';
-const CREDS = { merchantId: '1549901', secretKey: SECRET };
+const CREDS = { provider: 'flitt' as const, merchantId: '1549901', secretKey: SECRET };
+const BOG = { provider: 'bog' as const, merchantId: '10000', secretKey: 'bank-secret' };
 
 function attemptRow(over: Record<string, unknown> = {}) {
   return {
@@ -59,7 +62,9 @@ function attemptRow(over: Record<string, unknown> = {}) {
   };
 }
 
-function setup(opts: { active?: boolean; attempt?: ReturnType<typeof attemptRow> | null } = {}) {
+function setup(
+  opts: { active?: boolean; both?: boolean; attempt?: ReturnType<typeof attemptRow> | null } = {},
+) {
   const attempt = opts.attempt === undefined ? attemptRow() : opts.attempt;
   const tx = {
     paymentAttempt: {
@@ -88,20 +93,25 @@ function setup(opts: { active?: boolean; attempt?: ReturnType<typeof attemptRow>
     },
   } as unknown as PrismaService;
   const integrations = {
-    getActiveFlittCredentials: vi.fn(() => Promise.resolve(opts.active ? CREDS : null)),
-    getFlittCredentialsForSettlement: vi.fn(() => Promise.resolve(CREDS)),
+    getActivePaymentAccounts: vi.fn(() =>
+      Promise.resolve(opts.both ? [CREDS, BOG] : opts.active ? [CREDS] : []),
+    ),
+    getPaymentAccountForSettlement: vi.fn((_gymId: string, provider: string) =>
+      Promise.resolve(provider === 'bog' ? BOG : CREDS),
+    ),
   } as unknown as IntegrationsService;
   const getOrderStatus = vi.fn();
   const flitt = { getOrderStatus } as unknown as FlittClient;
+  const getReceipt = vi.fn();
   const dispatchForGym = vi.fn(() => Promise.resolve(0));
   const service = new OnlinePaymentsService(
     prisma,
     integrations,
-    flitt,
+    new PaymentGateways(flitt, { getReceipt } as unknown as BogClient),
     {} as PromoRedemptionService,
     { dispatchForGym } as unknown as AutomationExecutorService,
   );
-  return { service, tx, $transaction, getOrderStatus, prisma, dispatchForGym };
+  return { service, tx, $transaction, getOrderStatus, getReceipt, prisma, dispatchForGym };
 }
 
 function signedCallback(over: Record<string, string | number> = {}, secret = SECRET) {
@@ -143,9 +153,20 @@ describe('purchase policy', () => {
   it('prefers the gym’s active Flitt merchant over the stub', async () => {
     const { service } = setup({ active: true });
     await expect(service.purchaseMode('gym-1')).resolves.toEqual({
-      mode: 'flitt',
-      credentials: CREDS,
+      mode: 'hosted',
+      account: CREDS,
     });
+  });
+
+  it('pays through the bank the buyer chose, and the gym’s first when they chose none', async () => {
+    const { service } = setup({ both: true });
+    await expect(service.hostedAccount('gym-1', 'bog')).resolves.toBe(BOG);
+    await expect(service.hostedAccount('gym-1')).resolves.toBe(CREDS);
+  });
+
+  it('refuses a chosen provider that is off instead of charging through another', async () => {
+    const { service } = setup({ active: true });
+    await expect(service.purchaseMode('gym-1', 'bog')).rejects.toBeInstanceOf(ConflictException);
   });
 });
 
@@ -267,6 +288,76 @@ describe('Flitt callback', () => {
   });
 });
 
+describe('Bank of Georgia', () => {
+  const attempt = attemptRow({
+    provider: 'bog',
+    merchantId: '10000',
+    providerPaymentId: 'bank-1',
+  });
+  const receipt = (over: Record<string, unknown> = {}) => ({
+    orderId: 'bank-1',
+    externalOrderId: 'att-1',
+    status: 'completed',
+    transferAmount: 2500,
+    currency: 'GEL',
+    rejectReason: null,
+    actions: [],
+    ...over,
+  });
+  const payload = {
+    event: 'order_payment',
+    body: { order_id: 'bank-1', external_order_id: 'att-1' },
+  };
+  const rawBody = Buffer.from(JSON.stringify(payload));
+
+  it('acts on a callback by re-reading the receipt', async () => {
+    const { service, getReceipt, tx } = setup({ attempt });
+    getReceipt.mockResolvedValue(receipt());
+    await expect(
+      service.handleBogCallback({ rawBody, signature: undefined, payload }),
+    ).resolves.toEqual({ verdict: 'accepted', orderId: 'order-1' });
+    expect(getReceipt).toHaveBeenCalledWith(BOG, 'bank-1');
+    expect(tx.creditPack.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a wrong signature, another order id and a malformed body', async () => {
+    const { service, getReceipt } = setup({ attempt });
+    const call = (signature: string | undefined, body: unknown) =>
+      service.handleBogCallback({ rawBody, signature, payload: body }).then((r) => r.verdict);
+    await expect(call('Zm9yZ2Vk', payload)).resolves.toBe('bad_request');
+    await expect(call(undefined, null)).resolves.toBe('bad_request');
+    await expect(
+      call(undefined, { body: { order_id: 'bank-2', external_order_id: 'att-1' } }),
+    ).resolves.toBe('unknown_order');
+    expect(getReceipt).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ transferAmount: 100 }, 'needs_review'],
+    [{ status: 'refunded_partially' }, 'needs_review'],
+    [{ status: 'rejected' }, 'failed'],
+    [{ status: 'refunded' }, 'failed'],
+    [{ status: 'processing' }, 'waiting'],
+    [{ status: 'created' }, 'waiting'],
+  ])('grants nothing for %o', async (over, kind) => {
+    const { service, getReceipt, tx } = setup({ attempt });
+    getReceipt.mockResolvedValue(receipt(over));
+    await expect(service.settleAttempt('att-1')).resolves.toMatchObject({ kind });
+    expect(tx.creditPack.create).not.toHaveBeenCalled();
+  });
+
+  it('closes an order nobody paid once its page is long shut', async () => {
+    const { service, getReceipt } = setup({
+      attempt: { ...attempt, expiresAt: new Date(Date.now() - 60 * 60_000) },
+    });
+    getReceipt.mockResolvedValue(receipt({ status: 'created' }));
+    await expect(service.settleAttempt('att-1')).resolves.toEqual({
+      kind: 'failed',
+      status: 'EXPIRED',
+    });
+  });
+});
+
 describe('settleAttempt', () => {
   it('captures an approval once: claim, order PAID, payment CAPTURED, pack minted', async () => {
     const { service, getOrderStatus, tx, dispatchForGym } = setup();
@@ -362,21 +453,12 @@ describe('settleAttempt', () => {
 describe('helpers', () => {
   it('detects merchant, amount and currency mismatches', () => {
     const attempt = { amount: 2500, currency: 'GEL', merchantId: '1549901' };
-    const ok = {
-      order_id: 'a',
-      order_status: 'approved' as const,
-      response_status: 'success' as const,
-    };
-    expect(paymentMismatch(attempt, { ...ok, amount: '2500', currency: 'GEL' })).toBeNull();
-    expect(paymentMismatch(attempt, { ...ok, amount: 2500, currency: 'GEL', merchant_id: 7 })).toBe(
-      'merchant_mismatch',
-    );
-    expect(paymentMismatch(attempt, { ...ok, amount: '2499', currency: 'GEL' })).toBe(
-      'amount_mismatch',
-    );
-    expect(paymentMismatch(attempt, { ...ok, amount: '2500', currency: 'USD' })).toBe(
-      'currency_mismatch',
-    );
+    const ok = { merchantId: null, amount: 2500, currency: 'GEL' };
+    expect(paymentMismatch(attempt, ok)).toBeNull();
+    expect(paymentMismatch(attempt, { ...ok, merchantId: '7' })).toBe('merchant_mismatch');
+    expect(paymentMismatch(attempt, { ...ok, amount: 2499 })).toBe('amount_mismatch');
+    expect(paymentMismatch(attempt, { ...ok, amount: null })).toBe('amount_mismatch');
+    expect(paymentMismatch(attempt, { ...ok, currency: 'USD' })).toBe('currency_mismatch');
   });
 
   it('builds the app deep link from the configured scheme', () => {

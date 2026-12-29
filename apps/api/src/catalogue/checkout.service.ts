@@ -11,6 +11,7 @@ import {
   type CreateCheckoutInput,
   type CreateCheckoutResponse,
   type GetOrderResponse,
+  type HostedPaymentProvider,
   type OrderSummary,
   type PaymentAction,
   type PaymentReturnTarget,
@@ -46,8 +47,8 @@ import { toOrderPaymentState } from '../payments/order-payment-state';
  *   {@link SubscriptionEnrollmentService.purchaseSelf}. On the stub path it
  *   snapshots the plan's terms onto the subscription and mints the first period's
  *   `Invoice`; no order is raised (it would record the same revenue twice). At a
- *   Flitt gym a paid plan instead raises a PENDING order the member pays on
- *   Flitt's page; the subscription and its invoice (tied to that order, so the
+ *   gym taking payment online a paid plan instead raises a PENDING order the member pays on
+ *   the provider's page; the subscription and its invoice (tied to that order, so the
  *   revenue is still counted once) are created when the payment is captured.
  * - `package` — a plain plan with no finite session count has no existing
  *   purchase path, so the order + stub payment are written here, mirroring the
@@ -80,6 +81,7 @@ export class CheckoutService {
           packId: input.productId,
           ...(input.promoCode ? { promoCode: input.promoCode } : {}),
           ...(input.returnTo ? { returnTo: input.returnTo } : {}),
+          ...(input.paymentProvider ? { paymentProvider: input.paymentProvider } : {}),
         });
         return {
           productType: input.productType,
@@ -90,12 +92,13 @@ export class CheckoutService {
       }
       case 'subscription': {
         // Stub mode: the instant enrolment, exactly as before (no `payment` key).
-        // Flitt mode, paid plan: a pending first-period order + checkout, and no
-        // subscription until Flitt approves the payment.
+        // Hosted payment, paid plan: a pending first-period order + checkout, and no
+        // subscription until the provider approves the payment.
         const result = await this.subscriptions.purchaseSelf(
           input.productId,
           input.returnTo,
           input.startDate,
+          input.paymentProvider,
         );
         return {
           productType: input.productType,
@@ -110,6 +113,7 @@ export class CheckoutService {
           input.locationId,
           input.promoCode,
           input.returnTo,
+          input.paymentProvider,
         );
         return {
           productType: input.productType,
@@ -124,7 +128,7 @@ export class CheckoutService {
   /**
    * `POST /checkout/:orderId/payment/sync` — ask the provider about the caller's
    * own order right now (settling any open attempt), then return the same read as
-   * {@link readOrder}. What makes the flow work when Flitt's callback cannot
+   * {@link readOrder}. What makes the flow work when the provider's callback cannot
    * reach the API, and when the buyer is back before the callback is.
    */
   async syncPayment(orderId: string): Promise<GetOrderResponse> {
@@ -135,12 +139,22 @@ export class CheckoutService {
   }
 
   /** `POST /checkout/:orderId/payment/retry` — a (new) checkout for an unpaid order. */
-  async retryPayment(orderId: string, returnTo: PaymentReturnTarget): Promise<PaymentAction> {
+  async retryPayment(
+    orderId: string,
+    returnTo: PaymentReturnTarget,
+    provider?: HostedPaymentProvider,
+  ): Promise<PaymentAction> {
     const memberId = await this.requireCallerMembership();
     if (!this.payments) {
       throw new NotFoundException({ message: 'Order not found', code: 'ORDER_NOT_FOUND' });
     }
-    return this.payments.retry({ gymId: this.tenant.gymId, orderId, memberId, returnTo });
+    return this.payments.retry({
+      gymId: this.tenant.gymId,
+      orderId,
+      memberId,
+      returnTo,
+      provider,
+    });
   }
 
   /** `POST /checkout/:orderId/payment/cancel` — give up an unpaid online order. */
@@ -220,6 +234,7 @@ export class CheckoutService {
     locationId: string | undefined,
     promoCode: string | undefined,
     returnTo: PaymentReturnTarget | undefined,
+    provider: HostedPaymentProvider | undefined,
   ): Promise<{ orderId: string; payment?: PaymentAction }> {
     const memberId = await this.requireCallerMembership();
     const gymId = this.tenant.gymId;
@@ -272,8 +287,8 @@ export class CheckoutService {
     const total = plan.priceAmount - discount;
 
     // No active provider and no stub → `409 ONLINE_PAYMENTS_UNAVAILABLE`.
-    const mode = await resolvePurchaseMode(this.payments, gymId);
-    if (mode.mode === 'flitt') {
+    const mode = await resolvePurchaseMode(this.payments, gymId, provider);
+    if (mode.mode === 'hosted') {
       return this.payments!.begin(
         {
           gymId,
@@ -295,7 +310,7 @@ export class CheckoutService {
           paymentLocationId: branchId,
           promo,
         },
-        mode.credentials,
+        mode.account,
       );
     }
 

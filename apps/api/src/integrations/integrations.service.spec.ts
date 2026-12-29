@@ -6,6 +6,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { SecretBox } from '../common/crypto/secret-box';
 import type { TenantContext } from '../common/tenant/tenant.context';
 import type { FlittClient } from './flitt/flitt-client';
+import type { BogClient } from './bog/bog-client';
 import { IntegrationsService } from './integrations.service';
 
 const row: GymIntegration = {
@@ -25,6 +26,7 @@ const row: GymIntegration = {
 function setup() {
   const model = {
     findUnique: vi.fn().mockResolvedValue(row),
+    findMany: vi.fn().mockResolvedValue([row]),
     findFirst: vi.fn().mockResolvedValue(row),
     count: vi.fn().mockResolvedValue(1),
     upsert: vi.fn().mockResolvedValue(row),
@@ -37,6 +39,7 @@ function setup() {
   };
   const tenant = { gymId: 'gym', userId: 'owner', role: 'OWNER', current: { gymId: 'gym' } };
   const flitt = { verifyCredentials: vi.fn().mockResolvedValue({ ok: true }) };
+  const bog = { verifyCredentials: vi.fn().mockResolvedValue({ ok: true }) };
   const sender = {
     getBalance: vi.fn().mockResolvedValue({ ok: true, balance: '12.34' }),
     send: vi.fn().mockResolvedValue({ ok: true, messageId: 'sms1' }),
@@ -52,8 +55,9 @@ function setup() {
     secrets as unknown as SecretBox,
     { client: db } as unknown as PrismaService,
     sender as unknown as SenderClient,
+    bog as unknown as BogClient,
   );
-  return { service, model, tx, db, tenant, flitt, secrets, sender };
+  return { service, model, tx, db, tenant, flitt, bog, secrets, sender };
 }
 let ctx: ReturnType<typeof setup>;
 beforeEach(() => {
@@ -66,6 +70,16 @@ describe('IntegrationsService', () => {
     expect(await ctx.service.list()).toEqual([
       {
         provider: 'flitt',
+        connected: false,
+        enabled: false,
+        merchantId: null,
+        secretHint: null,
+        verifiedAt: null,
+        lastError: null,
+        testMode: false,
+      },
+      {
+        provider: 'bog',
         connected: false,
         enabled: false,
         merchantId: null,
@@ -196,23 +210,48 @@ describe('IntegrationsService', () => {
     });
   });
   it('scopes internal access explicitly and refuses another request tenant', async () => {
-    expect(await ctx.service.getActiveFlittCredentials('gym')).toEqual({
-      merchantId: '1549901',
-      secretKey: 'test',
-    });
-    expect(ctx.model.findFirst).toHaveBeenCalledWith(
+    expect(await ctx.service.getActivePaymentAccounts('gym')).toEqual([
+      { provider: 'flitt', merchantId: '1549901', secretKey: 'test' },
+    ]);
+    expect(ctx.model.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { gymId: 'gym', provider: 'flitt', enabled: true, verifiedAt: { not: null } },
+        where: {
+          gymId: 'gym',
+          provider: { in: ['flitt', 'bog'] },
+          enabled: true,
+          verifiedAt: { not: null },
+        },
       }),
     );
-    await expect(ctx.service.getActiveFlittCredentials('other')).rejects.toMatchObject({
+    await expect(ctx.service.getActivePaymentAccounts('other')).rejects.toMatchObject({
       status: 403,
     });
-    await expect(ctx.service.isOnlinePaymentEnabled('other')).rejects.toMatchObject({
+    await expect(ctx.service.getPaymentAccountForSettlement('other', 'bog')).rejects.toMatchObject({
       status: 403,
     });
-    ctx.model.findFirst.mockResolvedValue(null);
-    expect(await ctx.service.getActiveFlittCredentials('gym')).toBeNull();
+    ctx.model.findMany.mockResolvedValue([]);
+    expect(await ctx.service.getActivePaymentAccounts('gym')).toEqual([]);
+  });
+});
+
+describe('Bank of Georgia lifecycle', () => {
+  it('verifies the pair with the bank, then stores it encrypted under its own provider', async () => {
+    await ctx.service.connectBog({ clientId: '10000', clientSecret: 'bank-secret' });
+    expect(ctx.bog.verifyCredentials).toHaveBeenCalledWith({
+      merchantId: '10000',
+      secretKey: 'bank-secret',
+    });
+    expect(ctx.flitt.verifyCredentials).not.toHaveBeenCalled();
+    const write = ctx.model.upsert.mock.calls[0]![0] as { create: Record<string, unknown> };
+    expect(write.create).toMatchObject({ provider: 'bog', merchantId: '10000' });
+    expect(JSON.stringify(write)).not.toContain('bank-secret');
+  });
+  it('stores nothing when the bank refuses the pair', async () => {
+    ctx.bog.verifyCredentials.mockResolvedValue({ ok: false, reason: 'bad_key' });
+    await expect(
+      ctx.service.connectBog({ clientId: '10000', clientSecret: 'x' }),
+    ).rejects.toMatchObject({ response: { code: 'BOG_VERIFICATION_FAILED' } });
+    expect(ctx.model.upsert).not.toHaveBeenCalled();
   });
 });
 

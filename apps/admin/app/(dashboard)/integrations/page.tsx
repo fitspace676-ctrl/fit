@@ -34,8 +34,10 @@ export default async function IntegrationsPage() {
     lastError: null,
     testMode: false,
   };
+  // Absent only while an older API is still running.
+  const bog = integrations.find((item) => item.provider === 'bog');
   return (
-    <IntegrationsForm initial={flitt} sender={sender}>
+    <IntegrationsForm initial={flitt} bog={bog} sender={sender}>
       <ZktecoCard />
     </IntegrationsForm>
   );

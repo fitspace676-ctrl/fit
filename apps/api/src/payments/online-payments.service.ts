@@ -18,12 +18,15 @@ import {
   type Prisma,
 } from '@fit/db';
 import {
+  HOSTED_PAYMENT_PROVIDERS,
   gymSettingsStoredSchema,
+  isHostedPaymentProvider,
   ONLINE_PAYMENTS_UNAVAILABLE_CODE,
   PAYMENT_CLIENT_OUTDATED_CODE,
   ORDER_NOT_PAYABLE_CODE,
   PAYMENT_IN_PROGRESS_CODE,
   PAYMENT_PROVIDER_UNAVAILABLE_CODE,
+  type HostedPaymentProvider,
   type PaymentAction,
   type PaymentReturnTarget,
 } from '@fit/types';
@@ -31,12 +34,7 @@ import { AutomationExecutorService } from '../automation/automation-executor.ser
 import { InvoiceService, type IssuedInvoice } from '../billing/invoice.service';
 import { buildMemberUrl } from '../common/console-url';
 import { env, onlinePaymentsStubEnabled } from '../config/env';
-import {
-  FlittApiError,
-  FlittClient,
-  type FlittCredentials,
-  type FlittOrderResult,
-} from '../integrations/flitt/flitt-client';
+import { verifyBogSignature } from '../integrations/bog/bog-signature';
 import { verifyFlittSignature, type FlittParams } from '../integrations/flitt/flitt-signature';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { PromoRedemptionService, type ResolvedPromo } from '../marketing/promo-redemption.service';
@@ -45,7 +43,6 @@ import { PrismaService } from '../prisma/prisma.service';
 import { applyOrderStockMovements, type OrderStockLine } from '../products/order-stock';
 import {
   AlreadySubscribedError,
-  MANUAL_PAY_PROVIDER,
   continueSubscription,
   pushUpcoming,
   runningSubscriptionWhere,
@@ -53,18 +50,18 @@ import {
 } from '../subscriptions/subscription-periods';
 import { mintCreditPack, parseFulfilment, type OrderFulfilment } from './order-fulfilment';
 import { isLiveAttempt } from './order-payment-state';
+import {
+  GatewayOrderNotFoundError,
+  PaymentGateways,
+  type GatewayStatus,
+  type PaymentAccount,
+} from './payment-gateways';
 
-/** How long a hosted checkout accepts payment (sent to Flitt as `lifetime`). */
+/** How long a hosted checkout accepts payment (sent to the provider). */
 export const CHECKOUT_LIFETIME_SECONDS = 30 * 60;
 
-/** Flitt's "order not found" — the status read for an order it never created. */
-const FLITT_ORDER_NOT_FOUND = 1018;
-
-/** Payment-page languages Flitt supports that a gym locale may name. */
-const FLITT_LANGS = new Set(['ka', 'en', 'ru', 'uk', 'az', 'pl', 'de', 'fr', 'es', 'it', 'lv']);
-
 /** How a purchase must be paid for at this gym right now. */
-export type PurchaseMode = { mode: 'flitt'; credentials: FlittCredentials } | { mode: 'stub' };
+export type PurchaseMode = { mode: 'hosted'; account: PaymentAccount } | { mode: 'stub' };
 
 /** Everything needed to place an online-paid order. Prices are server-resolved. */
 export interface OnlinePurchaseSpec {
@@ -125,6 +122,14 @@ export class FulfilmentConflictError extends Error {
   }
 }
 
+/** Who a paid order is granted to, and the provider it was paid through. */
+interface FulfilTarget {
+  gymId: string;
+  memberId: string | null;
+  orderId: string;
+  provider: string;
+}
+
 /** What a committed fulfilment still has to announce (after the transaction). */
 interface FulfilmentEffects {
   invoice: IssuedInvoice | null;
@@ -137,13 +142,13 @@ const NO_EFFECTS: FulfilmentEffects = { invoice: null, renewedSubscriptionId: nu
 export type CallbackVerdict = 'accepted' | 'bad_request' | 'unknown_order';
 
 /**
- * Per-gym online payments through Flitt's hosted checkout — see
- * `docs/adr/payment-provider.md`, "Per-gym Flitt flow".
+ * Per-gym online payments on a provider's hosted page (Flitt, Bank of Georgia) —
+ * see `docs/adr/payment-provider.md`, "Per-gym Flitt flow" and "Bank of Georgia".
  *
  * - {@link begin} places a PENDING order + PENDING payment + one attempt and
  *   opens a checkout. Nothing is granted.
  * - {@link settleAttempt} is the ONLY place an attempt (and so an order) changes
- *   state. It asks Flitt for the authoritative status with the gym's own
+ *   state. It asks the provider for the authoritative status with the gym's own
  *   credentials and applies it in one transaction behind a conditional claim, so
  *   the callback, the browser return, the member's sync and the sweep can all
  *   race it and the product is granted once.
@@ -160,7 +165,7 @@ export class OnlinePaymentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly integrations: IntegrationsService,
-    private readonly flitt: FlittClient,
+    private readonly gateways: PaymentGateways,
     private readonly promos: PromoRedemptionService,
     private readonly automation: AutomationExecutorService,
     // Stateless (it works on the caller's transaction); optional so the specs that
@@ -172,22 +177,31 @@ export class OnlinePaymentsService {
 
   /**
    * How a package / credit-pack purchase is paid at `gymId`: through the gym's
-   * active Flitt merchant, else the instant stub where `ONLINE_PAYMENTS_STUB`
-   * allows it, else `409 ONLINE_PAYMENTS_UNAVAILABLE`.
+   * active provider ({@link hostedAccount}), else the instant stub where
+   * `ONLINE_PAYMENTS_STUB` allows it, else `409 ONLINE_PAYMENTS_UNAVAILABLE`.
    */
-  async purchaseMode(gymId: string): Promise<PurchaseMode> {
-    const credentials = await this.integrations.getActiveFlittCredentials(gymId);
-    if (credentials) return { mode: 'flitt', credentials };
+  async purchaseMode(gymId: string, provider?: HostedPaymentProvider): Promise<PurchaseMode> {
+    const account = await this.hostedAccount(gymId, provider);
+    if (account) return { mode: 'hosted', account };
     if (onlinePaymentsStubEnabled()) return { mode: 'stub' };
     throw onlinePaymentsUnavailable();
   }
 
   /**
-   * The shop's variant of {@link purchaseMode}: with no Flitt the basket keeps
-   * today's pay-at-pickup behaviour (never stamped paid), so there is no refusal.
+   * The account a new payment goes through: the one the buyer chose, else the gym's
+   * first active one (clients that predate the choice send none). `null` when the gym
+   * has none — the shop basket then keeps pay-at-pickup. A chosen provider the gym
+   * has since switched off is refused, never swapped for another behind the buyer.
    */
-  async shopCredentials(gymId: string): Promise<FlittCredentials | null> {
-    return this.integrations.getActiveFlittCredentials(gymId);
+  async hostedAccount(
+    gymId: string,
+    provider?: HostedPaymentProvider,
+  ): Promise<PaymentAccount | null> {
+    const accounts = await this.integrations.getActivePaymentAccounts(gymId);
+    if (!provider || accounts.length === 0) return accounts[0] ?? null;
+    const chosen = accounts.find((account) => account.provider === provider);
+    if (!chosen) throw onlinePaymentsUnavailable('provider');
+    return chosen;
   }
 
   // ── Starting a payment ──────────────────────────────────────────────────
@@ -195,8 +209,8 @@ export class OnlinePaymentsService {
   /**
    * Place an online-paid order and open its first checkout. The order, its
    * PENDING payment, its first attempt, the promo reservation and (shop) the
-   * stock draw-down commit together; Flitt is called after the commit so no
-   * transaction is held open across the network. If Flitt cannot open the
+   * stock draw-down commit together; the provider is called after the commit so no
+   * transaction is held open across the network. If it cannot open the
    * checkout the order is abandoned at once — stock and promo returned, nothing
    * paid — and a `503 PAYMENT_PROVIDER_UNAVAILABLE` is raised.
    *
@@ -205,12 +219,12 @@ export class OnlinePaymentsService {
    */
   async begin(
     spec: OnlinePurchaseSpec,
-    credentials: FlittCredentials,
+    account: PaymentAccount,
   ): Promise<{ orderId: string; payment: PaymentAction }> {
     const { gymId, memberId } = spec;
     const total = spec.order.total;
     if (total > 0 && spec.order.currency !== 'GEL') {
-      // Flitt merchants here settle in GEL; refusing beats charging a wrong currency.
+      // Merchants here settle in GEL; refusing beats charging a wrong currency.
       throw onlinePaymentsUnavailable('currency');
     }
 
@@ -270,7 +284,7 @@ export class OnlinePaymentsService {
           currency: spec.order.currency,
           locationId: spec.paymentLocationId,
           status: free ? PaymentStatus.CAPTURED : PaymentStatus.PENDING,
-          provider: 'flitt',
+          provider: account.provider,
         },
         select: { id: true },
       });
@@ -280,7 +294,7 @@ export class OnlinePaymentsService {
         // and reaches the caller, which maps it to its own 409.
         freeEffects = await this.fulfil(
           tx,
-          { gymId, memberId, orderId: order.id },
+          { gymId, memberId, orderId: order.id, provider: account.provider },
           spec.fulfilment,
         );
       } else {
@@ -290,8 +304,8 @@ export class OnlinePaymentsService {
             gymId,
             orderId: order.id,
             paymentId: payment.id,
-            provider: 'flitt',
-            merchantId: credentials.merchantId,
+            provider: account.provider,
+            merchantId: account.merchantId,
             providerOrderId: attemptId,
             amount: total,
             currency: spec.order.currency,
@@ -317,7 +331,7 @@ export class OnlinePaymentsService {
       };
     }
 
-    const checkoutUrl = await this.openCheckout(credentials, {
+    const checkoutUrl = await this.openCheckout(account, {
       attemptId,
       gymId,
       orderId,
@@ -348,7 +362,8 @@ export class OnlinePaymentsService {
    * `POST /checkout/:orderId/payment/retry` — a fresh checkout for one of the
    * member's own still-pending online orders. An attempt that is still live is
    * handed back instead of opening a second one, so a buyer can never hold two
-   * payable checkouts for one order. A failure to reach Flitt leaves the order
+   * payable checkouts for one order — also when they ask for another provider. A
+   * failure to reach the provider leaves the order
    * pending (the member may try again) and raises `503`.
    */
   async retry(input: {
@@ -356,6 +371,8 @@ export class OnlinePaymentsService {
     orderId: string;
     memberId: string;
     returnTo: PaymentReturnTarget | undefined;
+    /** The provider the buyer chose; the order's own (while active) when absent. */
+    provider?: HostedPaymentProvider;
   }): Promise<PaymentAction> {
     const { gymId, orderId } = input;
     const order = await this.loadOwnOrder(gymId, orderId, input.memberId);
@@ -365,7 +382,7 @@ export class OnlinePaymentsService {
     const returnTo = input.returnTo;
     // A client that cannot follow a checkout is never handed one (see `begin`).
     if (!returnTo) throw clientOutdated();
-    if (order.status !== OrderStatus.PENDING || order.payment?.provider !== 'flitt') {
+    if (order.status !== OrderStatus.PENDING || !isHostedPaymentProvider(order.payment?.provider)) {
       throw notPayable();
     }
     if (order.paymentAttempts.some((a) => a.status === PaymentAttemptStatus.NEEDS_REVIEW)) {
@@ -387,8 +404,7 @@ export class OnlinePaymentsService {
       await this.settleAttempt(attempt.id);
     }
 
-    const credentials = await this.integrations.getActiveFlittCredentials(gymId);
-    if (!credentials) throw onlinePaymentsUnavailable();
+    const account = await this.retryAccount(gymId, input.provider, order.payment?.provider);
     const template = order.paymentAttempts[0];
     if (!template || !order.payment) throw notPayable();
 
@@ -410,8 +426,12 @@ export class OnlinePaymentsService {
       });
       if (open > 0) return 'in_progress' as const;
       await tx.payment.updateMany({
-        where: { id: order.payment!.id, gymId, status: { in: [PaymentStatus.FAILED] } },
-        data: { status: PaymentStatus.PENDING },
+        where: {
+          id: order.payment!.id,
+          gymId,
+          status: { in: [PaymentStatus.FAILED, PaymentStatus.PENDING] },
+        },
+        data: { status: PaymentStatus.PENDING, provider: account.provider },
       });
       await tx.paymentAttempt.create({
         data: {
@@ -419,8 +439,8 @@ export class OnlinePaymentsService {
           gymId,
           orderId,
           paymentId: order.payment!.id,
-          provider: 'flitt',
-          merchantId: credentials.merchantId,
+          provider: account.provider,
+          merchantId: account.merchantId,
           providerOrderId: attemptId,
           amount: order.payment!.amount,
           currency: order.payment!.currency,
@@ -441,7 +461,7 @@ export class OnlinePaymentsService {
     }
     if (created === 'in_progress') throw paymentInProgress();
 
-    const checkoutUrl = await this.openCheckout(credentials, {
+    const checkoutUrl = await this.openCheckout(account, {
       attemptId,
       gymId,
       orderId,
@@ -464,7 +484,7 @@ export class OnlinePaymentsService {
   /**
    * The one place a payment attempt changes state. Idempotent and safe to call
    * concurrently from the callback, the browser return, the member's sync and the
-   * sweep: the authoritative status is re-read from Flitt (never taken from a
+   * sweep: the authoritative status is re-read from the provider (never taken from a
    * caller), checked against what the attempt was opened for, and applied behind
    * a conditional `PENDING → …` claim on the attempt row, so exactly one caller
    * wins and the product is granted once.
@@ -478,20 +498,20 @@ export class OnlinePaymentsService {
       return { kind: 'final', status: attempt.status };
     }
 
-    const credentials = await this.settlementCredentials(attempt.gymId);
-    if (!credentials || credentials.merchantId !== attempt.merchantId) {
+    const account = await this.settlementAccount(attempt.gymId, attempt.provider);
+    if (!account || account.merchantId !== attempt.merchantId) {
       // Disconnected, or reconnected to another merchant: this attempt cannot be
       // read with what we hold. Left pending for staff; never guessed.
       this.logger.warn(`Payment attempt ${attempt.id}: no matching merchant credentials`);
       return { kind: 'unverifiable' };
     }
 
-    let status: FlittOrderResult;
+    let status: GatewayStatus;
     try {
-      status = await this.flitt.getOrderStatus(credentials, attempt.providerOrderId);
+      status = await this.gateways.readStatus(account, attempt);
     } catch (error) {
-      if (error instanceof FlittApiError && error.error_code === FLITT_ORDER_NOT_FOUND) {
-        // Flitt never created it (the open failed mid-flight). Once past its
+      if (error instanceof GatewayOrderNotFoundError) {
+        // The provider never created it (the open failed mid-flight). Once past its
         // lifetime nobody can pay it, so close it out.
         if (attempt.expiresAt.getTime() < Date.now()) {
           return this.finishUnpaid(attempt, PaymentAttemptStatus.CANCELLED, 'not_found');
@@ -503,14 +523,14 @@ export class OnlinePaymentsService {
       return { kind: 'unreachable' };
     }
 
-    if (String(status.order_id) !== attempt.providerOrderId) {
-      return this.needsReview(attempt, 'order_mismatch', status.order_status);
+    if (status.orderRef !== attempt.providerOrderId) {
+      return this.needsReview(attempt, 'order_mismatch', status.word);
     }
 
-    switch (status.order_status) {
+    switch (status.state) {
       case 'approved': {
         const mismatch = paymentMismatch(attempt, status);
-        if (mismatch) return this.needsReview(attempt, mismatch, status.order_status);
+        if (mismatch) return this.needsReview(attempt, mismatch, status.word);
         return this.capture(attempt, status);
       }
       case 'declined':
@@ -520,14 +540,15 @@ export class OnlinePaymentsService {
       case 'reversed':
         // Approved and fully returned before we saw it: the buyer has their money.
         return this.finishUnpaid(attempt, PaymentAttemptStatus.FAILED, 'reversed');
-      case 'created':
-      case 'processing':
-      default:
+      case 'review':
+        // Money moved in a way this order cannot represent (partly returned already).
+        return this.needsReview(attempt, `provider_${status.word}`, status.word);
+      case 'open':
         await this.prisma.client.paymentAttempt.updateMany({
           where: { id: attempt.id, status: PaymentAttemptStatus.PENDING },
-          data: { providerStatus: status.order_status, lastCheckedAt: new Date() },
+          data: { providerStatus: status.word, lastCheckedAt: new Date() },
         });
-        return { kind: 'waiting', providerStatus: status.order_status };
+        return { kind: 'waiting', providerStatus: status.word };
     }
   }
 
@@ -558,7 +579,7 @@ export class OnlinePaymentsService {
         gymId,
         memberId,
         status: OrderStatus.PENDING,
-        payment: { is: { provider: 'flitt' } },
+        payment: { is: { provider: { in: [...HOSTED_PAYMENT_PROVIDERS] } } },
       },
       orderBy: { createdAt: 'desc' },
       take: 20,
@@ -587,7 +608,7 @@ export class OnlinePaymentsService {
    */
   async cancelOwnOrder(gymId: string, orderId: string, memberId: string): Promise<void> {
     const order = await this.loadOwnOrder(gymId, orderId, memberId);
-    if (order.status !== OrderStatus.PENDING || order.payment?.provider !== 'flitt') {
+    if (order.status !== OrderStatus.PENDING || !isHostedPaymentProvider(order.payment?.provider)) {
       throw notPayable();
     }
     await this.syncOrder(gymId, orderId);
@@ -614,7 +635,7 @@ export class OnlinePaymentsService {
             id: orderId,
             gymId,
             status: OrderStatus.PENDING,
-            payment: { is: { provider: 'flitt' } },
+            payment: { is: { provider: { in: [...HOSTED_PAYMENT_PROVIDERS] } } },
           },
           data: { status: OrderStatus.CANCELLED },
         });
@@ -679,24 +700,64 @@ export class OnlinePaymentsService {
     });
     if (!attempt) return 'unknown_order';
 
-    const credentials = await this.settlementCredentials(attempt.gymId);
+    const account = await this.settlementAccount(attempt.gymId, 'flitt');
     if (
-      !credentials ||
-      !verifyFlittSignature(credentials.secretKey, payload) ||
+      !account ||
+      !verifyFlittSignature(account.secretKey, payload) ||
       String(payload.merchant_id ?? '') !== attempt.merchantId
     ) {
       this.logger.warn(`Rejected Flitt callback for attempt ${attempt.id}`);
       return 'bad_request';
     }
 
+    await this.settleAfterCallback(attempt.id);
+    return 'accepted';
+  }
+
+  /**
+   * `POST /webhooks/bog`. The signature covers the exact bytes received and is made
+   * with one key for all the bank's merchants. A callback that carries a wrong one is
+   * refused; the bank documents the header as optional, so one without it is still
+   * acted on — it grants nothing by itself, since {@link settleAttempt} re-reads the
+   * status with the gym's own credentials (as the public browser return does).
+   */
+  async handleBogCallback(input: {
+    rawBody: Buffer | undefined;
+    signature: string | undefined;
+    payload: unknown;
+  }): Promise<{ verdict: CallbackVerdict; orderId?: string }> {
+    const payload = input.payload as { body?: Record<string, unknown> } | null | undefined;
+    const externalId = payload?.body?.external_order_id;
+    const bankOrderId = payload?.body?.order_id;
+    if (typeof externalId !== 'string' || !externalId || typeof bankOrderId !== 'string') {
+      return { verdict: 'bad_request' };
+    }
+    if (
+      input.signature !== undefined &&
+      !(input.rawBody && verifyBogSignature(input.rawBody, input.signature))
+    ) {
+      this.logger.warn('Rejected BOG callback: signature does not match');
+      return { verdict: 'bad_request' };
+    }
+    const attempt = await this.prisma.client.paymentAttempt.findUnique({
+      where: { providerOrderId: externalId },
+      select: { id: true, orderId: true, provider: true, providerPaymentId: true },
+    });
+    if (!attempt || attempt.provider !== 'bog' || attempt.providerPaymentId !== bankOrderId) {
+      return { verdict: 'unknown_order' };
+    }
+    await this.settleAfterCallback(attempt.id);
+    return { verdict: 'accepted', orderId: attempt.orderId };
+  }
+
+  private async settleAfterCallback(attemptId: string): Promise<void> {
     try {
-      await this.settleAttempt(attempt.id);
+      await this.settleAttempt(attemptId);
     } catch (error) {
       // Authentic: still a 200. The sweep settles it on its next tick.
       const kind = error instanceof Error ? error.name : 'error';
-      this.logger.error(`Settling attempt ${attempt.id} after callback failed (${kind})`);
+      this.logger.error(`Settling attempt ${attemptId} after callback failed (${kind})`);
     }
-    return 'accepted';
   }
 
   /**
@@ -720,10 +781,9 @@ export class OnlinePaymentsService {
 
   // ── Internals ───────────────────────────────────────────────────────────
 
-  private async capture(attempt: AttemptRow, status: FlittOrderResult): Promise<SettleOutcome> {
+  private async capture(attempt: AttemptRow, status: GatewayStatus): Promise<SettleOutcome> {
     const now = new Date();
-    const providerRef =
-      status.payment_id !== undefined ? String(status.payment_id) : attempt.providerPaymentId;
+    const providerRef = status.paymentRef ?? attempt.providerPaymentId;
     const result = await this.prisma.client
       .$transaction(async (tx) => {
         // The claim: only one settler moves the attempt out of PENDING. A racing
@@ -733,7 +793,7 @@ export class OnlinePaymentsService {
           where: { id: attempt.id, status: PaymentAttemptStatus.PENDING },
           data: {
             status: PaymentAttemptStatus.CAPTURED,
-            providerStatus: 'approved',
+            providerStatus: status.word,
             providerPaymentId: providerRef,
             settledAt: now,
             lastCheckedAt: now,
@@ -759,7 +819,7 @@ export class OnlinePaymentsService {
         });
         await tx.payment.update({
           where: { id: attempt.paymentId },
-          data: { status: PaymentStatus.CAPTURED, providerRef, provider: 'flitt' },
+          data: { status: PaymentStatus.CAPTURED, providerRef, provider: attempt.provider },
         });
         const order = await tx.order.findFirst({
           where: { id: attempt.orderId, gymId: attempt.gymId },
@@ -769,7 +829,12 @@ export class OnlinePaymentsService {
         const effects = fulfilment
           ? await this.fulfil(
               tx,
-              { gymId: attempt.gymId, memberId: order?.memberId ?? null, orderId: attempt.orderId },
+              {
+                gymId: attempt.gymId,
+                memberId: order?.memberId ?? null,
+                orderId: attempt.orderId,
+                provider: attempt.provider,
+              },
               fulfilment,
               now,
             )
@@ -787,7 +852,7 @@ export class OnlinePaymentsService {
       });
 
     if (result.kind === 'conflict') {
-      return this.needsReview(attempt, result.reason, 'approved');
+      return this.needsReview(attempt, result.reason, status.word);
     }
 
     if (result.kind === 'lost') {
@@ -879,7 +944,7 @@ export class OnlinePaymentsService {
    */
   private async fulfil(
     tx: Prisma.TransactionClient,
-    target: { gymId: string; memberId: string | null; orderId: string },
+    target: FulfilTarget,
     fulfilment: OrderFulfilment,
     now?: Date,
   ): Promise<FulfilmentEffects> {
@@ -919,7 +984,7 @@ export class OnlinePaymentsService {
    */
   private async fulfilSubscriptionStart(
     tx: Prisma.TransactionClient,
-    target: { gymId: string; memberId: string | null; orderId: string },
+    target: FulfilTarget,
     fulfilment: Extract<OrderFulfilment, { kind: 'subscription_start' }>,
     now: Date,
   ): Promise<FulfilmentEffects> {
@@ -957,7 +1022,7 @@ export class OnlinePaymentsService {
         intervalCount: fulfilment.intervalCount ?? 1,
         oneTime: fulfilment.oneTime ?? false,
         trialDays: 0,
-        provider: MANUAL_PAY_PROVIDER,
+        provider: target.provider,
         orderId: target.orderId,
         now,
         startsAt,
@@ -979,7 +1044,7 @@ export class OnlinePaymentsService {
    */
   private async fulfilSubscriptionRenewal(
     tx: Prisma.TransactionClient,
-    target: { gymId: string; memberId: string | null; orderId: string },
+    target: FulfilTarget,
     fulfilment: Extract<OrderFulfilment, { kind: 'subscription_renewal' }>,
     now: Date,
   ): Promise<FulfilmentEffects> {
@@ -1018,7 +1083,7 @@ export class OnlinePaymentsService {
       sub: { ...sub, planName: sub.plan?.name ?? null },
       terms,
       oneTime: sub.plan?.oneTime ?? false,
-      provider: MANUAL_PAY_PROVIDER,
+      provider: target.provider,
       orderId: target.orderId,
       now,
     });
@@ -1042,7 +1107,7 @@ export class OnlinePaymentsService {
   }
 
   private async openCheckout(
-    credentials: FlittCredentials,
+    account: PaymentAccount,
     input: {
       attemptId: string;
       gymId: string;
@@ -1057,26 +1122,40 @@ export class OnlinePaymentsService {
     });
     const language = gymLanguage(gym?.settings);
     const base = env.API_PUBLIC_URL.replace(/\/+$/, '');
-    const result = await this.flitt.createCheckout(credentials, {
-      orderId: input.attemptId,
+    const result = await this.gateways.openCheckout(account, {
+      attemptId: input.attemptId,
       amount: input.amount,
-      currency: 'GEL',
-      description: `${gym?.name ?? 'Gym'} — ${input.description}`.slice(0, 1000),
-      responseUrl: `${base}/payments/flitt/return/${encodeURIComponent(input.attemptId)}`,
-      serverCallbackUrl: `${base}/webhooks/flitt`,
+      description: `${gym?.name ?? 'Gym'} — ${input.description}`,
+      returnUrl: `${base}/payments/${account.provider}/return/${encodeURIComponent(input.attemptId)}`,
+      callbackUrl: `${base}/webhooks/${account.provider}`,
       lang: language,
       lifetimeSeconds: CHECKOUT_LIFETIME_SECONDS,
     });
     await this.prisma.client.paymentAttempt.updateMany({
       where: { id: input.attemptId, gymId: input.gymId },
-      data: { checkoutUrl: result.checkout_url, providerPaymentId: String(result.payment_id) },
+      data: { checkoutUrl: result.checkoutUrl, providerPaymentId: result.paymentRef },
     });
-    return result.checkout_url;
+    return result.checkoutUrl;
   }
 
-  private async settlementCredentials(gymId: string): Promise<FlittCredentials | null> {
+  /** The account a retry pays through — see {@link retry}. */
+  private async retryAccount(
+    gymId: string,
+    chosen: HostedPaymentProvider | undefined,
+    previous: string | undefined,
+  ): Promise<PaymentAccount> {
+    const accounts = await this.integrations.getActivePaymentAccounts(gymId);
+    const account = chosen
+      ? accounts.find((entry) => entry.provider === chosen)
+      : (accounts.find((entry) => entry.provider === previous) ?? accounts[0]);
+    if (!account) throw onlinePaymentsUnavailable();
+    return account;
+  }
+
+  private async settlementAccount(gymId: string, provider: string): Promise<PaymentAccount | null> {
+    if (!isHostedPaymentProvider(provider)) return null;
     try {
-      return await this.integrations.getFlittCredentialsForSettlement(gymId);
+      return await this.integrations.getPaymentAccountForSettlement(gymId, provider);
     } catch {
       // No encryption key configured / undecryptable: cannot verify anything.
       return null;
@@ -1111,8 +1190,9 @@ export class OnlinePaymentsService {
 export async function resolvePurchaseMode(
   payments: OnlinePaymentsService | undefined,
   gymId: string,
+  provider?: HostedPaymentProvider,
 ): Promise<PurchaseMode> {
-  if (payments) return payments.purchaseMode(gymId);
+  if (payments) return payments.purchaseMode(gymId, provider);
   if (onlinePaymentsStubEnabled()) return { mode: 'stub' };
   throw onlinePaymentsUnavailable();
 }
@@ -1130,15 +1210,15 @@ export function buildResultUrl(returnTo: string, orderId: string, gymSlug: strin
 /** Whether the provider's report matches what the attempt was opened for. */
 export function paymentMismatch(
   attempt: { amount: number; currency: string; merchantId: string },
-  status: FlittOrderResult & { merchant_id?: string | number },
+  status: Pick<GatewayStatus, 'merchantId' | 'amount' | 'currency'>,
 ): string | null {
-  if (status.merchant_id !== undefined && String(status.merchant_id) !== attempt.merchantId) {
+  if (status.merchantId !== null && status.merchantId !== attempt.merchantId) {
     return 'merchant_mismatch';
   }
-  if (status.amount === undefined || Number(status.amount) !== attempt.amount) {
+  if (status.amount !== attempt.amount) {
     return 'amount_mismatch';
   }
-  if (status.currency === undefined || String(status.currency) !== attempt.currency) {
+  if (status.currency !== attempt.currency) {
     return 'currency_mismatch';
   }
   return null;
@@ -1146,8 +1226,7 @@ export function paymentMismatch(
 
 function gymLanguage(settings: unknown): string {
   const parsed = gymSettingsStoredSchema.safeParse(settings ?? {});
-  const language = parsed.success ? String(parsed.data.locale.language) : 'ka';
-  return FLITT_LANGS.has(language) ? language : 'ka';
+  return parsed.success ? String(parsed.data.locale.language) : 'ka';
 }
 
 function isFlatParams(value: unknown): value is FlittParams {
@@ -1191,7 +1270,7 @@ function paymentInProgress(): ConflictException {
 }
 
 function providerUnavailable(error: unknown): ServiceUnavailableException {
-  const reason = error instanceof FlittApiError ? 'provider_error' : 'unreachable';
+  const reason = PaymentGateways.isProviderAnswer(error) ? 'provider_error' : 'unreachable';
   return new ServiceUnavailableException({
     code: PAYMENT_PROVIDER_UNAVAILABLE_CODE,
     message: 'The payment provider could not start the payment; nothing was charged',

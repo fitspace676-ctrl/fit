@@ -15,7 +15,11 @@
 // session, never off the wire — so the only input is the catalogue `packId`.
 
 import { z } from 'zod';
-import { paymentReturnTargetSchema, type PaymentAction } from './online-payments';
+import {
+  hostedPaymentProviderSchema,
+  paymentReturnTargetSchema,
+  type PaymentAction,
+} from './online-payments';
 
 /**
  * `422` code returned when a credit pack can't be purchased — the referenced
@@ -49,6 +53,8 @@ export const purchaseCreditPackSchema = z.object({
   promoCode: z.string().trim().min(1).max(64).optional(),
   /** Where the payment provider returns the buyer (`web` default) — online-paying gyms only. */
   returnTo: paymentReturnTargetSchema.optional(),
+  /** Which of the gym's active providers to pay through; the gym's first when absent. */
+  paymentProvider: hostedPaymentProviderSchema.optional(),
 });
 
 /** Validated `POST /credit-packs/purchase` body — {@link purchaseCreditPackSchema}. */

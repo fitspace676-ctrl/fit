@@ -20,7 +20,7 @@ import {
 } from './billing-notifications.service';
 import { PAYMENT_PROVIDER, type PaymentProvider } from './payment-provider';
 import {
-  MANUAL_PAY_PROVIDER,
+  MANUAL_PAY_PROVIDERS,
   MANUAL_RENEWAL_REMINDER_DAYS,
   applyRenewal,
   RENEWAL_TERMS_SELECT,
@@ -327,8 +327,8 @@ export class SubscriptionBillingService {
     nextPeriodEnd: Date,
     summary: BillingCycleSummary,
   ): Promise<void> {
-    if (sub.provider === MANUAL_PAY_PROVIDER) {
-      // Paid by hand on the gym's Flitt page: no card is stored and no gateway is
+    if (MANUAL_PAY_PROVIDERS.includes(sub.provider)) {
+      // Paid by hand on the gym's payment page: no card is stored and no gateway is
       // called. A period that reached its end unpaid (the member's payment would
       // have advanced it) walks the same unpaid path a declined charge does —
       // PAST_DUE → the retry rungs (each one just re-checks) → EXPIRED — so the

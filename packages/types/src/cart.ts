@@ -21,7 +21,11 @@
 
 import { z } from 'zod';
 import { MAX_CART_LINE_QUANTITY } from './products';
-import { paymentReturnTargetSchema, type PaymentAction } from './online-payments';
+import {
+  hostedPaymentProviderSchema,
+  paymentReturnTargetSchema,
+  type PaymentAction,
+} from './online-payments';
 
 /** The sentinel variant-index segment for a product bought at its base price. */
 export const BASE_VARIANT_SEGMENT = 'base';
@@ -111,6 +115,8 @@ export const cartCheckoutSchema = z
     deliveryAddress: z.string().trim().min(1).max(500).optional(),
     /** Where the payment provider returns the buyer (`web` default) — online-paying gyms only. */
     returnTo: paymentReturnTargetSchema.optional(),
+    /** Which of the gym's active providers to pay through; the gym's first when absent. */
+    paymentProvider: hostedPaymentProviderSchema.optional(),
   })
   .superRefine((value, ctx) => {
     if (value.fulfillment === 'PICKUP' && !value.locationId) {

@@ -1,6 +1,10 @@
 'use client';
 
-import { useOnlinePayment, paymentErrorKey } from '@/src/components/checkout/online-payments';
+import {
+  PaymentProviderChoice,
+  useOnlinePayment,
+  paymentErrorKey,
+} from '@/src/components/checkout/online-payments';
 
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
@@ -966,6 +970,7 @@ export function CheckoutScreen({ gymId, locale, timezone }: CheckoutScreenProps)
           ...(productType === 'subscription' && asks('startDate') && startDate > today
             ? { startDate }
             : {}),
+          ...(online.choice ? { paymentProvider: online.choice } : {}),
         }).then(({ orderId, payment }) => {
           if (online.redirect(payment)) return;
           // Replace (not push) so Back from the confirmation cannot resubmit.
@@ -1421,8 +1426,9 @@ export function CheckoutScreen({ gymId, locale, timezone }: CheckoutScreenProps)
 
               <p {...stylex.props(styles.notice)}>
                 <Icon name="info" sw={2} {...stylex.props(styles.noticeIcon)} />
-                {isFree ? t('payment.freeNotice') : online.t('secure')}
+                {isFree ? t('payment.freeNotice') : online.secureNote}
               </p>
+              {isFree ? null : <PaymentProviderChoice disabled={submitting} />}
             </div>
           </section>
         </div>

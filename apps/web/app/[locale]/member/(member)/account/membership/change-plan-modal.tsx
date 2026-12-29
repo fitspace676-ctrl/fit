@@ -1,7 +1,11 @@
 'use client';
 
 import { periodSuffix } from '@/src/components/checkout/product-cards';
-import { useOnlinePayment, paymentErrorKey } from '@/src/components/checkout/online-payments';
+import {
+  PaymentProviderChoice,
+  useOnlinePayment,
+  paymentErrorKey,
+} from '@/src/components/checkout/online-payments';
 
 import { useEffect, useId, useState, useTransition } from 'react';
 import {
@@ -402,6 +406,7 @@ export function ChangePlanModal({
           productId: picked.id,
           ...(locationId ? { locationId } : {}),
           ...(startChoice !== 'NOW' ? { startDate } : {}),
+          ...(online.choice ? { paymentProvider: online.choice } : {}),
         });
         if (online.redirect(result.payment)) return;
         setFlow({
@@ -481,7 +486,8 @@ export function ChangePlanModal({
       }
     >
       <div {...stylex.props(styles.body)}>
-        <p role="status">{online.redirecting ? online.t('redirecting') : online.t('secure')}</p>
+        <p role="status">{online.redirecting ? online.t('redirecting') : online.secureNote}</p>
+        {flow.step === 'done' ? null : <PaymentProviderChoice disabled={pending} />}
         {flow.step === 'done' ? (
           <div {...stylex.props(styles.outcome)}>
             <span aria-hidden {...stylex.props(styles.outcomeDisc)}>

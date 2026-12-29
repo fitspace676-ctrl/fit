@@ -1,12 +1,17 @@
 'use server';
 
 import { cookies } from 'next/headers';
-import { paymentActionSchema, type PaySubscriptionResponse } from '@fit/types';
+import {
+  paymentActionSchema,
+  type HostedPaymentProvider,
+  type PaySubscriptionResponse,
+} from '@fit/types';
 import { ACCESS_TOKEN_COOKIE } from '@/lib/auth-session';
 import { tenantHeaders } from '@/lib/tenant-headers';
 
 export async function paySubscriptionAction(
   subscriptionId?: string,
+  paymentProvider?: HostedPaymentProvider,
 ): Promise<{ ok: true; data: PaySubscriptionResponse } | { ok: false; code?: string }> {
   const token = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
   if (!token) return { ok: false, code: 'UNAUTHENTICATED' };
@@ -19,9 +24,7 @@ export async function paySubscriptionAction(
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(
-        subscriptionId ? { returnTo: 'web', subscriptionId } : { returnTo: 'web' },
-      ),
+      body: JSON.stringify({ returnTo: 'web', subscriptionId, paymentProvider }),
       cache: 'no-store',
     });
     const body = (await response.json()) as { payment?: unknown; code?: string };

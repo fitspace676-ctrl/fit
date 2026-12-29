@@ -3892,6 +3892,21 @@ export async function mutateFlitt<T>(
   );
 }
 
+/** Bank of Georgia: the same owner-only routes as Flitt, for the bank's own pair. */
+export async function mutateBog<T>(
+  method: 'PUT' | 'PATCH' | 'POST' | 'DELETE',
+  body?: unknown,
+): Promise<T> {
+  return unwrap(
+    await fetch(`${apiBaseUrl()}/integrations/bog${method === 'POST' ? '/test' : ''}`, {
+      method,
+      headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      cache: 'no-store',
+    }),
+  );
+}
+
 /** Sender credentials remain in authenticated server requests. */
 export async function mutateSender<T>(
   method: 'PUT' | 'PATCH' | 'POST' | 'DELETE',

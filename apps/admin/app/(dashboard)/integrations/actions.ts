@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import {
+  connectBogSchema,
   connectFlittSchema,
   connectSenderSchema,
   sendTestSmsSchema,
@@ -11,7 +12,7 @@ import {
   type TestIntegrationResponse,
 } from '@fit/types';
 import { getServerSession } from '@/lib/session';
-import { ApiError, fetchIntegrations, mutateFlitt, mutateSender } from '@/lib/api';
+import { ApiError, fetchIntegrations, mutateBog, mutateFlitt, mutateSender } from '@/lib/api';
 
 export type IntegrationError =
   | 'bad_key'
@@ -78,6 +79,62 @@ export async function changeFlitt(command: IntegrationCommand): Promise<Integrat
         error.message === 'FLITT_VERIFICATION_FAILED' &&
         (reason === 'bad_key' || reason === 'unknown_merchant' || reason === 'unreachable')
       )
+        return { ok: false, error: reason };
+    }
+    return { ok: false, error: 'unreachable' };
+  }
+}
+
+export type BogCommand =
+  | { kind: 'connect'; clientId: string; clientSecret: string }
+  | { kind: 'enable'; enabled: boolean }
+  | { kind: 'test' }
+  | { kind: 'disconnect' };
+
+export async function changeBog(command: BogCommand): Promise<IntegrationResult> {
+  if ((await getServerSession())?.role !== 'OWNER') return { ok: false, error: 'forbidden' };
+  try {
+    let data: GymIntegration;
+    switch (command.kind) {
+      case 'connect': {
+        const parsed = connectBogSchema.safeParse(command);
+        if (!parsed.success) return { ok: false, error: 'invalid' };
+        data = await mutateBog('PUT', parsed.data);
+        break;
+      }
+      case 'enable': {
+        const parsed = setIntegrationEnabledSchema.safeParse(command);
+        if (!parsed.success) return { ok: false, error: 'invalid' };
+        data = await mutateBog('PATCH', parsed.data);
+        break;
+      }
+      case 'disconnect':
+        data = await mutateBog('DELETE');
+        break;
+      case 'test': {
+        const result = await mutateBog<TestIntegrationResponse>('POST');
+        // A failed test also switches the provider off on the API.
+        const refreshed = (await fetchIntegrations()).find((item) => item.provider === 'bog');
+        revalidatePath('/integrations');
+        if (!refreshed) return { ok: false, error: 'unexpected' };
+        return result.ok
+          ? { ok: true, data: refreshed, tested: true }
+          : { ok: false, error: result.reason ?? 'unreachable', data: refreshed };
+      }
+      default:
+        return { ok: false, error: 'invalid' };
+    }
+    revalidatePath('/integrations');
+    return { ok: true, data };
+  } catch (error) {
+    // Return only known codes, never provider content or credentials.
+    if (error instanceof ApiError) {
+      if (error.status === 403) return { ok: false, error: 'forbidden' };
+      if (error.message === 'INTEGRATIONS_NOT_CONFIGURED')
+        return { ok: false, error: 'notConfigured' };
+      if (error.message === 'BOG_NOT_VERIFIED') return { ok: false, error: 'notVerified' };
+      const reason = (error.data as { reason?: unknown } | undefined)?.reason;
+      if (error.message === 'BOG_VERIFICATION_FAILED' && reason === 'bad_key')
         return { ok: false, error: reason };
     }
     return { ok: false, error: 'unreachable' };

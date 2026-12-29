@@ -40,7 +40,11 @@ function corsOrigins(): string[] {
 }
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true,
+    // Bank of Georgia signs the exact bytes of its callback (`/webhooks/bog`).
+    rawBody: true,
+  });
 
   // Route Nest's own logs through pino.
   app.useLogger(app.get(Logger));

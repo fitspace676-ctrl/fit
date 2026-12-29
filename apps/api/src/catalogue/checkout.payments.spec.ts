@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as EnvModule from '../config/env';
 import { ConflictException } from '@nestjs/common';
 import type { AutomationExecutorService } from '../automation/automation-executor.service';
 import type { CreditPacksService } from '../billing/credit-packs.service';
@@ -11,7 +12,7 @@ import { CheckoutService } from './checkout.service';
 
 const stub = vi.hoisted(() => ({ enabled: true }));
 vi.mock('../config/env', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../config/env')>();
+  const actual = await importOriginal<typeof EnvModule>();
   return { ...actual, onlinePaymentsStubEnabled: () => stub.enabled };
 });
 
@@ -92,7 +93,7 @@ describe('CheckoutService — online payment policy', () => {
   });
 
   it('hands a Flitt gym’s package to the payment flow and returns its checkout', async () => {
-    const credentials = { merchantId: '1549901', secretKey: 'k' };
+    const account = { provider: 'flitt' as const, merchantId: '1549901', secretKey: 'k' };
     const payment = {
       status: 'requires_action' as const,
       orderId: 'order-9',
@@ -100,8 +101,11 @@ describe('CheckoutService — online payment policy', () => {
       expiresAt: '2026-11-20T12:30:00.000Z',
     };
     const begin = vi.fn((..._args: unknown[]) => Promise.resolve({ orderId: 'order-9', payment }));
+    const purchaseMode = vi.fn((..._args: unknown[]) =>
+      Promise.resolve({ mode: 'hosted' as const, account }),
+    );
     const { service, orderCreate } = setup({
-      purchaseMode: vi.fn(() => Promise.resolve({ mode: 'flitt' as const, credentials })),
+      purchaseMode,
       begin: begin as unknown as OnlinePaymentsService['begin'],
     });
 
@@ -109,8 +113,10 @@ describe('CheckoutService — online payment policy', () => {
       productType: 'package',
       productId: 'pkg-1',
       returnTo: 'app',
+      paymentProvider: 'flitt',
     });
 
+    expect(purchaseMode).toHaveBeenCalledWith('gym-1', 'flitt');
     expect(result).toEqual({
       productType: 'package',
       orderId: 'order-9',
@@ -125,6 +131,6 @@ describe('CheckoutService — online payment policy', () => {
       returnTo: 'app',
       order: { total: 1500, currency: 'GEL', packageId: 'pkg-1' },
     });
-    expect(begin.mock.calls[0]![1]).toBe(credentials);
+    expect(begin.mock.calls[0]![1]).toBe(account);
   });
 });

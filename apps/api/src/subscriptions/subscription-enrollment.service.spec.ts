@@ -336,7 +336,7 @@ describe('SubscriptionEnrollmentService payment_received (T12.5)', () => {
 });
 
 describe('SubscriptionEnrollmentService at a gym that takes Flitt', () => {
-  const CREDS = { merchantId: '1549901', secretKey: 'test' };
+  const CREDS = { provider: 'flitt' as const, merchantId: '1549901', secretKey: 'test' };
   const ACTION = {
     status: 'requires_action' as const,
     orderId: 'order-1',
@@ -351,7 +351,7 @@ describe('SubscriptionEnrollmentService at a gym that takes Flitt', () => {
     const retry = vi.fn(() => Promise.resolve(ACTION));
     const findOpenOrder = vi.fn(() => Promise.resolve(null as string | null));
     const payments = {
-      purchaseMode: vi.fn(() => Promise.resolve({ mode: 'flitt' as const, credentials: CREDS })),
+      purchaseMode: vi.fn(() => Promise.resolve({ mode: 'hosted' as const, account: CREDS })),
       begin,
       retry,
       findOpenOrder,

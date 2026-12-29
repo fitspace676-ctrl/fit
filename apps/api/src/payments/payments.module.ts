@@ -3,18 +3,20 @@ import { AutomationModule } from '../automation/automation.module';
 import { InvoiceModule } from '../billing/invoice.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { MarketingModule } from '../marketing/marketing.module';
-import { FlittReturnController } from './flitt-return.controller';
+import { BogWebhookController } from './bog-webhook.controller';
 import { FlittWebhookController } from './flitt-webhook.controller';
 import { OnlinePaymentsService } from './online-payments.service';
+import { PaymentGateways } from './payment-gateways';
+import { PaymentReturnController } from './payment-return.controller';
 import { PaymentSweepService } from './payment-sweep.service';
 import { ProviderRefundService } from './provider-refund.service';
 
 /**
- * Per-gym online payments (Flitt hosted checkout) — see
+ * Per-gym online payments (Flitt and Bank of Georgia hosted checkouts) — see
  * `docs/adr/payment-provider.md`, "Per-gym Flitt flow".
  *
  * A leaf module: it imports only {@link IntegrationsModule} (credentials +
- * `FlittClient`), {@link MarketingModule} (promo reserve / release) and
+ * provider clients), {@link MarketingModule} (promo reserve / release) and
  * {@link AutomationModule} (post-payment automations), none of which import a
  * selling module. The sellers — `BillingModule` (credit packs), `CatalogueModule`
  * (`/checkout`), `CartModule` (shop) and `OrdersModule` (refunds) — import THIS
@@ -28,8 +30,8 @@ import { ProviderRefundService } from './provider-refund.service';
  */
 @Module({
   imports: [IntegrationsModule, MarketingModule, AutomationModule, InvoiceModule],
-  controllers: [FlittWebhookController, FlittReturnController],
-  providers: [OnlinePaymentsService, ProviderRefundService, PaymentSweepService],
+  controllers: [FlittWebhookController, BogWebhookController, PaymentReturnController],
+  providers: [PaymentGateways, OnlinePaymentsService, ProviderRefundService, PaymentSweepService],
   exports: [OnlinePaymentsService, ProviderRefundService],
 })
 export class PaymentsModule {}

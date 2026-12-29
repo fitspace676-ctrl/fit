@@ -384,6 +384,12 @@ export const envSchema = z.object({
   // Per-gym payment credentials. Optional so deployments without integrations boot.
   SENDER_API_URL: z.string().url().default('https://sender.ge/api'),
   FLITT_API_URL: z.string().url().default('https://pay.flitt.com'),
+  // Bank of Georgia's Online Payment API and the server that issues its tokens.
+  BOG_API_URL: z.string().url().default('https://api.bog.ge'),
+  BOG_AUTH_URL: z
+    .string()
+    .url()
+    .default('https://oauth2.bog.ge/auth/realms/bog/protocol/openid-connect/token'),
   INTEGRATIONS_ENCRYPTION_KEY: z.string().optional(),
   // ZKTeco turnstile jobs (event import every 15s, membership sync, nightly
   // reconcile). They open connections to each gym's own ZKBio server or device.

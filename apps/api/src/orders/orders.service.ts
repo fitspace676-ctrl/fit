@@ -37,6 +37,7 @@ import {
   type ListOrdersResponse,
   type OrderStatusTimelineEntry,
   type PaymentMethod,
+  isHostedPaymentProvider,
   type RecordPosSaleInput,
   type RecordPosSaleResponse,
   type ReceiptLine,
@@ -716,7 +717,7 @@ export class OrdersService {
         where: { orderId },
         select: { provider: true },
       });
-      if (captured?.provider === 'flitt') {
+      if (isHostedPaymentProvider(captured?.provider)) {
         const refunded = await this.providerRefunds.refund({
           gymId,
           orderId,
@@ -750,7 +751,7 @@ export class OrdersService {
       if (!order) {
         throw new NotFoundException({ message: 'Order not found', code: 'ORDER_NOT_FOUND' });
       }
-      if (order.payment?.provider === 'flitt') {
+      if (isHostedPaymentProvider(order.payment?.provider)) {
         // Never record a provider refund without reversing it (see above).
         throw new BadGatewayException({
           code: PROVIDER_REFUND_FAILED_CODE,

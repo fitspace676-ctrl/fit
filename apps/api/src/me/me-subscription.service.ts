@@ -20,6 +20,7 @@ import {
   ONLINE_PAYMENTS_UNAVAILABLE_CODE,
   SUBSCRIPTION_NOT_PAYABLE_CODE,
   type GetMeSubscriptionResponse,
+  type HostedPaymentProvider,
   type MeInvoice,
   type MeSubscription,
   type MeSubscriptionPayment,
@@ -34,7 +35,7 @@ import {
 } from '../payments/online-payments.service';
 import type { OrderFulfilment } from '../payments/order-fulfilment';
 import {
-  MANUAL_PAY_PROVIDER,
+  MANUAL_PAY_PROVIDERS,
   nextManualPeriod,
   currentFirst,
   RENEWAL_TERMS_SELECT,
@@ -205,6 +206,7 @@ export class MeSubscriptionService {
   async payNextPeriod(
     returnTo: PaymentReturnTarget,
     subscriptionId?: string,
+    provider?: HostedPaymentProvider,
   ): Promise<PaySubscriptionResponse> {
     const memberId = await this.requireCallerMembership();
     const gymId = this.tenant.gymId;
@@ -258,8 +260,8 @@ export class MeSubscriptionService {
     }
 
     const payments = this.payments;
-    const mode = payments ? await payments.purchaseMode(gymId) : null;
-    if (!payments || mode?.mode !== 'flitt') {
+    const mode = payments ? await payments.purchaseMode(gymId, provider) : null;
+    if (!payments || mode?.mode !== 'hosted') {
       throw new ConflictException({
         message: 'This gym does not accept online payments right now',
         code: ONLINE_PAYMENTS_UNAVAILABLE_CODE,
@@ -273,7 +275,9 @@ export class MeSubscriptionService {
       isRenewalOf(fulfilment, sub, terms),
     );
     if (open) {
-      return { payment: await payments.retry({ gymId, orderId: open, memberId, returnTo }) };
+      return {
+        payment: await payments.retry({ gymId, orderId: open, memberId, returnTo, provider }),
+      };
     }
 
     const member = await this.prisma.client.gymMember.findFirst({
@@ -310,7 +314,7 @@ export class MeSubscriptionService {
           paymentLocationId: locationId,
           promo: null,
         },
-        mode.credentials,
+        mode.account,
       );
       return { payment };
     } catch (error) {
@@ -350,11 +354,16 @@ export class MeSubscriptionService {
     };
     const gymId = this.tenant.gymId;
     const online =
-      live && this.payments ? (await this.payments.shopCredentials(gymId)) !== null : false;
+      live && this.payments ? (await this.payments.hostedAccount(gymId)) !== null : false;
     // What follows this one is already bought: the last of them is the one to extend.
     // Any other running membership can be extended online, wherever it was bought; one
     // already paid by hand stays `manual` while the gym's payments are switched off.
-    if (!live || followed || !this.payments || (!online && sub.provider !== MANUAL_PAY_PROVIDER)) {
+    if (
+      !live ||
+      followed ||
+      !this.payments ||
+      (!online && !MANUAL_PAY_PROVIDERS.includes(sub.provider))
+    ) {
       return {
         ...base,
         mode: live ? 'auto' : 'none',

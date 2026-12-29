@@ -59,8 +59,8 @@ export class SubscriptionsController {
   @RequirePermissions(Permission.SubscriptionManage)
   @RateLimit(RATE_LIMITS.enroll)
   async enroll(@Body() body: unknown): Promise<SelfEnrollSubscriptionResponse> {
-    const { planId, returnTo } = parse(enrollSubscriptionSchema, body);
-    return this.enrollment.enrollSelf(planId, returnTo);
+    const { planId, returnTo, paymentProvider } = parse(enrollSubscriptionSchema, body);
+    return this.enrollment.enrollSelf(planId, returnTo, paymentProvider);
   }
 
   /**

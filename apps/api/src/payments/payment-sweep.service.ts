@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { OrderStatus, PaymentAttemptStatus } from '@fit/db';
+import { HOSTED_PAYMENT_PROVIDERS } from '@fit/types';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { OnlinePaymentsService } from './online-payments.service';
@@ -10,7 +11,7 @@ import { ProviderRefundService } from './provider-refund.service';
 const SWEEP_CRON = '*/5 * * * *';
 /** Held for less than the cron interval so a crashed holder never blocks the next tick. */
 const LOCK_TTL_SECONDS = 240;
-/** Grace after an attempt's lifetime before the sweep asks Flitt about it. */
+/** Grace after an attempt's lifetime before the sweep asks the provider about it. */
 const EXPIRY_GRACE_MS = 2 * 60_000;
 /** An open attempt is re-read at most this often by the sweep. */
 const RECHECK_INTERVAL_MS = 5 * 60_000;
@@ -30,7 +31,7 @@ export interface PaymentSweepSummary {
 
 /**
  * The safety net behind the callback and the browser return: settles attempts
- * past their lifetime (the case where Flitt's callback never reached us — local
+ * past their lifetime (the case where the provider's callback never reached us — local
  * development, an outage), abandons stale unpaid online orders, and re-sends
  * refunds whose reversal outcome was unknown. Locked per tick through Redis so
  * only one API instance sweeps (the `booking-reminder.service.ts` pattern).
@@ -101,7 +102,7 @@ export class PaymentSweepService {
       where: {
         status: OrderStatus.PENDING,
         createdAt: { lt: cutoff },
-        payment: { is: { provider: 'flitt' } },
+        payment: { is: { provider: { in: [...HOSTED_PAYMENT_PROVIDERS] } } },
         // Never an order with an open attempt, a recent one, or one parked for
         // staff (NEEDS_REVIEW — money may have moved; `abandonOrder` refuses it too).
         paymentAttempts: {

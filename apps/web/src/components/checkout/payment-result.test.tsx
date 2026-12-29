@@ -4,7 +4,12 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { OrderSummary, OrderPaymentStatus } from '@fit/types';
 import { PaymentResult } from './payment-result';
 
-const mocks = vi.hoisted(() => ({ replace: vi.fn(), redirect: vi.fn(), missing: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  replace: vi.fn(),
+  redirect: vi.fn(),
+  choose: vi.fn(),
+  missing: vi.fn(),
+}));
 vi.mock('@/src/i18n/navigation', () => ({
   useRouter: () => ({ replace: mocks.replace }),
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
@@ -15,11 +20,18 @@ vi.mock('next/navigation', () => ({
     throw new Error('not found');
   },
 }));
+vi.mock('next-intl', () => ({
+  useLocale: () => 'en',
+  useTranslations: () => (key: string) => key,
+}));
 vi.mock('./online-payments', () => ({
+  PaymentProviderChoice: () => <p>choose bank</p>,
   paymentErrorKey: (code: string) => code ?? 'error',
   useOnlinePayment: () => ({
     t: (key: string) => key,
     redirecting: false,
+    choice: 'bog',
+    choose: mocks.choose,
     redirect: mocks.redirect,
   }),
 }));
@@ -101,7 +113,12 @@ it.each(['failed', 'expired'] as const)(
     // re-syncs after the retry — exactly what it does when a retry returns nothing to open.
     expect(fetchMock).toHaveBeenCalledWith('/api/checkout/o1/payment/retry', {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paymentProvider: 'bog' }),
     });
+    expect(screen.getByText('choose bank')).toBeInTheDocument();
+    // It starts from the provider this order last went through.
+    expect(mocks.choose).toHaveBeenCalledWith('flitt');
     expect(mocks.redirect).toHaveBeenCalledWith(payment);
   },
 );
@@ -133,4 +150,13 @@ it('stops scheduled checks on unmount', async () => {
     await vi.advanceTimersByTimeAsync(30000);
   });
   expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+it('says the money came back for a refunded order, though the order is closed', async () => {
+  const refunded = { ...order('refunded'), status: 'cancelled' as const };
+  fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ order: refunded }) });
+  await act(async () => {
+    render(<PaymentResult initialOrder={refunded} />);
+  });
+  expect(screen.getByRole('status')).toHaveTextContent('refunded');
+  expect(screen.queryByRole('button', { name: 'retry' })).toBeNull();
 });

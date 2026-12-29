@@ -15,6 +15,7 @@ import {
   Permission,
   connectSenderSchema,
   sendTestSmsSchema,
+  connectBogSchema,
   connectFlittSchema,
   setIntegrationEnabledSchema,
 } from '@fit/types';
@@ -80,6 +81,27 @@ export class IntegrationsController {
   @Delete('flitt')
   disconnect() {
     return this.integrations.disconnect();
+  }
+
+  @Put('bog')
+  connectBog(@Body() body: unknown) {
+    return this.integrations.connectBog(parse(connectBogSchema, body));
+  }
+
+  @Post('bog/test')
+  @HttpCode(200)
+  testBog() {
+    return this.integrations.test('bog');
+  }
+
+  @Patch('bog')
+  setBogEnabled(@Body() body: unknown) {
+    return this.integrations.setEnabled(parse(setIntegrationEnabledSchema, body).enabled, 'bog');
+  }
+
+  @Delete('bog')
+  disconnectBog() {
+    return this.integrations.disconnect('bog');
   }
 }
 
