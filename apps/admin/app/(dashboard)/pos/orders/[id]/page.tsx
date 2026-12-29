@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import * as stylex from '@stylexjs/stylex';
 import {
   Permission,
+  isHostedPaymentProvider,
   roleHasPermission,
   type AdminOrderDetail,
   type AdminOrderStatus,
@@ -13,11 +14,14 @@ import {
   type PaymentMethod,
 } from '@fit/types';
 import { getLocale, getTranslations } from 'next-intl/server';
+import { consoleCan } from '@/lib/console-permissions';
+import { getConsolePermissions } from '@/lib/permissions-server';
 import { getServerSession } from '@/lib/session';
 import { ApiError, fetchOrder } from '@/lib/api';
 import { Badge, Card, type BadgeTone } from '@fit/ui-kit';
 import { Icon } from '@/components/ui';
 import { formatPrice } from '../../../shop/format-price';
+import { RefundButton } from './refund-button';
 import { createDateTimeFormat } from '@fit/i18n';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -76,6 +80,13 @@ const METHOD_LABEL_KEYS: Record<
 };
 
 const styles = stylex.create({
+  refundHead: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: '0.75rem',
+  },
   page: { display: 'flex', flexDirection: 'column', gap: '1.5rem' },
   backLink: {
     display: 'inline-flex',
@@ -230,6 +241,14 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   }
 
   const netPaid = order.total - order.refundedAmount;
+  const captured = order.payments.find((payment) => payment.status === 'CAPTURED');
+  const refundable = captured ? captured.amount - captured.refundedAmount : 0;
+  const canRefund =
+    refundable > 0 && consoleCan(await getConsolePermissions(), Permission.PaymentRefund);
+  // Held on the payment but not yet a refund: the bank still has to confirm it.
+  const unconfirmed = captured
+    ? captured.refundedAmount - order.refunds.reduce((sum, refund) => sum + refund.amount, 0)
+    : 0;
   const formatDateTime = (iso: string): string =>
     createDateTimeFormat(locale, {
       timeZone,
@@ -357,7 +376,26 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       </section>
 
       <section {...stylex.props(styles.section)}>
-        <h2 {...stylex.props(styles.heading)}>{t('detail.refunds.heading')}</h2>
+        <div {...stylex.props(styles.refundHead)}>
+          <h2 {...stylex.props(styles.heading)}>{t('detail.refunds.heading')}</h2>
+          {canRefund && captured ? (
+            <RefundButton
+              orderId={order.id}
+              refundable={refundable}
+              currency={order.currency}
+              toCard={isHostedPaymentProvider(captured.provider)}
+              hasProducts={order.items.some((item) => item.productVariantId !== null)}
+              forMember={order.memberId !== null}
+            />
+          ) : null}
+        </div>
+        {unconfirmed > 0 ? (
+          <p role="status" {...stylex.props(styles.muted)}>
+            {t('detail.refundForm.pendingTitle', {
+              amount: formatPrice(unconfirmed, order.currency, locale),
+            })}
+          </p>
+        ) : null}
         <Card padding="none" xstyle={styles.card}>
           {order.refunds.length === 0 ? (
             <p {...stylex.props(styles.empty)}>{t('detail.refunds.empty')}</p>

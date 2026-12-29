@@ -1534,6 +1534,34 @@
         },
         "history": {
           "heading": "History"
+        },
+        "refundForm": {
+          "button": "Refund money",
+          "title": "Refund money",
+          "left": "Available to refund: {amount}",
+          "amount": "Amount",
+          "amountHint": "Leave the full sum, or enter a smaller one for a partial refund.",
+          "amountInvalid": "Enter an amount between 0.01 and {amount}.",
+          "reason": "Reason",
+          "reasonPlaceholder": "For example: paid by mistake",
+          "reasonRequired": "Write why the money is being refunded.",
+          "restock": "Put the products back in stock",
+          "toCard": "The money goes back to the card it was paid with. This cannot be undone.",
+          "byHand": "This only records the refund. Hand the money back to the customer yourself.",
+          "keepsMembership": "A membership or pack bought with this sale is not cancelled. Cancel it separately if needed.",
+          "cancel": "Cancel",
+          "confirm": "Refund {amount}",
+          "sending": "Refunding…",
+          "done": "{amount} refunded",
+          "pendingTitle": "{amount} is being refunded. The bank has not confirmed it yet; it will appear here on its own.",
+          "errors": {
+            "forbidden": "You do not have permission to refund.",
+            "exceeds": "More than what is left to refund on this sale. Refresh the page and check the amount.",
+            "refused": "The payment provider refused the refund. Nothing was refunded. Check that the provider is still connected in Integrations.",
+            "pending": "The bank accepted the request but has not confirmed it yet. It will finish on its own. Do not send it again.",
+            "notFound": "This sale was not found.",
+            "unexpected": "The refund could not be confirmed. Refresh the page and check before trying again."
+          }
         }
       }
     },
