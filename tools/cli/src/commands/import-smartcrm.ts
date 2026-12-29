@@ -608,10 +608,13 @@ export async function runImportSmartCrm(args: ParsedArgs): Promise<CommandResult
           personalId: c.idNumber,
           dateOfBirth: c.birthDate ? new Date(`${c.birthDate.slice(0, 10)}T00:00:00Z`) : null,
           joinedAt: instant(c.registeredAt),
+          // Only sources that carry them; an absent field never touches the stored value.
+          ...(c.address !== undefined ? { address: c.address } : {}),
+          ...(c.accessCardNumber !== undefined ? { accessCardNumber: c.accessCardNumber } : {}),
           tags: [
-            'smartcrm',
-            ...(c.blacklisted ? ['smartcrm:blacklisted'] : []),
-            ...(!c.smsEnabled ? ['smartcrm:sms-disabled'] : []),
+            data.source.tag,
+            ...(c.blacklisted ? [`${data.source.tag}:blacklisted`] : []),
+            ...(!c.smsEnabled ? [`${data.source.tag}:sms-disabled`] : []),
           ],
         })),
         db.gymMember.findMany({ where: { gymId } }),
@@ -629,8 +632,12 @@ export async function runImportSmartCrm(args: ParsedArgs): Promise<CommandResult
           id: id('clientNote', c.sourceId),
           gymId,
           memberId: id('client', c.sourceId),
-          authorName: 'Smart CRM import',
-          body: clientNoteText(c, staffNames.get(c.trainerStaffSourceId ?? '') ?? null),
+          authorName: `${data.source.label} import`,
+          body: clientNoteText(
+            c,
+            staffNames.get(c.trainerStaffSourceId ?? '') ?? null,
+            data.source.label,
+          ),
           createdAt: instant(c.registeredAt),
         })),
         db.memberNote.findMany({ where: { gymId } }),
@@ -645,7 +652,11 @@ export async function runImportSmartCrm(args: ParsedArgs): Promise<CommandResult
         'clients',
         data.clients.map((c) => ({
           id: id('clientNote', c.sourceId),
-          text: clientNoteText(c, staffNames.get(c.trainerStaffSourceId ?? '') ?? null),
+          text: clientNoteText(
+            c,
+            staffNames.get(c.trainerStaffSourceId ?? '') ?? null,
+            data.source.label,
+          ),
         })),
         (r) => db.memberNote.update({ where: { id: r.id, gymId }, data: { body: r.text } }),
       );
@@ -735,7 +746,7 @@ export async function runImportSmartCrm(args: ParsedArgs): Promise<CommandResult
           id: id('saleNote', p.sourceId),
           gymId,
           memberId: id('client', p.clientSourceId),
-          authorName: 'Smart CRM import',
+          authorName: `${data.source.label} import`,
           body: saleText(p),
           createdAt: instant(p.soldAt),
         })),

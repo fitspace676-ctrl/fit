@@ -45,6 +45,10 @@ const weekday = z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']);
 const named = z.object({ sourceId: id, name: z.string().min(1) });
 const raw = z.record(z.unknown());
 export const smartCrmSchema = z.object({
+  /** Another CRM normalized to this format: its name in staff-visible texts, and the member tag. */
+  source: z
+    .object({ label: z.string().min(1), tag: z.string().regex(/^[a-z0-9-]+$/) })
+    .default({ label: 'Smart CRM', tag: 'smartcrm' }),
   gym: z.object({
     name: z.string(),
     branch: z.string().min(1),
@@ -57,12 +61,14 @@ export const smartCrmSchema = z.object({
   packages: z.array(
     named.extend({
       price: money,
-      visitCount: count,
+      // null: unlimited visits
+      visitCount: count.nullable(),
       daysCount: count,
       active: z.boolean(),
       visible: z.boolean(),
       smsName: text,
-      totalPauseDays: count,
+      // null: the source has no pause limit to show
+      totalPauseDays: count.nullable(),
       catalogEndDate: date.nullable(),
       comment: text.optional(),
       lines: z.array(
@@ -104,6 +110,8 @@ export const smartCrmSchema = z.object({
       blacklisted: z.boolean(),
       comment: text,
       deviceId: text.optional(),
+      address: text.optional(),
+      accessCardNumber: text.optional(),
       trainerStaffSourceId: ref,
       cards: z.array(
         z.object({
@@ -129,8 +137,8 @@ export const smartCrmSchema = z.object({
       saleTypeSourceId: ref,
       paymentTypeSourceId: ref,
       creatorStaffSourceId: ref,
-      visitsLeft: count,
-      visitsCount: count,
+      visitsLeft: count.nullable(),
+      visitsCount: count.nullable(),
       endDate: date.nullable(),
       soldAt: date,
       expired: z.boolean(),
@@ -142,6 +150,7 @@ export const smartCrmSchema = z.object({
         .nullable(),
       activationDate: date.nullable(),
       activationStatus: z.union([z.boolean(), z.string(), z.number()]),
+      comment: text.optional(),
     }),
   ),
   visits: z.array(
@@ -437,9 +446,9 @@ export function packageSubscriptionDetails(pkg: SmartCrmData['packages'][number]
     'კვირა',
   ];
   const features = [
-    `ვიზიტების ლიმიტი: ${pkg.visitCount}`,
+    pkg.visitCount === null ? 'ვიზიტები: ულიმიტო' : `ვიზიტების ლიმიტი: ${pkg.visitCount}`,
     `მოქმედების ვადა: ${pkg.daysCount} დღე`,
-    `შეჩერების ლიმიტი: ${pkg.totalPauseDays} დღე`,
+    ...(pkg.totalPauseDays === null ? [] : [`შეჩერების ლიმიტი: ${pkg.totalPauseDays} დღე`]),
   ];
   for (const line of pkg.lines) {
     for (const slot of line.schedule) {
@@ -580,8 +589,9 @@ const dayOf = (value: string | null | undefined) => (value ? value.slice(0, 10) 
 export function clientNoteText(
   client: SmartCrmData['clients'][number],
   trainerName: string | null,
+  sourceLabel = 'Smart CRM',
 ): string {
-  const lines = ['Smart CRM-დან გადმოტანილი მონაცემები'];
+  const lines = [`${sourceLabel}-დან გადმოტანილი მონაცემები`];
   if (client.comment) lines.push(`კომენტარი: ${client.comment}`);
   if (trainerName) lines.push(`ტრენერი: ${trainerName}`);
   for (const card of client.cards) {
@@ -604,12 +614,15 @@ export function saleNoteText(
   const lines = [
     `პაკეტი: ${packageName} (${status})`,
     `გაყიდვის თარიღი: ${dayOf(sale.soldAt)} · ვადა: ${dayOf(sale.endDate)}`,
-    `ვიზიტები: დარჩენილი ${sale.visitsLeft ?? '—'} / ${sale.visitsCount ?? '—'}`,
+    sale.visitsCount === null
+      ? 'ვიზიტები: ულიმიტო'
+      : `ვიზიტები: დარჩენილი ${sale.visitsLeft ?? '—'} / ${sale.visitsCount}`,
     `ფასი: ${lari(sale.price)} · გადახდილი: ${lari(sale.paidAmount)}`,
   ];
   if (discountName && Number(sale.discountPercent) > 0)
     lines.push(`ფასდაკლება: ${discountName} (${sale.discountPercent}%)`);
   if (paymentType) lines.push(`გადახდის ტიპი: ${paymentType}`);
+  if (sale.comment) lines.push(`შენიშვნა: ${sale.comment}`);
   if (sale.pauseStatus)
     lines.push(`პაუზა: ${dayOf(sale.pauseStartDate)} – ${dayOf(sale.pauseEndDate)}`);
   return lines.join('\n');
