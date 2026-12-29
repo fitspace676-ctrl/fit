@@ -546,7 +546,7 @@ const styles = stylex.create({
  * for cash enter the amount handed over to see the change due live. "Member
  * account" is only selectable when a member is attached (a walk-in has no account
  * to charge). Completing the sale snapshots a {@link CompletedSale} for the
- * confirmation screen, then `onCompleted` lets the board reset the cart.
+ * confirmation screen, and `onCompleted` lets the board reset the cart behind it.
  *
  * The tiles are the gym's own active payment methods, in its order (Settings →
  * Payment methods), each showing its name and second line. A method's KIND decides
@@ -812,11 +812,9 @@ export function PosPayment({
       memberEmail: member?.email ?? null,
       receipt,
     });
-  }
-
-  function finish(): void {
+    // The sale is on the books, so the till empties now rather than on "New sale":
+    // closing the confirmation any other way must not leave a paid cart to charge again.
     onCompleted();
-    onClose();
   }
 
   return (
@@ -831,7 +829,7 @@ export function PosPayment({
         {...stylex.props(styles.dialog, completed === null && styles.dialogPaying)}
       >
         {completed ? (
-          <PaymentSuccess sale={completed} receipt={receipt} onFinish={finish} />
+          <PaymentSuccess sale={completed} receipt={receipt} onFinish={onClose} />
         ) : (
           <>
             <div {...stylex.props(styles.titleRow)}>
