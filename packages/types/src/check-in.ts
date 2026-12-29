@@ -154,26 +154,33 @@ export interface RecordCheckInResponse {
 /*  POST /admin/check-ins/card                                                  */
 /* -------------------------------------------------------------------------- */
 
-/** Which button the desk pressed before the member tapped their card. */
+/** Which button the desk pressed. */
 export const cardScanDirectionSchema = z.enum(['IN', 'OUT']);
 
 export type CardScanDirection = z.infer<typeof cardScanDirectionSchema>;
 
 /**
  * Body for `POST /admin/check-ins/card` — one tap of an access card on the desk's
- * USB reader. `confirm` records an entry the first call held back: the membership
+ * USB reader (`cardNumber`), or the member staff found by name when they came
+ * without it (`gymMemberId`). Exactly one of the two. `confirm` records an entry the first call held back: the membership
  * is not active, or the member is already inside.
  */
-export const cardScanSchema = z.object({
-  cardNumber: z
-    .string()
-    .trim()
-    .regex(/^\d{4,20}$/, 'Card number must be 4-20 digits'),
-  direction: cardScanDirectionSchema,
-  confirm: z.boolean().default(false),
-  /** The branch entered; the gym's default when omitted. Ignored for an exit. */
-  locationId: z.string().min(1).optional(),
-});
+export const cardScanSchema = z
+  .object({
+    cardNumber: z
+      .string()
+      .trim()
+      .regex(/^\d{4,20}$/, 'Card number must be 4-20 digits')
+      .optional(),
+    gymMemberId: z.string().min(1).optional(),
+    direction: cardScanDirectionSchema,
+    confirm: z.boolean().default(false),
+    /** The branch entered; the gym's default when omitted. Ignored for an exit. */
+    locationId: z.string().min(1).optional(),
+  })
+  .refine((body) => (body.cardNumber === undefined) !== (body.gymMemberId === undefined), {
+    message: 'Send either cardNumber or gymMemberId',
+  });
 
 export type CardScanInput = z.infer<typeof cardScanSchema>;
 
@@ -185,7 +192,7 @@ export type CardScanInput = z.infer<typeof cardScanSchema>;
  */
 export type CardScanResult = 'ENTERED' | 'LEFT' | 'NOT_ACTIVE' | 'ALREADY_INSIDE' | 'NOT_INSIDE';
 
-/** `POST /admin/check-ins/card` response — the card's owner and what was recorded. */
+/** `POST /admin/check-ins/card` response — the member and what was recorded. */
 export interface CardScanResponse {
   result: CardScanResult;
   member: {

@@ -837,6 +837,24 @@ describe('MembersService', () => {
       });
     });
 
+    it('matches a name and surname in either order', async () => {
+      const { service, findMany } = setup();
+
+      await service.listMembers(query({ search: 'beridze  nino' }));
+
+      expect(findMany.mock.calls[0]?.[0]?.where?.user).toEqual({
+        OR: [
+          {
+            AND: [
+              { name: { contains: 'beridze', mode: 'insensitive' } },
+              { name: { contains: 'nino', mode: 'insensitive' } },
+            ],
+          },
+          { email: { contains: 'beridze  nino', mode: 'insensitive' } },
+        ],
+      });
+    });
+
     it.each(['1234', '12345678'])(
       'finds an exact card or prefix %s alongside name/email',
       async (search) => {

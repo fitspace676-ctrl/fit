@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { en } from '@fit/i18n';
 import type { CardScanResponse } from '@fit/types';
 import { CardDesk } from './card-desk';
-import { scanCardAction } from './reception-actions';
+import { scanCardAction, searchCheckInMembersAction } from './reception-actions';
 
-vi.mock('./reception-actions', () => ({ scanCardAction: vi.fn() }));
+vi.mock('./reception-actions', () => ({
+  scanCardAction: vi.fn(),
+  searchCheckInMembersAction: vi.fn(),
+}));
 const refresh = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 
@@ -125,6 +128,41 @@ describe('CardDesk', () => {
     fireEvent.click(screen.getByRole('button', { name: copy.close }));
     tap('7654321');
     expect(scanCardAction).not.toHaveBeenCalled();
+  });
+
+  it.each(['in', 'out'] as const)('records the %s of a member found by name', async (button) => {
+    const direction = button === 'in' ? 'IN' : 'OUT';
+    const held = response({ result: button === 'in' ? 'NOT_ACTIVE' : 'LEFT' });
+    vi.mocked(scanCardAction).mockResolvedValueOnce({ ok: true, data: held });
+    vi.mocked(searchCheckInMembersAction).mockResolvedValue({
+      ok: true,
+      data: [{ id: 'gm-1', name: 'Ada Lovelace', phone: null, email: 'a@b.c', planName: null }],
+    });
+    open(copy[button]);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'lovelace ada' } });
+    const row = await screen.findByRole('listitem');
+    expect(searchCheckInMembersAction).toHaveBeenCalledWith('lovelace ada');
+    fireEvent.click(within(row).getByRole('button', { name: copy[button] }));
+
+    expect(await screen.findByText(copy.result[held.result])).toBeInTheDocument();
+    const call = { gymMemberId: 'gm-1', direction, locationId: 'loc-1' };
+    expect(scanCardAction).toHaveBeenLastCalledWith({ ...call, confirm: false });
+    // Cleared for the next member.
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(screen.queryByRole('listitem')).toBeNull();
+    if (button === 'in') {
+      fireEvent.click(screen.getByRole('button', { name: copy.enterAnyway }));
+      expect(await screen.findByText(copy.result.ENTERED)).toBeInTheDocument();
+      expect(scanCardAction).toHaveBeenLastCalledWith({ ...call, confirm: true });
+    }
+  });
+
+  it('still reads a card while the search has the focus', async () => {
+    open(copy.in);
+    screen.getByRole('searchbox').focus();
+    tap('7654321');
+    expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument();
+    expect(vi.mocked(scanCardAction).mock.calls[0]![0]).toMatchObject({ cardNumber: '7654321' });
   });
 
   it('says so when no member has the card', async () => {

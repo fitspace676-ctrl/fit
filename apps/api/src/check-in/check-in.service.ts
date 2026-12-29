@@ -172,23 +172,7 @@ export class CheckInService {
    */
   async scanCard(input: CardScanInput): Promise<CardScanResponse> {
     const gymId = this.tenant.gymId;
-    // Desk readers type the number zero-padded; cards are usually stored without.
-    const bare = input.cardNumber.replace(/^0+(?=\d)/, '');
-    const found = await this.prisma.client.gymMember.findMany({
-      where: {
-        role: Role.MEMBER,
-        deletedAt: null,
-        accessCardNumber: { in: [...new Set([input.cardNumber, bare])] },
-      },
-      select: { ...MEMBER_IDENTITY_SELECT, photoUrl: true, accessCardNumber: true },
-    });
-    const member = found.find((m) => m.accessCardNumber === input.cardNumber) ?? found[0];
-    if (!member) {
-      throw new NotFoundException({
-        message: 'No member has this card',
-        code: 'CARD_NOT_FOUND',
-      });
-    }
+    const member = await this.requireScanned(input);
 
     const { endsAt, ...eligibility } = await this.standing(member);
     const respond = (
@@ -239,6 +223,29 @@ export class CheckInService {
       locationId: input.locationId,
     });
     return respond('ENTERED', checkIn.checkedInAt);
+  }
+
+  /** The live member a desk scan names: by card, or by id when staff found them by name. */
+  private async requireScanned({ cardNumber, gymMemberId }: CardScanInput) {
+    const select = { ...MEMBER_IDENTITY_SELECT, photoUrl: true, accessCardNumber: true } as const;
+    const live = { role: Role.MEMBER, deletedAt: null };
+    if (cardNumber === undefined) {
+      const member = await this.prisma.client.gymMember.findFirst({
+        where: { ...live, id: gymMemberId ?? '' },
+        select,
+      });
+      if (member) return member;
+      throw new NotFoundException({ message: 'Member not found', code: 'MEMBER_NOT_FOUND' });
+    }
+    // Desk readers type the number zero-padded; cards are usually stored without.
+    const bare = cardNumber.replace(/^0+(?=\d)/, '');
+    const found = await this.prisma.client.gymMember.findMany({
+      where: { ...live, accessCardNumber: { in: [...new Set([cardNumber, bare])] } },
+      select,
+    });
+    const member = found.find((m) => m.accessCardNumber === cardNumber) ?? found[0];
+    if (member) return member;
+    throw new NotFoundException({ message: 'No member has this card', code: 'CARD_NOT_FOUND' });
   }
 
   /**

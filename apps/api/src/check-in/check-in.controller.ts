@@ -64,8 +64,8 @@ export class CheckInController {
   }
 
   /**
-   * `POST /admin/check-ins/card` — a member's card tapped on the desk's reader, for
-   * an entry or an exit. `200` whether or not anything was recorded (`result` says
+   * `POST /admin/check-ins/card` — a member's card tapped on the desk's reader, or
+   * the member staff found by name, for an entry or an exit. `200` whether or not anything was recorded (`result` says
    * which); a card no member of this gym holds is a `404 CARD_NOT_FOUND`.
    */
   @Post('card')

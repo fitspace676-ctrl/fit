@@ -919,7 +919,7 @@
       },
       "cardDesk": {
         "title": "Entry and exit by card",
-        "hint": "Press a button, then tap the member's card on the reader.",
+        "hint": "Press a button, then tap the member's card on the reader. No card? Find them there by name.",
         "in": "Entry",
         "out": "Exit",
         "waiting": "Tap the card on the reader",
@@ -940,7 +940,7 @@
         "leftAt": "Left",
         "openProfile": "Member page",
         "unknownCard": "No member has card {card}.",
-        "failed": "Not recorded. Tap the card again.",
+        "failed": "Not recorded. Try again.",
         "notAuthorized": "You are not allowed to record entries and exits.",
         "status": {
           "ACTIVE": "Active",
@@ -954,7 +954,9 @@
           "NOT_ACTIVE": "Entry not recorded: no active membership",
           "ALREADY_INSIDE": "Already inside, no exit was recorded",
           "NOT_INSIDE": "Exit not recorded: there is no entry to close"
-        }
+        },
+        "search": "Member name and surname",
+        "searchHint": "No card? Find the member by name."
       }
     },
     "analytics": {

@@ -11,7 +11,8 @@ import { createDateTimeFormat } from '@fit/i18n';
 import type { CardScanDirection, CardScanResponse, EligibilityStatus } from '@fit/types';
 import { useGymTimeZone } from '@/components/gym-timezone';
 import { CardTitle } from '../card-title';
-import { scanCardAction } from './reception-actions';
+import { MemberSearch } from './member-search';
+import { scanCardAction, type ScanTarget } from './reception-actions';
 import { useCardReader } from './use-card-reader';
 
 /** A card left on the reader is read again; the same number this soon is one tap. */
@@ -29,6 +30,13 @@ const styles = stylex.create({
   hint: { margin: 0, fontSize: '0.8125rem', color: 'var(--color-text-secondary)' },
   buttons: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' },
   body: { display: 'flex', flexDirection: 'column', gap: '1rem' },
+  search: {
+    marginBlockStart: '1rem',
+    paddingBlockStart: '1rem',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
   waiting: {
     margin: 0,
     paddingBlock: '2.5rem',
@@ -75,15 +83,19 @@ function overlayRoot(): Element {
  * Entry and exit by card, for a gym without a turnstile. Staff press a button and
  * the member taps their card on the USB reader; the popup shows who it is, their
  * photo and membership, and what was recorded. It keeps listening, so the next
- * member can tap without another press.
+ * member can tap without another press. A member without their card is found by
+ * name in the same popup.
  */
 export function CardDesk({ locationId }: { locationId: string | null }) {
   const t = useTranslations('admin.dashboard.cardDesk');
   const router = useRouter();
   const [direction, setDirection] = useState<CardScanDirection | null>(null);
   const [busy, setBusy] = useState(false);
-  const [scan, setScan] = useState<{ card: string; response: CardScanResponse } | null>(null);
+  const [scan, setScan] = useState<{ target: ScanTarget; response: CardScanResponse } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  // Counts the members recorded; each one clears the search.
+  const [round, setRound] = useState(0);
   // Only the latest tap may fill the popup, and never after it moved on.
   const latest = useRef(0);
   const lastTap = useRef({ card: '', at: 0 });
@@ -95,19 +107,24 @@ export function CardDesk({ locationId }: { locationId: string | null }) {
     setScan(null);
     setError(null);
     setBusy(false);
+    setPickedId(null);
+    setRound((n) => n + 1);
   }
 
-  async function record(card: string, confirm = false): Promise<void> {
-    if (!direction) return;
+  function tapped(card: string): void {
     const now = Date.now();
     const repeat = lastTap.current.card === card && now - lastTap.current.at < REPEAT_MS;
     lastTap.current = { card, at: now };
-    if (repeat && !confirm) return;
+    if (!repeat) void record({ cardNumber: card });
+  }
 
+  async function record(target: ScanTarget, confirm = false): Promise<void> {
+    if (!direction) return;
     const id = ++latest.current;
     setBusy(true);
+    setPickedId('gymMemberId' in target ? target.gymMemberId : null);
     setError(null);
-    const result = await scanCardAction({ cardNumber: card, direction, locationId, confirm }).catch(
+    const result = await scanCardAction({ ...target, direction, locationId, confirm }).catch(
       () => ({ ok: false as const, error: t('failed') }),
     );
     if (result.ok && (result.data.result === 'ENTERED' || result.data.result === 'LEFT')) {
@@ -115,8 +132,10 @@ export function CardDesk({ locationId }: { locationId: string | null }) {
     }
     if (latest.current !== id) return;
     setBusy(false);
+    setPickedId(null);
     if (result.ok) {
-      setScan({ card, response: result.data });
+      setRound((n) => n + 1);
+      setScan({ target, response: result.data });
     } else {
       setScan(null);
       setError(result.error);
@@ -125,7 +144,7 @@ export function CardDesk({ locationId }: { locationId: string | null }) {
     }
   }
 
-  const typed = useCardReader(direction !== null, (card) => void record(card));
+  const typed = useCardReader(direction !== null, tapped);
   const held = scan?.response.result === 'NOT_ACTIVE' || scan?.response.result === 'ALREADY_INSIDE';
 
   return (
@@ -173,7 +192,7 @@ export function CardDesk({ locationId }: { locationId: string | null }) {
                         label={
                           scan.response.result === 'NOT_ACTIVE' ? t('enterAnyway') : t('enterAgain')
                         }
-                        onClick={() => void record(scan.card, true)}
+                        onClick={() => void record(scan.target, true)}
                       />
                     ) : null}
                   </>
@@ -187,6 +206,16 @@ export function CardDesk({ locationId }: { locationId: string | null }) {
                 ) : (
                   <p {...stylex.props(styles.waiting)}>{t('waiting')}</p>
                 )}
+              </div>
+              <div {...stylex.props(styles.body, styles.search)}>
+                <MemberSearch
+                  key={round}
+                  placeholder={t('search')}
+                  hint={t('searchHint')}
+                  action={direction === 'OUT' ? t('out') : t('in')}
+                  busyId={pickedId}
+                  onPick={(member) => void record({ gymMemberId: member.id })}
+                />
               </div>
             </Dialog>,
             overlayRoot(),
