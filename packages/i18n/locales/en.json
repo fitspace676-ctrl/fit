@@ -2138,7 +2138,6 @@
         "downloadInvoice": "Download invoice PDF",
         "noNotes": "No comments yet.",
         "subStarted": "Started {date}",
-        "subRenews": " · renews {date}",
         "recentActivity": "Recent activity",
         "noRecentActivity": "No recent activity.",
         "attendanceTitle": "Attendance · last 8 weeks",
@@ -2196,7 +2195,6 @@
         "contactPhone": "Contact phone",
         "medicalNotes": "Medical notes",
         "noMedicalNotes": "No medical notes recorded.",
-        "previousMemberships": "Previous memberships",
         "classBookings": "Class bookings",
         "paymentHistory": "Payment history",
         "invoices": "Invoices",
@@ -2259,7 +2257,17 @@
         "extendConfirm": "Extend",
         "extendInvalid": "Enter a whole number of days from 1 to 3650 and a reason of at most 300 characters.",
         "heldCount": "{held} memberships; the last one ends {date}.",
-        "followedOn": "Ends {date}, then the next one starts"
+        "followedOn": "Ends {date}, then the next one starts",
+        "memberships": "Memberships",
+        "subUntil": "· valid until {date}",
+        "subStatus": {
+          "TRIAL": "Trial",
+          "ACTIVE": "Active",
+          "PAST_DUE": "Past due",
+          "FROZEN": "Frozen",
+          "CANCELED": "Cancelled",
+          "EXPIRED": "Ended"
+        }
       },
       "memberTabs": {
         "overview": "Overview",
@@ -2299,7 +2307,9 @@
         "startOverlaps": "The member still holds the same membership on that day. Pick a later one.",
         "notExtendable": "A canceled membership cannot be extended.",
         "subscriptionChanged": "This membership changed. Refresh the page and try again.",
-        "startDateInvalid": "Pick today or a later day, within one year."
+        "startDateInvalid": "Pick today or a later day, within one year.",
+        "notCancelable": "This membership is already over or cancelled.",
+        "cancelDateInvalid": "Pick today or a day before the membership ends."
       },
       "stats": {
         "visitsThisMonth": "Visits this month",
@@ -2400,6 +2410,32 @@
         "notConfigured": "SMS is off. Turn it on under Integrations, “SMS · Sender.ge”.",
         "unconfirmed": "Sender.ge did not answer. The SMS may still have arrived, so check before sending again.",
         "sendFailed": "Sender.ge did not accept the SMS. Check the account balance."
+      },
+      "cancel": {
+        "open": "Cancel",
+        "title": "Cancel membership",
+        "confirmTitle": "Cancel this membership?",
+        "which": "{name}, valid until {date}",
+        "date": "Cancel from",
+        "dateHint": "From this day the membership no longer works and a new one can start.",
+        "effectToday": "The membership ends right now and no longer lets the member in.",
+        "effectLater": "Last day: {last}. Cancelled from {date}.",
+        "effectUpcoming": "This membership has not started yet, and it never will.",
+        "irreversible": "A cancelled membership cannot be restored.",
+        "keepsRecords": "Payments, invoices and history stay as they are.",
+        "noRefund": "No money is returned automatically.",
+        "bookings": "Booked classes are not cancelled. Cancel them separately if needed.",
+        "next": "The next membership ({name}) does not start earlier by itself. It starts {date}; use \"Change date\" to move it.",
+        "continue": "Continue",
+        "confirm": "Yes, cancel it",
+        "back": "Back",
+        "keep": "Close",
+        "done": "The membership was cancelled.",
+        "scheduled": "The membership will be cancelled on {date}.",
+        "willEnd": "Will be cancelled {date}",
+        "endedOn": "This membership was cancelled {date}.",
+        "willEndShort": "· will be cancelled: {date}",
+        "endedShort": "· cancelled: {date}"
       }
     },
     "trainers": {

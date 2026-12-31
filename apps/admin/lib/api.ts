@@ -126,6 +126,8 @@ import type {
   UpdateSubscriptionPlanData,
   UpdateSubscriptionPlanResponse,
   FreezeSubscriptionData,
+  CancelSubscriptionData,
+  CancelSubscriptionResponse,
   ExtendSubscriptionData,
   ExtendSubscriptionResponse,
   EnrollSubscriptionResponse,
@@ -1469,6 +1471,20 @@ export async function extendMemberSubscription(
     cache: 'no-store',
   });
   return unwrap<ExtendSubscriptionResponse>(res);
+}
+
+/** `POST /admin/subscriptions/:id/cancel` — cancel a membership for good. */
+export async function cancelMemberSubscription(
+  id: string,
+  input: CancelSubscriptionData,
+): Promise<CancelSubscriptionResponse> {
+  const res = await fetch(`${apiBaseUrl()}/admin/subscriptions/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify(input),
+    cache: 'no-store',
+  });
+  return unwrap<CancelSubscriptionResponse>(res);
 }
 
 /** `POST /admin/subscriptions/:id/unfreeze` — resume a member's frozen subscription. */

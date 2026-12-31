@@ -486,6 +486,8 @@ export async function applyRenewal(
     currentPeriodEnd: input.nextPeriodEnd,
     freezeDaysUsed: 0,
     paymentRetries: 0,
+    // A period paid after the membership was cancelled is a membership in force again.
+    canceledAt: null,
     provider: input.provider,
     ...input.terms,
   };

@@ -30,6 +30,7 @@ import {
   extendMemberSubscriptionAction,
   unfreezeMemberSubscriptionAction,
 } from '../actions';
+import { CancelMembership, isCancellable } from './cancel-membership';
 import { MessagesPanel } from './messages-panel';
 import { addDays, zonedDayStart, zonedIsoDate, zonedToday } from '../../classes/schedule/week';
 import { useGymTimeZone } from '@/components/gym-timezone';
@@ -140,6 +141,7 @@ const styles = stylex.create({
   },
   // The card sits in a narrow column: the name takes a line of its own.
   packRow: { flexWrap: 'wrap' },
+  rowEnd: { display: 'flex', alignItems: 'center', gap: '0.75rem', marginInlineStart: 'auto' },
   packText: { flexBasis: '100%', minWidth: 0 },
   rowTitle: {
     margin: 0,
@@ -578,6 +580,7 @@ const styles = stylex.create({
   },
   btnRow: {
     display: 'flex',
+    flexWrap: 'wrap',
     gap: '0.5rem',
   },
   balance: {
@@ -1152,7 +1155,12 @@ function MembershipPanel({
   return (
     <div {...stylex.props(styles.overviewGrid)}>
       <div {...stylex.props(styles.overviewMain)}>
-        <PreviousMembershipsCard member={member} t={t} locale={locale} />
+        <MembershipsCard
+          member={member}
+          canManageMembership={canManageMembership}
+          t={t}
+          locale={locale}
+        />
         <BookingsCard member={member} t={t} locale={locale} />
       </div>
       <div {...stylex.props(styles.overviewSide)}>
@@ -1164,6 +1172,7 @@ function MembershipPanel({
             key={plan?.subscriptionId ?? index}
             plan={plan}
             followed={isFollowed(plan, member)}
+            next={plan && !plan.upcoming ? boughtNext(member, plan.subscriptionId) : null}
             memberId={member.id}
             currency={member.currency}
             canManageMembership={canManageMembership}
@@ -1184,49 +1193,88 @@ function MembershipPanel({
   );
 }
 
-/** The member's previous / historical memberships (subscriptions), newest first. */
-function PreviousMembershipsCard({
+/** What is already bought to begin after `subscriptionId`, for the cancel dialog to say. */
+function boughtNext(member: MemberDetail, subscriptionId: string) {
+  const next = (member.currentPlans ?? [])
+    .filter((plan) => plan.upcoming && plan.subscriptionId !== subscriptionId)
+    .sort((a, b) => a.currentPeriodStart.localeCompare(b.currentPeriodStart))[0];
+  return next ? { name: next.name, start: next.currentPeriodStart } : null;
+}
+
+/** Every membership the member has or had (subscriptions), newest first. */
+function MembershipsCard({
   member,
+  canManageMembership,
   t,
   locale,
 }: {
   member: MemberDetail;
+  canManageMembership: boolean;
   t: T;
   locale: string;
 }) {
   const timeZone = useGymTimeZone();
   return (
     <Card padding="none" xstyle={styles.card}>
-      <h3 {...stylex.props(styles.sectionLabel)}>{t('detail.previousMemberships')}</h3>
+      <h3 {...stylex.props(styles.sectionLabel)}>{t('detail.memberships')}</h3>
       {member.subscriptions.length === 0 ? (
         <p {...stylex.props(styles.mutedText)}>{t('detail.noSubscriptions')}</p>
       ) : (
         <ul {...stylex.props(styles.list)}>
-          {member.subscriptions.map((sub) => (
-            <li key={sub.id} {...stylex.props(styles.row)}>
-              <div {...stylex.props(styles.rowMin)}>
-                <p {...stylex.props(styles.rowTitle)}>{sub.planName}</p>
-                <p {...stylex.props(styles.rowSub)}>
-                  {t(sub.upcoming ? 'detail.subStarts' : 'detail.subStarted', {
-                    date: formatDate(sub.startedAt, locale, timeZone),
-                  })}
-                  {sub.renewsAt
-                    ? t(sub.periodEnded ? 'detail.subEnded' : 'detail.subRenews', {
-                        date: formatDate(sub.renewsAt, locale, timeZone),
-                      })
-                    : ''}
-                </p>
-              </div>
-              {/* A stale ACTIVE whose period is over reads as what it is. */}
-              <span {...stylex.props(styles.rowStatus)}>
-                {sub.upcoming
-                  ? t('detail.subStatusUpcoming')
-                  : sub.periodEnded
-                    ? t('detail.subStatusEnded')
-                    : sub.status}
-              </span>
-            </li>
-          ))}
+          {member.subscriptions.map((sub) => {
+            const membership = {
+              id: sub.id,
+              name: sub.planName,
+              status: sub.status,
+              end: sub.renewsAt ?? sub.startedAt,
+              upcoming: sub.upcoming,
+              periodEnded: sub.periodEnded,
+            };
+            const canceled = Boolean(sub.canceledAt) || sub.status === 'CANCELED';
+            const live = isCancellable(membership);
+            return (
+              <li key={sub.id} {...stylex.props(styles.row, styles.packRow)}>
+                <div {...stylex.props(styles.rowMin)}>
+                  <p {...stylex.props(styles.rowTitle)}>{sub.planName}</p>
+                  <p {...stylex.props(styles.rowSub)}>
+                    {t(sub.upcoming ? 'detail.subStarts' : 'detail.subStarted', {
+                      date: formatDate(sub.startedAt, locale, timeZone),
+                    })}{' '}
+                    {sub.canceledAt
+                      ? t(live ? 'cancel.willEndShort' : 'cancel.endedShort', {
+                          date: formatDate(sub.canceledAt, locale, timeZone),
+                        })
+                      : sub.renewsAt
+                        ? t(live ? 'detail.subUntil' : 'detail.subEnded', {
+                            date: formatDate(sub.renewsAt, locale, timeZone),
+                          })
+                        : ''}
+                  </p>
+                </div>
+                <div {...stylex.props(styles.rowEnd)}>
+                  {/* A stale ACTIVE whose period is over reads as what it is. */}
+                  <span {...stylex.props(styles.rowStatus)}>
+                    {canceled && !live
+                      ? t('detail.subStatus.CANCELED')
+                      : sub.upcoming
+                        ? t('detail.subStatusUpcoming')
+                        : sub.periodEnded
+                          ? t('detail.subStatusEnded')
+                          : t.has(`detail.subStatus.${sub.status}`)
+                            ? t(`detail.subStatus.${sub.status}`)
+                            : sub.status}
+                  </span>
+                  {canManageMembership && live ? (
+                    <CancelMembership
+                      memberId={member.id}
+                      membership={membership}
+                      next={sub.upcoming ? null : boughtNext(member, sub.id)}
+                    />
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </Card>
@@ -1264,6 +1312,7 @@ function BookingsCard({ member, t, locale }: { member: MemberDetail; t: T; local
 function CurrentPlanCard({
   plan,
   followed,
+  next,
   memberId,
   currency,
   canManageMembership,
@@ -1273,6 +1322,8 @@ function CurrentPlanCard({
   plan: MemberCurrentPlan | null;
   /** The same plan is already bought to begin when this one ends. */
   followed: boolean;
+  /** What is already bought to begin after this one. */
+  next: { name: string; start: string } | null;
   memberId: string;
   currency: string;
   canManageMembership: boolean;
@@ -1347,16 +1398,22 @@ function CurrentPlanCard({
         </>
       ) : plan.periodEnded ? (
         <p {...stylex.props(styles.mutedText)}>
-          {t('detail.endedOnDate', { date: formatDate(plan.currentPeriodEnd, locale, timeZone) })}
+          {plan.canceledAt
+            ? t('cancel.endedOn', { date: formatDate(plan.canceledAt, locale, timeZone) })
+            : t('detail.endedOnDate', {
+                date: formatDate(plan.currentPeriodEnd, locale, timeZone),
+              })}
         </p>
       ) : (
         <>
           <div {...stylex.props(styles.periodBlock)}>
             <div {...stylex.props(styles.periodHead)}>
               <span>
-                {t(followed ? 'detail.followedOn' : 'detail.renews', {
-                  date: formatDate(plan.currentPeriodEnd, locale, timeZone),
-                })}
+                {plan.canceledAt
+                  ? t('cancel.willEnd', { date: formatDate(plan.canceledAt, locale, timeZone) })
+                  : t(followed ? 'detail.followedOn' : 'detail.renews', {
+                      date: formatDate(plan.currentPeriodEnd, locale, timeZone),
+                    })}
               </span>
               <span {...stylex.props(styles.periodDays)}>
                 {t('detail.daysLeft', { count: plan.daysRemaining })}
@@ -1368,8 +1425,9 @@ function CurrentPlanCard({
           </div>
         </>
       )}
-      <PlanFreezeControls
+      <PlanControls
         plan={plan}
+        next={next}
         memberId={memberId}
         canManageMembership={canManageMembership}
         t={t}
@@ -1472,16 +1530,19 @@ function ChangeStartControl({
 
 /**
  * MembershipManage staff can freeze/resume running plans or extend any displayed
- * membership. Ended plans keep Extend reachable without offering a freeze.
+ * membership. Ended plans keep Extend reachable without offering a freeze. A
+ * cancelled one offers neither: a cancellation is not taken back.
  */
-function PlanFreezeControls({
+function PlanControls({
   plan,
+  next,
   memberId,
   canManageMembership,
   t,
   locale,
 }: {
   plan: MemberCurrentPlan;
+  next: { name: string; start: string } | null;
   memberId: string;
   canManageMembership: boolean;
   t: T;
@@ -1509,7 +1570,9 @@ function PlanFreezeControls({
           ).getTime() - 1,
         )
     : null;
+  const canceled = Boolean(plan.canceledAt) || plan.status === 'CANCELED';
   const showFreeze =
+    !canceled &&
     !plan.periodEnded &&
     !plan.upcoming &&
     ['ACTIVE', 'TRIAL', 'PAST_DUE', 'FROZEN'].includes(plan.status);
@@ -1537,6 +1600,14 @@ function PlanFreezeControls({
     });
   }
 
+  const membership = {
+    id: plan.subscriptionId,
+    name: plan.name,
+    status: plan.status,
+    end: plan.currentPeriodEnd,
+    upcoming: plan.upcoming,
+    periodEnded: plan.periodEnded,
+  };
   const isFrozen = plan.status === 'FROZEN';
   const canFreeze = canManageMembership && plan.status === 'ACTIVE';
 
@@ -1621,17 +1692,22 @@ function PlanFreezeControls({
             />
           )
         ) : null}
-        <Button
-          variant="secondary"
-          size="inline"
-          onClick={() => {
-            setExtendDays('7');
-            setReason('');
-            setExtendOpen(true);
-          }}
-          disabled={!canManageMembership || pending}
-          label={t('detail.extend')}
-        />
+        {canceled ? null : (
+          <Button
+            variant="secondary"
+            size="inline"
+            onClick={() => {
+              setExtendDays('7');
+              setReason('');
+              setExtendOpen(true);
+            }}
+            disabled={!canManageMembership || pending}
+            label={t('detail.extend')}
+          />
+        )}
+        {canManageMembership && isCancellable(membership) ? (
+          <CancelMembership memberId={memberId} membership={membership} next={next} />
+        ) : null}
       </div>
 
       <Dialog
