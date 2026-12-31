@@ -105,6 +105,7 @@ describe('applyRenewal', () => {
         currentPeriodStart: new Date('2026-06-01T00:00:00.000Z'),
         currentPeriodEnd: new Date('2026-07-01T00:00:00.000Z'),
         freezeDaysUsed: 0,
+        canceledAt: null,
         paymentRetries: 0,
         provider: 'flitt',
       },

@@ -11,8 +11,10 @@ import {
 import { z } from 'zod';
 import {
   Permission,
+  cancelSubscriptionSchema,
   staffFreezeSubscriptionSchema,
   extendSubscriptionSchema,
+  type CancelSubscriptionResponse,
   type ExtendSubscriptionResponse,
   type FreezeSubscriptionResponse,
   type UnfreezeSubscriptionResponse,
@@ -67,6 +69,21 @@ export class AdminSubscriptionFreezeController {
     @Body() body: unknown,
   ): Promise<ExtendSubscriptionResponse> {
     return this.freeze.extendForStaff(id, parse(extendSubscriptionSchema, body));
+  }
+
+  /**
+   * `POST /admin/subscriptions/:id/cancel` — cancel a membership for good, today or from
+   * a day before it ends. Failure modes: `404 SUBSCRIPTION_NOT_FOUND`, `409
+   * SUBSCRIPTION_NOT_CANCELABLE`, `409 SUBSCRIPTION_CHANGED`, `422 CANCEL_DATE_INVALID`.
+   */
+  @Post(':id/cancel')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.MembershipManage)
+  async cancelSubscription(
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<CancelSubscriptionResponse> {
+    return this.freeze.cancelForStaff(id, parse(cancelSubscriptionSchema, body));
   }
 
   /**

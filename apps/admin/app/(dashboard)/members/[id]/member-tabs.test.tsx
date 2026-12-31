@@ -1,12 +1,16 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { en } from '@fit/i18n';
 import type { MemberCurrentPlan, MemberDetail } from '@fit/types';
 import { ThemeProvider } from '@/components/theme/theme-provider';
 import { ToastProvider } from '@/components/ui';
 import { MemberTabs } from './member-tabs';
-import { extendMemberSubscriptionAction, freezeMemberSubscriptionAction } from '../actions';
+import {
+  cancelMemberSubscriptionAction,
+  extendMemberSubscriptionAction,
+  freezeMemberSubscriptionAction,
+} from '../actions';
 
 const gymZone = vi.hoisted(() => ({ current: 'America/Los_Angeles' }));
 vi.mock('@/components/gym-timezone', () => ({ useGymTimeZone: () => gymZone.current }));
@@ -17,6 +21,7 @@ vi.mock('../actions', () => ({
   addMemberNoteAction: vi.fn(),
   freezeMemberSubscriptionAction: vi.fn(),
   unfreezeMemberSubscriptionAction: vi.fn(),
+  cancelMemberSubscriptionAction: vi.fn(),
   extendMemberSubscriptionAction: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
@@ -334,6 +339,74 @@ describe('membership extension dialog', () => {
       fireEvent.change(within(dialog).getByRole('spinbutton'), { target: { value } });
       expect(within(dialog).getByRole('button', { name: 'Extend' })).toBeDisabled();
     }
+  });
+});
+
+describe('cancelling a membership', () => {
+  const running = {
+    ...extensionPlan,
+    status: 'ACTIVE',
+    periodEnded: false,
+    upcoming: false,
+    currentPeriodEnd: '2026-07-01T00:00:00.000Z',
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-06-10T12:00:00.000Z'));
+    gymZone.current = 'Asia/Tbilisi';
+    vi.mocked(cancelMemberSubscriptionAction).mockReset();
+  });
+
+  it('asks for the day, then says it is final, and only then cancels', async () => {
+    vi.mocked(cancelMemberSubscriptionAction).mockResolvedValue({
+      ok: true,
+      data: { status: 'ACTIVE', canceledAt: '2026-06-24T20:00:00.000Z' },
+    });
+    renderMembership(running);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const dialog = screen.getByRole('dialog', { name: 'Cancel membership' });
+    const day = within(dialog).getByLabelText(/Cancel from/);
+    expect(day).toHaveAttribute('min', '2026-06-10');
+    expect(day).toHaveAttribute('max', '2026-07-01');
+    fireEvent.change(day, { target: { value: '2026-06-25' } });
+    expect(within(dialog).getByText(/Last day: June 24, 2026/)).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    expect(cancelMemberSubscriptionAction).not.toHaveBeenCalled();
+    expect(screen.getByText('A cancelled membership cannot be restored.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
+    await waitFor(() =>
+      expect(cancelMemberSubscriptionAction).toHaveBeenCalledWith('m-1', 'sub-1', {
+        date: '2026-06-25',
+        reason: '',
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('does not go on with a day outside the membership', () => {
+    renderMembership(running);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    for (const value of ['', '2026-06-09', '2026-07-02']) {
+      fireEvent.change(screen.getByLabelText(/Cancel from/), { target: { value } });
+      expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    }
+  });
+
+  it('is not offered without the permission, or once it is over', () => {
+    renderMembership(running, false);
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    cleanup();
+    renderMembership({
+      ...running,
+      status: 'CANCELED',
+      periodEnded: true,
+      canceledAt: '2026-06-09T20:00:00.000Z',
+    });
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Extend' })).not.toBeInTheDocument();
+    expect(screen.getByText('This membership was cancelled Jun 10, 2026.')).toBeInTheDocument();
   });
 });
 

@@ -12,7 +12,7 @@ import {
   Prisma,
   isLiveStatus,
   subscriptionInvoiceDescription,
-  type SubscriptionStatus,
+  SubscriptionStatus,
   type SubscriptionInterval,
 } from '@fit/db';
 import {
@@ -126,11 +126,13 @@ export class MeSubscriptionService {
     );
     const newest =
       running[0] ??
-      (await this.prisma.client.subscription.findFirst({
-        where: { memberId },
-        orderBy: { createdAt: 'desc' },
-        include: { plan: { select: ME_PLAN_SELECT } },
-      }));
+      asOver(
+        await this.prisma.client.subscription.findFirst({
+          where: { memberId },
+          orderBy: { createdAt: 'desc' },
+          include: { plan: { select: ME_PLAN_SELECT } },
+        }),
+      );
     if (!newest) {
       return { subscription: null, subscriptions: [], invoices };
     }
@@ -422,6 +424,21 @@ export class MeSubscriptionService {
     });
     return rows.map(toMeInvoice);
   }
+}
+
+/**
+ * A cancelled membership as the member's apps should read it: over, since the day it was
+ * cancelled. They take `CANCELED` for one still paid up to its period end, which ours
+ * never is, and would show a membership that no longer opens the door.
+ */
+function asOver(sub: MeSubscriptionRecord | null): MeSubscriptionRecord | null {
+  if (sub?.status !== SubscriptionStatus.CANCELED) return sub;
+  const { canceledAt, currentPeriodEnd } = sub;
+  return {
+    ...sub,
+    status: SubscriptionStatus.EXPIRED,
+    currentPeriodEnd: canceledAt && canceledAt < currentPeriodEnd ? canceledAt : currentPeriodEnd,
+  };
 }
 
 /** Whether the same plan is already bought again to follow `sub`. */

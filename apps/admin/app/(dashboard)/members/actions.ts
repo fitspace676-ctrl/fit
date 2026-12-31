@@ -8,7 +8,10 @@ import {
   createMemberSchema,
   changeSubscriptionStartSchema,
   staffFreezeSubscriptionSchema,
+  cancelSubscriptionSchema,
   extendSubscriptionSchema,
+  type CancelSubscriptionInput,
+  type CancelSubscriptionResponse,
   type ExtendSubscriptionInput,
   type ExtendSubscriptionResponse,
   roleHasPermission,
@@ -46,6 +49,7 @@ import {
   fetchSubscriptionPlans,
   changeSubscriptionStart,
   freezeMemberSubscription,
+  cancelMemberSubscription,
   extendMemberSubscription,
   reactivateMember,
   resetMemberPasswordToPersonalId,
@@ -149,6 +153,8 @@ function toMessage(error: unknown, t: Translator): string {
       return t('errors.notFrozen');
     }
     if (error.message === 'SUBSCRIPTION_NOT_EXTENDABLE') return t('errors.notExtendable');
+    if (error.message === 'SUBSCRIPTION_NOT_CANCELABLE') return t('errors.notCancelable');
+    if (error.message === 'CANCEL_DATE_INVALID') return t('errors.cancelDateInvalid');
     if (error.message === 'SUBSCRIPTION_CHANGED') return t('errors.subscriptionChanged');
     if (error.message === 'SUBSCRIPTION_NOT_FREEZABLE') {
       return t('errors.notFreezable');
@@ -656,6 +662,30 @@ export async function extendMemberSubscriptionAction(
   }
   try {
     const data = await extendMemberSubscription(subscriptionId, parsed.data);
+    revalidatePath('/members');
+    revalidatePath(`/members/${memberId}`);
+    return { ok: true, data };
+  } catch (error) {
+    return { ok: false, error: toMessage(error, t) };
+  }
+}
+
+/** Cancel a membership for good, today or from a day before it ends. */
+export async function cancelMemberSubscriptionAction(
+  memberId: string,
+  subscriptionId: string,
+  input: CancelSubscriptionInput,
+): Promise<ActionResult<CancelSubscriptionResponse>> {
+  const t = await getTranslations('admin.members');
+  if (!(await requireMembershipManage())) {
+    return { ok: false, error: t('errors.notAuthorized') };
+  }
+  const parsed = cancelSubscriptionSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: t('errors.cancelDateInvalid') };
+  }
+  try {
+    const data = await cancelMemberSubscription(subscriptionId, parsed.data);
     revalidatePath('/members');
     revalidatePath(`/members/${memberId}`);
     return { ok: true, data };

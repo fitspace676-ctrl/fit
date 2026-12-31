@@ -149,6 +149,7 @@ const LIVE_SUBSCRIPTION_SELECT = {
   intervalCount: true,
   currentPeriodStart: true,
   currentPeriodEnd: true,
+  canceledAt: true,
   frozenUntil: true,
   freezeDaysUsed: true,
   plan: { select: { name: true, freezeDaysPerPeriod: true } },
@@ -1958,6 +1959,7 @@ export class MembersService {
           status: true,
           currentPeriodStart: true,
           currentPeriodEnd: true,
+          canceledAt: true,
           plan: { select: { name: true } },
         },
       }),
@@ -2069,6 +2071,7 @@ export class MembersService {
       // Only a live status can be stale; CANCELED / EXPIRED already say "over".
       periodEnded: isLiveStatus(s.status) && periodEnded(s, new Date()),
       upcoming: isLiveStatus(s.status) && isUpcoming(s, new Date()),
+      canceledAt: s.canceledAt?.toISOString() ?? null,
     }));
     const wireBookings = bookings.map((b) => ({
       id: b.id,
@@ -2181,6 +2184,7 @@ export class MembersService {
         sub.status !== SubscriptionStatus.EXPIRED &&
         sub.status !== SubscriptionStatus.CANCELED &&
         isUpcoming(sub, new Date()),
+      canceledAt: sub.canceledAt?.toISOString() ?? null,
       color: sub.planId ? this.planColor(sub.planId) : (PLAN_COLORS[0] ?? null),
       frozenUntil: sub.frozenUntil ? sub.frozenUntil.toISOString() : null,
       freezeDaysPerPeriod: sub.plan?.freezeDaysPerPeriod ?? DEFAULT_FREEZE_DAYS_PER_PERIOD,

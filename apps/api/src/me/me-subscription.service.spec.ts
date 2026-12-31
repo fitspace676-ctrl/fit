@@ -99,6 +99,20 @@ describe('MeSubscriptionService', () => {
     expect(result.subscription?.id).toBe('sub-month');
   });
 
+  it('reads a cancelled membership as over since the day it was cancelled', async () => {
+    const { service } = setup({
+      subscription: baseSubscription({
+        status: 'CANCELED',
+        canceledAt: new Date('2026-06-10T08:00:00.000Z'),
+      }),
+    });
+    const { subscription } = await service.getMySubscription();
+    expect(subscription).toMatchObject({
+      status: 'EXPIRED',
+      currentPeriodEnd: '2026-06-10T08:00:00.000Z',
+    });
+  });
+
   it('requires a member session', async () => {
     const { service } = setup({ userId: null });
     await expect(service.getMySubscription()).rejects.toBeInstanceOf(ForbiddenException);

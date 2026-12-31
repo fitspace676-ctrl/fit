@@ -15,9 +15,14 @@ import {
   applyEvent,
   evaluateFreezeAllowance,
   freezeUntil,
+  isLiveStatus,
 } from '@fit/db';
 import {
+  CANCEL_DATE_INVALID_CODE,
+  SUBSCRIPTION_NOT_CANCELABLE_CODE,
   gymSettingsStoredSchema,
+  type CancelSubscriptionData,
+  type CancelSubscriptionResponse,
   type ExtendSubscriptionData,
   type ExtendSubscriptionResponse,
   type FreezeSubscriptionData,
@@ -135,11 +140,13 @@ export class SubscriptionFreezeService {
           planId: true,
           status: true,
           currentPeriodEnd: true,
+          canceledAt: true,
           member: { select: { userId: true } },
         },
       });
       if (!subscription) throw this.subscriptionNotFound();
-      if (subscription.status === SubscriptionStatus.CANCELED) {
+      // Cancelled already, or from a coming day: a cancellation is not taken back.
+      if (subscription.status === SubscriptionStatus.CANCELED || subscription.canceledAt) {
         throw new ConflictException({ code: 'SUBSCRIPTION_NOT_EXTENDABLE' });
       }
       const now = new Date();
@@ -219,6 +226,112 @@ export class SubscriptionFreezeService {
   }
 
   /**
+   * Cancel a member's membership from the staff console, for good. `date` is the first
+   * day it no longer works: today ends it at once and frees its plan, a later day only
+   * brings its end forward to the start of that day, so the member trains until then.
+   * A paused membership, or one that has not begun, can only be cancelled today.
+   *
+   * Nothing is deleted: the row, its invoices and payments stay, no money is returned,
+   * and the end it had is kept in the audit entry written in the same transaction. A
+   * membership bought to follow this one keeps its own dates.
+   */
+  async cancelForStaff(
+    id: string,
+    input: CancelSubscriptionData,
+  ): Promise<CancelSubscriptionResponse> {
+    const gymId = this.tenant.gymId;
+    const { immediate, response } = await this.prisma.client.$transaction(async (tx) => {
+      const sub = await tx.subscription.findFirst({
+        where: { id },
+        select: {
+          status: true,
+          currentPeriodStart: true,
+          currentPeriodEnd: true,
+          canceledAt: true,
+          member: { select: { userId: true } },
+        },
+      });
+      if (!sub) throw this.subscriptionNotFound();
+      const now = new Date();
+      const frozen = sub.status === SubscriptionStatus.FROZEN;
+      if (!isLiveStatus(sub.status) || (!frozen && sub.currentPeriodEnd <= now)) {
+        throw new ConflictException({
+          message: 'This subscription is already over',
+          code: SUBSCRIPTION_NOT_CANCELABLE_CODE,
+        });
+      }
+
+      const gym = await tx.gym.findFirst({ where: { id: gymId }, select: { settings: true } });
+      const zone = gymSettingsStoredSchema.parse(gym?.settings ?? {}).locale.timezone;
+      const today = zonedIsoDate(now, zone);
+      const upcoming = isUpcoming(sub, now);
+      const immediate = input.date === today;
+      const canceledAt = immediate ? now : zonedDayStart(input.date, zone);
+      if (
+        input.date < today ||
+        (!immediate && (frozen || upcoming || canceledAt >= sub.currentPeriodEnd))
+      ) {
+        throw new UnprocessableEntityException({
+          message: 'Pick today or a day before the membership ends',
+          code: CANCEL_DATE_INVALID_CODE,
+        });
+      }
+
+      // One that never began keeps the period it was sold with; a running one ends here.
+      const periodEnd =
+        upcoming || sub.currentPeriodEnd < canceledAt ? sub.currentPeriodEnd : canceledAt;
+      const status = immediate ? applyEvent(sub.status, 'CANCEL') : sub.status;
+      // Claims the row as it was read: an extension, a pause or a sale made meanwhile
+      // refuses this rather than being overwritten.
+      const { count } = await tx.subscription.updateMany({
+        where: {
+          id,
+          status: sub.status,
+          currentPeriodStart: sub.currentPeriodStart,
+          currentPeriodEnd: sub.currentPeriodEnd,
+        },
+        data: {
+          status,
+          canceledAt,
+          cancelAtPeriodEnd: true,
+          currentPeriodEnd: periodEnd,
+          ...(frozen ? { frozenAt: null, frozenUntil: null, freezeDaysCharged: 0 } : {}),
+        },
+      });
+      if (count === 0) throw new ConflictException({ code: 'SUBSCRIPTION_CHANGED' });
+
+      await tx.auditLog.create({
+        data: {
+          gymId,
+          actorId: this.tenant.userId!,
+          action: 'subscription.canceled_by_staff',
+          targetId: sub.member.userId,
+          metadata: {
+            subscriptionId: id,
+            canceledAt: canceledAt.toISOString(),
+            reason: input.reason ?? null,
+            periodStart: sub.currentPeriodStart.toISOString(),
+            from: sub.currentPeriodEnd.toISOString(),
+            to: periodEnd.toISOString(),
+            statusFrom: sub.status,
+            statusTo: status,
+          },
+        },
+      });
+      return { immediate, response: { status, canceledAt: canceledAt.toISOString() } };
+    });
+
+    // A later day is announced by the billing sweep, when that day comes.
+    if (immediate) {
+      void this.automation.dispatchForGym(gymId, AutomationTriggerType.membership_cancelled, {
+        entityId: id,
+        entityType: 'subscription',
+      });
+    }
+    return response;
+  }
+
+  /**
    * Core freeze transaction, parameterised by the `where` that identifies the
    * subscription: `{ id, memberId }` for a member acting on their own membership,
    * `{ id }` for a staff operator (both tenant-scoped by the Prisma extension).
@@ -237,6 +350,7 @@ export class SubscriptionFreezeService {
           freezeDaysUsed: true,
           member: { select: { userId: true } },
           currentPeriodStart: true,
+          canceledAt: true,
           plan: { select: { freezeDaysPerPeriod: true } },
         },
       });
@@ -254,6 +368,14 @@ export class SubscriptionFreezeService {
       if (isUpcoming(subscription, new Date())) {
         throw new ConflictException({
           message: 'This subscription has not started yet',
+          code: 'SUBSCRIPTION_NOT_FREEZABLE',
+        });
+      }
+
+      // Cancelled from a coming day: resuming a pause would push that day out.
+      if (subscription.canceledAt) {
+        throw new ConflictException({
+          message: 'This subscription is being cancelled',
           code: 'SUBSCRIPTION_NOT_FREEZABLE',
         });
       }

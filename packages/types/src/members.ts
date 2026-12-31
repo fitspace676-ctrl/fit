@@ -369,6 +369,8 @@ export interface MemberSubscription {
   periodEnded: boolean;
   /** Bought for a later day: `startedAt` is still to come. */
   upcoming: boolean;
+  /** When staff cancelled it, or the coming day it is cancelled from; `null` otherwise. */
+  canceledAt?: string | null;
 }
 
 /** One class booking on a member's detail page — the member's `Booking` rows. */
@@ -472,6 +474,8 @@ export interface MemberCurrentPlan {
   periodEnded: boolean;
   /** Bought for a later day: paid for, and not in force before `currentPeriodStart`. */
   upcoming: boolean;
+  /** When staff cancelled it, or the coming day it is cancelled from; `null` otherwise. */
+  canceledAt?: string | null;
   color: string | null;
   /** ISO instant the freeze auto-resumes, or `null` when the plan is not frozen. */
   frozenUntil: string | null;
